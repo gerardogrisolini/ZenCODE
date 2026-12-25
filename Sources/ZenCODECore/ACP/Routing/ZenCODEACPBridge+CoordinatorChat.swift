@@ -4,21 +4,18 @@
 //
 //  Created by Gerardo Grisolini on 26/12/26.
 //
-//  An ACP prompt the coordinator reads in the live chat: one that starts with
-//  `@coordinator` or, in ACP v2, with `@all`. Its text is never the prompt of a
-//  turn: it is published at once in the live chat of the session, as the terminal
-//  and Telegram do.
+//  An ACP v2 prompt the coordinator reads in the live chat: one that starts with
+//  `@coordinator` or with `@all`. Its text is never the prompt of a turn: it is
+//  published at once in the live chat of the session, as the terminal and
+//  Telegram do.
 //
 //  A turn that runs reads it there, after its next tool round. ACP observes no
-//  room, so nothing else wakes a coordinator at rest: the request then takes
-//  its turn in line, and when that comes it reads the coordinator's mailbox. A
+//  room, so nothing else wakes a coordinator at rest: the message then takes a
+//  turn in line, and when that comes it reads the coordinator's mailbox. A
 //  message still there starts the coordinator's turn on the chat; one already
 //  read starts nothing. While Telegram drives the session, Telegram reads the
-//  chat and ACP runs no turn.
-//
-//  In ACP v1 the request waits for that turn and is answered with its end. In
-//  ACP v2 it was answered with its message, and the turn is one no
-//  `session/prompt` waits for.
+//  chat and ACP runs no turn. The request was answered with its message, so no
+//  `session/prompt` waits for that turn.
 //
 
 import Foundation
@@ -35,8 +32,7 @@ struct ACPLiveChatPrompt: Sendable {
     let title: String
 }
 
-/// The turn that has the coordinator read a message delivered by an ACP v2
-/// prompt.
+/// The turn that has the coordinator read a delivered message.
 struct ACPCoordinatorChatTurn: Sendable {
     /// Its place in the queue, which a cancellation drops.
     let queuedPromptID: UUID
@@ -46,58 +42,7 @@ struct ACPCoordinatorChatTurn: Sendable {
 }
 
 extension ZenCODEACPBridge {
-    /// `session/prompt` of ACP v1 for the coordinator.
-    func promptCoordinatorChat(
-        id: JSONValue?,
-        mention: ACPSharedChatMention,
-        session: SessionState
-    ) async throws {
-        let binding = SessionBinding(sessionID: session.id, epoch: session.epoch)
-        // The queue holds the wait, from before the message is delivered: a
-        // `session/cancel` ends it before the host hands the slot of the turn it
-        // cancels to it.
-        let turnID = promptQueue.append(
-            requestID: nil,
-            messageID: Self.newMessageID(),
-            content: .null,
-            idempotencyKey: nil,
-            session: binding
-        ).id
-        defer { _ = promptQueue.take(turnID) }
-        try await sendToSharedChat(mention.text.get(), destination: .coordinator, session: binding)
-        guard await !telegramDrives(session.slotID) else {
-            await sendStopReason(id: id, "end_turn")
-            return
-        }
-        guard promptQueue.contains(turnID) else { throw CancellationError() }
-        let admission = Task(name: "ZenCODE.ACP.coordinator-chat-admission") {
-            try await host.reservePromptWhenAvailable(in: session.slotID)
-        }
-        promptQueue.setAdmission(admission, of: turnID)
-        let reservation: ChatPromptReservation
-        do {
-            reservation = try await admission.value
-        } catch is ChatSessionHostError {
-            // The session ended under the prompt.
-            throw CancellationError()
-        }
-        guard promptQueue.take(turnID) != nil else {
-            await host.releasePrompt(reservation)
-            throw CancellationError()
-        }
-        guard let chat = await coordinatorChatPrompt(for: mention, of: session) else {
-            await host.releasePrompt(reservation)
-            await sendStopReason(id: id, "end_turn")
-            return
-        }
-        try await runPromptTurn(
-            ACPPromptTurn(reply: .completion(requestID: id), sessionID: session.id, reservation: reservation),
-            params: [:],
-            liveChat: chat
-        )
-    }
-
-    /// Runs `turn` of ACP v2 once the earlier prompts of the session are over.
+    /// Runs `turn` once the earlier prompts of the session are over.
     /// Nobody is answered: the request was, with its message.
     func runCoordinatorChatTurn(_ turn: ACPCoordinatorChatTurn, of session: SessionState) async {
         // A cancellation that came while the message was delivered dropped it.

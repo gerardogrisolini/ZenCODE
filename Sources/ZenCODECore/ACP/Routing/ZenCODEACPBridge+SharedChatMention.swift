@@ -20,8 +20,10 @@
 //  so its messages keep the order they arrived in.
 //
 //  A message the coordinator receives, `@all` included, also gets a turn that has
-//  it read, when no turn does (`ZenCODEACPBridge+CoordinatorChat.swift`, which
-//  serves `@coordinator` in ACP v1 too).
+//  it read, when no turn does (`ZenCODEACPBridge+CoordinatorChat.swift`).
+//
+//  ACP v1 has no such prompt: its client sends the next one only once the turn
+//  is over, so an `@name` there is always the text of an ordinary prompt.
 //
 
 import Foundation
@@ -210,7 +212,7 @@ extension ZenCODEACPBridge {
     /// `destination`, on the path every channel shares, and puts it in the child
     /// session, or in the row, of each agent that receives it. Returns in the
     /// step that did the latter, and throws what the prompt is refused with.
-    func sendToSharedChat(
+    private func sendToSharedChat(
         _ text: String,
         destination: AgentSharedChat.Destination,
         session: SessionBinding

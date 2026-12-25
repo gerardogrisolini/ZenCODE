@@ -4,7 +4,7 @@
 //
 //  Created by Gerardo Grisolini on 26/12/26.
 //
-//  An ACP prompt for the coordinator, `@coordinator …`: it goes to the live
+//  An ACP v2 prompt for the coordinator, `@coordinator …`: it goes to the live
 //  chat, and the coordinator reads it in the turn that runs, or in a turn of
 //  its own.
 //
@@ -29,8 +29,6 @@ struct ACPCoordinatorChatTests {
         #expect(prompt.contains(text))
         #expect(!prompt.contains("@coordinator"), "the mention is no prompt of the turn")
     }
-
-    // MARK: - ACP v2
 
     @Test(arguments: ["@coordinator Hi there", "  @Coordinator\nHi there\n"])
     func aCoordinatorAtRestReadsItsChatInATurnOfItsOwn(prompt: String) async throws {
@@ -136,92 +134,6 @@ struct ACPCoordinatorChatTests {
             #expect(session.lifecycle(from: start) == [
                 "inserted 2", "user \(prompt)", "running", "idle cancelled",
             ])
-        }
-    }
-
-    // MARK: - ACP v1
-
-    private static func send(_ text: String, id: Int, to played: ACPSubAgentTestSession) -> Task<Void, Never> {
-        Task { [bridge = played.bridge, sessionID = played.sessionID] in
-            await bridge.handleMessage([
-                "jsonrpc": "2.0", "id": id, "method": "session/prompt",
-                "params": [
-                    "sessionId": sessionID,
-                    "prompt": [["type": "text", "text": text]] as [[String: Any]],
-                ] as [String: Any],
-            ])
-        }
-    }
-
-    private static func stopReason(of id: Int, in played: ACPSubAgentTestSession) -> String? {
-        (played.transport.response(id: id)?["result"] as? [String: Any])?["stopReason"] as? String
-    }
-
-    /// Whether the room of `played` has the message `text`, waiting for it.
-    private static func published(_ text: String, in played: ACPSubAgentTestSession) async throws {
-        let runtime = try played.runtime
-        while await !runtime.sharedChatTranscriptMessages(rootSessionID: played.sessionID)
-            .contains(where: { $0.text == text }) {
-            await Task.yield()
-        }
-    }
-
-    @Test
-    func aV1CoordinatorAtRestReadsItsChatInTheRequest() async throws {
-        try await ACPSubAgentTestSession.run { played in
-            let request = Self.send("@coordinator Hi", id: 2, to: played)
-            let turn = try await played.nextRootTurn()
-            Self.expectChatPrompt(turn.prompt, with: "Hi")
-            turn.finish("Done")
-            await request.value
-            #expect(Self.stopReason(of: 2, in: played) == "end_turn")
-        }
-    }
-
-    @Test
-    func aV1MessageReadByTheRunningTurnEndsItsRequestWithoutATurn() async throws {
-        try await ACPSubAgentTestSession.run { played in
-            let (turn, running) = try await played.startPrompt("Work")
-            let mention = Self.send("@coordinator Hi", id: 2, to: played)
-            try await Self.published("Hi", in: played)
-            #expect(try await Self.readInTheRunningTurn(played) == ["Hi"])
-            turn.finish("Done")
-            await running.value
-            await mention.value
-            #expect(Self.stopReason(of: 2, in: played) == "end_turn")
-        }
-    }
-
-    @Test
-    func aV1MessageTheRunningTurnDidNotReadGetsATurnAfterIt() async throws {
-        try await ACPSubAgentTestSession.run { played in
-            let (turn, running) = try await played.startPrompt("Work")
-            let mention = Self.send("@coordinator Hi", id: 2, to: played)
-            try await Self.published("Hi", in: played)
-            #expect(played.transport.response(id: 2) == nil)
-            turn.finish("Done")
-            let chatTurn = try await played.nextRootTurn()
-            Self.expectChatPrompt(chatTurn.prompt, with: "Hi")
-            chatTurn.finish("Done")
-            await running.value
-            await mention.value
-            #expect(Self.stopReason(of: 2, in: played) == "end_turn")
-        }
-    }
-
-    @Test
-    func aV1CancellationEndsTheRequestThatWaits() async throws {
-        try await ACPSubAgentTestSession.run { played in
-            let (_, running) = try await played.startPrompt("Work")
-            let mention = Self.send("@coordinator Hi", id: 2, to: played)
-            try await Self.published("Hi", in: played)
-            await played.bridge.handleMessage([
-                "jsonrpc": "2.0", "method": "session/cancel",
-                "params": ["sessionId": played.sessionID] as [String: Any],
-            ])
-            await running.value
-            await mention.value
-            #expect(Self.stopReason(of: 2, in: played) == "cancelled")
         }
     }
 }

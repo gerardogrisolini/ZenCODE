@@ -111,14 +111,6 @@ extension ZenCODEACPBridge {
             throw CancellationError()
         }
 
-        // A message for the coordinator goes to its chat, also while a prompt
-        // runs: it is never the prompt of this turn.
-        if let mention = ACPSharedChatMention(promptBlocks: promptBlocks(from: params)),
-           mention.reservedDestination == .coordinator {
-            try await promptCoordinatorChat(id: id, mention: mention, session: knownSession)
-            return
-        }
-
         // Reserve the session in the host, which checks and reserves in one
         // step: a second `session/prompt` dispatched concurrently finds the
         // reservation taken, whichever of the two the host serves first. A

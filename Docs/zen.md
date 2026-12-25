@@ -1350,8 +1350,8 @@ live, transient chat room. From the terminal **or linked Telegram chat**, addres
 it with a leading mention: `@coordinator` to message the live coordinator, `@all`
 to reach the coordinator and every active agent, or a readable `@agent-name`
 handle (derived from each instance's display name) to message it directly.
-An ACP editor sends the same mentions over [ACP v2](#acp-v2), and only
-`@coordinator` over ACP v1.
+An ACP editor sends the same mentions over [ACP v2](#acp-v2); over ACP v1, whose
+editor sends a prompt only once the turn is over, they are ordinary text.
 Autocomplete in the terminal lists every active agent by its readable handle;
 routing always resolves back to the stable agent id behind the alias. Telegram
 uses the same live-room routing for its linked session, including its native

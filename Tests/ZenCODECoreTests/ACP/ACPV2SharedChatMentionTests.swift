@@ -336,7 +336,7 @@ struct ACPV2SharedChatMentionTests {
         }
     }
 
-    @Test(arguments: ["@worker Hi", "@Reviewer Hi"])
+    @Test(arguments: ["@worker Hi", "@Reviewer Hi", "@coordinator Hi", "@all Hi"])
     func aV1PromptWithAMentionGoesToTheSessionsAgent(prompt: String) async throws {
         try await ACPSubAgentTestSession.run { played in
             try AgentProfileStore.save(AgentProfileStore.defaultProfiles())

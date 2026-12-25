@@ -62,8 +62,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **ACP:** an `@name` at the start of a prompt no longer changes the agent of the
   session. `@Reviewer look at this` used to switch the session to the Reviewer
   profile; now `@` only addresses the live chat, as in the terminal and the app,
-  and a name that is no active sub-agent is ordinary text. Over ACP v1 only
-  `@coordinator` reaches the live chat for now.
+  and a name that is no active sub-agent is ordinary text. The live chat needs an
+  editor that speaks ACP v2: over v1, where a prompt comes only once the turn is
+  over, every `@name` is ordinary text.
 - **Integrators:** the live `@mentions` of every channel take one path:
   `AgentCoreSessionRunner.parseSharedChatMention(_:rootSessionID:)` and
   `deliverSharedChatMessage(_:to:rootSessionID:messageID:)`, which returns a

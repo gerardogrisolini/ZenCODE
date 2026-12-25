@@ -90,8 +90,9 @@ agent is the one set in `ZENCODE_AGENT_NAME`, or the project's default Developer
 agent, from the first message to the last: to work with another one, change that
 variable and open a new conversation.
 
-An `@name` writes to the [live chat](zen.md#live-agent-chat), as in the terminal,
-in the app, and in Telegram:
+With a client that speaks [ACP v2](zen.md#acp-v2), an `@name` writes to the
+[live chat](zen.md#live-agent-chat), as in the terminal, in the app, and in
+Telegram:
 
 | You type | Effect |
 | --- | --- |
@@ -101,11 +102,10 @@ in the app, and in Telegram:
 | `/plan analyze X` | Starts the planning workflow: a read-only Planner sub-agent asks its questions and writes a plan to approve, save, and implement. |
 
 The mention must be the first word of your message; upper and lower case are the
-same. `@all` and the names of the sub-agents need a client that speaks
-[ACP v2](zen.md#acp-v2): over ACP v1 only `@coordinator` reaches the live chat.
-Any other name, such as the one of a profile (`@Reviewer …`) that is no active
-sub-agent, is ordinary text: the whole message goes to the agent of the
-conversation.
+same. Any other name, such as the one of a profile (`@Reviewer …`) that is no
+active sub-agent, is ordinary text: the whole message goes to the agent of the
+conversation. So is every mention over ACP v1, where the client sends a message
+only once the turn is over.
 
 Commands picked from the Xcode command menu (`/goal`, `/plan`, `/review`,
 `/tasks`, `/changes`, `/undo`, `/skills`, and `/telegram` while the settings
