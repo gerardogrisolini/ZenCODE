@@ -67,19 +67,8 @@ nonisolated enum XcodeToolIntegration {
         return "\(priorityDescriptionPrefix)\(toolDescription)"
     }
 
-    /// Builds, tests, snippets, and previews run inside Xcode, not in a shell.
-    /// ACP clients present the `execute` kind as a terminal command, so these
-    /// tools publish the generic `other` kind while keeping the `Run` action.
-    private static let xcodeRunToolNames: Set<String> = [
-        "BuildProject", "RunAllTests", "RunSomeTests", "ExecuteSnippet", "RenderPreview"
-    ]
-
     static func presentationKind(for toolName: String) -> String {
-        let rawName = rawToolName(fromPublicName: toolName)
-        if xcodeRunToolNames.contains(rawName) {
-            return "other"
-        }
-        switch rawName {
+        switch rawToolName(fromPublicName: toolName) {
         case "XcodeUpdate", "XcodeWrite", "XcodeMakeDir":
             return "edit"
         case "XcodeRM":
@@ -88,6 +77,8 @@ nonisolated enum XcodeToolIntegration {
             return "move"
         case "XcodeGrep", "XcodeGlob", "DocumentationSearch":
             return "search"
+        case "BuildProject", "RunAllTests", "RunSomeTests", "ExecuteSnippet", "RenderPreview":
+            return "execute"
         default:
             return "read"
         }
@@ -189,9 +180,7 @@ nonisolated enum XcodeToolIntegration {
         }
         return .standard(
             title: tool.title ?? rawName,
-            action: xcodeRunToolNames.contains(rawName)
-                ? "Run"
-                : presentationAction(for: kind),
+            action: presentationAction(for: kind),
             kind: kind,
             targetKeyPaths: pathKeys + [
                 "scheme", "target", "workspacePath", "projectPath",

@@ -69,48 +69,48 @@ extension GitBlameTool {
 
 extension GitAddTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git index", action: "Stage", kind: .edit, targetKeys: ["paths", "path"])
+        gitPresentation(title: "Git index", action: "Stage", kind: .execute, targetKeys: ["paths", "path"])
     }
 }
 
 extension GitRestoreTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git files", action: "Restore", kind: .edit, targetKeys: ["paths", "path"])
+        gitPresentation(title: "Git files", action: "Restore", kind: .execute, targetKeys: ["paths", "path"])
     }
 }
 
 extension GitCommitTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git commit", action: "Commit", kind: .other, targetKeys: ["message"])
+        gitPresentation(title: "Git commit", action: "Commit", kind: .execute, targetKeys: ["message"])
     }
 }
 
 extension GitPushTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git remote", action: "Push", kind: .other, targetKeys: ["branch", "refspec", "remote"])
+        gitPresentation(title: "Git remote", action: "Push", kind: .execute, targetKeys: ["branch", "refspec", "remote"])
     }
 }
 
 extension GitFetchTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git remote", action: "Fetch", kind: .other, targetKeys: ["branch", "refspec", "remote"])
+        gitPresentation(title: "Git remote", action: "Fetch", kind: .execute, targetKeys: ["branch", "refspec", "remote"])
     }
 }
 
 extension GitPullTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git remote", action: "Pull", kind: .other, targetKeys: ["branch", "refspec", "remote"])
+        gitPresentation(title: "Git remote", action: "Pull", kind: .execute, targetKeys: ["branch", "refspec", "remote"])
     }
 }
 
 extension GitStashTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git stash", action: "Manage", kind: .manage, targetKeys: ["action", "stash", "message"])
+        gitPresentation(title: "Git stash", action: "Manage", kind: .execute, targetKeys: ["action", "stash", "message"])
     }
 }
 
 extension GitSwitchTool {
     static var presentation: ToolPresentationDefinition {
-        gitPresentation(title: "Git branch", action: "Switch", kind: .other, targetKeys: ["branch"])
+        gitPresentation(title: "Git branch", action: "Switch", kind: .execute, targetKeys: ["branch"])
     }
 }

@@ -50,6 +50,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `other` now use Xcode's own label (`AgentSearch`, `Terminal Command`, the chip
   of the file) instead of the tool's title, and a read that names no file may not
   be shown.
+- **ACP:** every tool that runs a command or code reports `execute`, no longer
+  only `local.exec`: `git.add`, `git.commit`, `git.fetch`, `git.pull`,
+  `git.push`, `git.stash`, `git.switch`, `git.restore` (still `edit` when it
+  discards changes to files it names), `swift.build`, `swift.test`, `swift.run`,
+  `swift.package`, `xcode.BuildProject`, `xcode.RunAllTests`,
+  `xcode.RunSomeTests`, `xcode.ExecuteSnippet`, `xcode.RenderPreview`, and
+  `feature.build`. Before, they reported `other`, chosen for the way Xcode draws
+  `execute`. Update the installed Git, Swift, and Xcode features to apply it to
+  their tools.
 - **ACP:** the work of a sub-agent is now one row, updated in place until it ends,
   also after the prompt: its tools, comments, messages with the other agents, and
   answer, under its name and its task (`Worker — Fix the parser`), instead of

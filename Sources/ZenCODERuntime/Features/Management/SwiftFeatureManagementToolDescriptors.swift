@@ -58,7 +58,7 @@ extension SwiftFeatureRuntime {
             name: "feature.build",
             description: "Builds a generated Swift feature package with SwiftPM and reloads the feature runtime when the executable is produced.",
             inputSchema: #"{"type":"object","properties":{"id":{"type":"string"},"featureID":{"type":"string"},"feature_id":{"type":"string"},"name":{"type":"string"},"path":{"type":"string"},"manifestPath":{"type":"string"},"manifest_path":{"type":"string"},"timeoutSeconds":{"type":"number"},"timeout":{"type":"number"}}}"#,
-            presentation: .standard(title: "Feature", action: "Build", kind: .other, targetKeyPaths: ["id", "featureID", "feature_id", "name", "path"])
+            presentation: .standard(title: "Feature", action: "Build", kind: .execute, targetKeyPaths: ["id", "featureID", "feature_id", "name", "path"])
         ),
         DirectToolDescriptor(
             name: "feature.scaffold",

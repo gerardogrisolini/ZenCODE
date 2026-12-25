@@ -14,10 +14,11 @@ import ZenCODERuntime
 /// A call that changes files of the project, and names at least one of them,
 /// is `edit`, `delete`, or `move`. Every other call takes its kind from the one
 /// its tool declares in the presentation (``ToolPresentationKind``): `read`,
-/// `search`, or `execute`, and `fetch` for a read whose target is a URL.
-/// Everything else is `other`: a mutation that changes no file of the project
-/// (a task graph, a memory entry, a repository index, a browser page, a
-/// directory) and a call without a presentation. One rule,
+/// `search`, or `execute` (a command or code that runs: a shell, Git, a build,
+/// a test), and `fetch` for a read whose target is a URL. Everything else is
+/// `other`: a mutation that changes no file of the project (a task graph, a
+/// memory entry, a browser page, a directory) and a call without a
+/// presentation. One rule,
 /// ``of(_:hasFileLocations:)``, gives the kind that the `tool_call`, its
 /// completion, and the replay share.
 enum ACPToolKind: String, Sendable {

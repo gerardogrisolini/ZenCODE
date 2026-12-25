@@ -196,11 +196,16 @@ tool's presentation is known too).
 Every other call takes its kind from the presentation its tool declares:
 `read` for a tool that reads or inspects, also when the call names no file,
 `fetch` for a read whose target is a URL (a web fetch), `search`, and
-`execute`. Everything else is `other`: a task, a to-do, a memory entry, a
-sub-agent, a feature package, the Git index, a browser page, and a directory
-creation (`local.mkdir`, `xcode.XcodeMakeDir`), which tracks no file of the
-project, as well as a call whose tool declares no presentation. A file a tool
-creates is an `edit` whose diff has no `oldText`.
+`execute` for a tool that runs a command or code: `local.exec`, the Git tools
+that change the repository or reach a remote (`git.add`, `git.commit`,
+`git.fetch`, `git.pull`, `git.push`, `git.stash`, `git.switch`, and a
+`git.restore` that is not an `edit`), `swift.build`, `swift.test`, `swift.run`,
+`swift.package`, the builds, tests, snippets, and previews of Xcode, and
+`feature.build`. Everything else is `other`: a task, a to-do, a memory entry, a
+sub-agent, the other changes of a feature package, a browser page, and a
+directory creation (`local.mkdir`, `xcode.XcodeMakeDir`), which tracks no file
+of the project, as well as a call whose tool declares no presentation. A file a
+tool creates is an `edit` whose diff has no `oldText`.
 
 Following the standard has a visible cost in Xcode. Xcode draws a label of its
 own for every kind other than `other` and ignores the `title` we send: every

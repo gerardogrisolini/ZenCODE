@@ -937,11 +937,14 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `edit` whose diff carries no `oldText`. Every other call follows the
   `ToolPresentationKind` its tool declares: `read` and `inspect` are `read`
   (also without a location), a `read` whose target has the `.url` format is
-  `fetch`, `search` is `search`, and `execute` is `execute`. Everything else is
+  `fetch`, `search` is `search`, and `execute` is `execute`. A tool declares
+  `execute` when it runs a command or code, whichever program runs it: the
+  shell, a Git command that changes the repository or reaches a remote, a
+  build, a test, a snippet. Everything else is
   `other`: the other presentation kinds on a call that changes no file of the
-  project (a task, a to-do, a memory entry, a sub-agent, a feature package, the
-  Git index, a browser page, a directory creation such as `local.mkdir` and
-  `xcode.XcodeMakeDir`) and a call without a presentation. The kinds cost
+  project (a task, a to-do, a memory entry, a sub-agent, a feature package that
+  is not being built, a browser page, a directory creation such as `local.mkdir`
+  and `xcode.XcodeMakeDir`) and a call without a presentation. The kinds cost
   something in Xcode, which draws a label of its own for every kind other than
   `other` and ignores our `title`: a search row reads `AgentSearch`, a command
   row reads `Terminal Command`, a reading row is only the chip of its file, and
