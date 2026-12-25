@@ -48,10 +48,7 @@ extension TerminalChat {
             return .continueChat
         }
 
-        switch Self.parseSharedChatMention(
-            from: prompt,
-            readableHandles: await sessionRunner.sharedChatMentionHandles(rootSessionID: sessionID)
-        ) {
+        switch await sessionRunner.parseSharedChatMention(prompt, rootSessionID: sessionID) {
         case let .route(sharedChatRoute):
             await sendSharedChatMention(sharedChatRoute)
             return .continueChat
@@ -150,11 +147,11 @@ extension TerminalChat {
         )
     }
 
-    /// Runs one turn of the line-by-line loop. `Esc` stops it, with its
-    /// sub-agents and background processes unless the operator keeps them
-    /// (``resolveStopRequest(sessionID:stop:)``). The turn is not closed before
-    /// an open card is answered and what it stops has stopped, even when the
-    /// response ends first.
+    /// Runs one turn of the line-by-line loop. `Esc` asks before stopping it
+    /// (``resolveStopRequest(sessionID:stop:)``), and a stop takes its
+    /// sub-agents and background processes too unless the operator keeps them.
+    /// The turn is not closed before an open card is answered and what it stops
+    /// has stopped, even when the response ends first.
     ///
     /// - Parameter escapes: Where the `Esc` presses come from; the terminal's by
     ///   default, none when stdin is not one.

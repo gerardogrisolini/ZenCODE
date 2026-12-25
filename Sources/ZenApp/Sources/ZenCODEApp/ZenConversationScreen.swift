@@ -26,10 +26,9 @@ import ZenCODECore
 /// it denies the call (the answer of the consent sheet's own Esc, which
 /// handles the key while it shows); otherwise it stops the turn and the
 /// spoken answer of live voice, and never clears the draft. ⌘. and the stop
-/// buttons always stop the turn only, never a consent alone. While sub-agents
-/// work, a stop during a turn asks first what to stop
-/// (``ZenStopQuestionAlert``). Esc acts only in the conversation: a
-/// sub-agent tab consumes it and does nothing.
+/// buttons always stop the turn only, never a consent alone. A stop during a
+/// turn asks first (``ZenStopQuestionAlert``). Esc acts only in the
+/// conversation: a sub-agent tab consumes it and does nothing.
 enum ZenEscapeAction: Equatable {
     /// Answer the consent request `requestID` with ``consentAnswer``.
     case denyConsent(requestID: UUID)

@@ -237,18 +237,18 @@ enum ZenWindowSteps {
     /// The stop of the turn that reserved `promptID` (`nil`: it reserved none
     /// yet, or it ended), in one step: cancels that prompt only while it is
     /// still the one reserved, so a later turn is never cancelled, and refuses
-    /// open requests of the session as `choice` asks; `nil` is the stop with no
-    /// sub-agent at work. ``ZenStopChoice/coordinatorOnly`` refuses the
-    /// requests of the coordinator's turn and leaves the consents sub-agents
-    /// ask for; ``ZenStopChoice/includingSubAgents`` and `nil` refuse them all,
-    /// except the coordinator's requests of a later turn. A cancelled turn of
-    /// the slot's Telegram channel is then stopped by the channel, which keeps
-    /// the sub-agents and the background processes for the coordinator only.
-    /// `true` when it cancelled a prompt. While Telegram drives the slot it
-    /// does nothing.
+    /// open requests of the session as `choice` asks.
+    /// ``ZenStopChoice/coordinatorOnly`` refuses the requests of the
+    /// coordinator's turn and leaves the consents sub-agents ask for;
+    /// ``ZenStopChoice/includingSubAgents`` and ``ZenStopChoice/turn`` refuse
+    /// them all, except the coordinator's requests of a later turn. A
+    /// cancelled turn of the slot's Telegram channel is then stopped by the
+    /// channel, which keeps the sub-agents and the background processes for
+    /// the coordinator only. `true` when it cancelled a prompt. While Telegram
+    /// drives the slot it does nothing.
     static func stopTurn(
         _ promptID: UUID?,
-        choice: ZenStopChoice?,
+        choice: ZenStopChoice,
         in sessionHost: ChatSessionHost,
         slotID: ChatSlotID
     ) async -> Bool {

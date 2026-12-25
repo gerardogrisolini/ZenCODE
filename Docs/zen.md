@@ -1231,9 +1231,17 @@ latency in SSH or tmux sessions can also prevent the timing pattern from matchin
 
 ### Stopping a Turn
 
-`Esc` while a turn runs stops the spoken answer, if any, and the turn. When
-sub-agents of the session are working (queued or running, the delegated
-coordinator included), a card says how many and asks what to stop:
+`Esc` while a turn runs stops the spoken answer, if any, and always asks before
+it stops the turn. With no sub-agent of the session working, a card asks
+**Stop the turn?**:
+
+| Key | What stops |
+| --- | --- |
+| `S` | The turn |
+| `C` (Cancel), `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
+
+When sub-agents of the session are working (queued or running, the delegated
+coordinator included), the card says how many and asks what to stop:
 
 | Key | What stops |
 | --- | --- |
@@ -1242,14 +1250,16 @@ coordinator included), a card says how many and asks what to stop:
 | `C` (Cancel), `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
 
 Any other key, `Enter` included, asks again. The turn goes on while the card is
-open, and the draft stays as you left it. The answer is only about that turn: if it
-ends first, `S` still stops the sub-agents, and a queued prompt starts after the
-answer and is never stopped by it. A tool's consent request and this card are shown
-one at a time, in the order they arrive.
+open, and the draft stays as you left it. If sub-agents start working while the
+first card is open, its `S` stops nothing and the second card asks. The answer
+is only about that turn: if it ends first, the `S` of the second card still
+stops the sub-agents, and a queued prompt starts after the answer and is never
+stopped by it. A tool's consent request and this card are shown one at a time,
+in the order they arrive.
 
 The background processes the coordinator started go on, unless the turn came from
-Telegram or runs in the line-by-line fallback: there they stop with `S`, and with
-`Esc` when no sub-agent is working.
+Telegram or runs in the line-by-line fallback: there they stop with `S`, on
+either card.
 
 ## Terminal TUI Commands
 
@@ -1340,6 +1350,8 @@ live, transient chat room. From the terminal **or linked Telegram chat**, addres
 it with a leading mention: `@coordinator` to message the live coordinator, `@all`
 to reach the coordinator and every active agent, or a readable `@agent-name`
 handle (derived from each instance's display name) to message it directly.
+An ACP editor sends the same mentions over [ACP v2](#acp-v2), and only
+`@coordinator` over ACP v1.
 Autocomplete in the terminal lists every active agent by its readable handle;
 routing always resolves back to the stable agent id behind the alias. Telegram
 uses the same live-room routing for its linked session, including its native
@@ -1628,7 +1640,7 @@ status, duration, and error.
 
 **Interactive shortcuts:**
 - `Ctrl+G` — toggle default/full access mode (temporary, never persisted).
-- `Esc` — while a turn runs, stop it (see [Stopping a Turn](#stopping-a-turn)).
+- `Esc` — while a turn runs, ask to stop it (see [Stopping a Turn](#stopping-a-turn)).
 
 **Prompt editing shortcuts:**
 
@@ -2695,8 +2707,8 @@ one incarnation of the session id in this process: it is **never saved**, so
 `session/load` or `session/resume` of a session the process does not hold never
 restores it, so the client sends it again at every open (a request without it
 opens the session without the text). Every time ZenCODE composes the prompt of
-the live session again — a reconfiguration of its MCP servers, an `@Agent`
-mention, a change of model or thinking level — the text stays. A restore of a
+the live session again — a reconfiguration of its MCP servers, a change of model
+or thinking level — the text stays. A restore of a
 session the process still holds applies the `systemPrompt` it carries to that
 session, as a reconfiguration of it: a different text replaces the session's
 (an empty one removes it) and the prompt is composed again at once, and the same
@@ -2769,8 +2781,8 @@ the editor's prompts and the turns of its linked Telegram chat.
   additional directories of the session while a prompt is running.`
 
 Every time ZenCODE composes the prompt of the live session again — a
-reconfiguration of its MCP servers, an `@Agent` mention, a change of model or
-thinking level — the roots stay.
+reconfiguration of its MCP servers, a change of model or thinking level — the
+roots stay.
 
 ### Session History
 
@@ -3035,41 +3047,45 @@ differs as follows.
   A prompt that cannot be prepared, such as one with content other than `text`,
   `resource_link`, `image`, or `resource`, answers a JSON-RPC error and adds no
   message. After the answer, a turn never ends with a JSON-RPC error: it ends
-  with an `idle` state. Only a message to a sub-agent does not wait.
-- **Messages to a sub-agent.** A prompt that starts with the `@handle` of a
-  sub-agent that is active in the session, such as `@worker look at the lexer`,
-  goes to that agent in the [live chat](#live-agent-chat) at once, also while a
-  turn runs, which goes on undisturbed, and while Telegram drives the session.
-  The handle is the name of the agent in lower case, with dashes for spaces and
-  a number when the name was already taken (`@worker-2`); upper and lower case
-  are the same. An active agent comes before a profile with the same name. The
-  agent gets the rest of the text and the other blocks as text, without the
-  context Xcode adds; as of every message of the live chat, it reads 40 lines at
-  most and is told how many are left out. The prompt is answered with a
-  `messageId` and followed by its `user_message` once the chat has the message.
-  While a turn runs, the state does not change; otherwise `running` and `idle`
-  follow. The message also shows in the child session of the agent, as a
+  with an `idle` state. Only a message to the live chat does not wait.
+- **Messages to the live chat.** A prompt that starts with `@` and a participant
+  goes to the [live chat](#live-agent-chat) at once, as in the terminal and the
+  app, also while a turn runs, which goes on undisturbed, and while Telegram
+  drives the session: `@coordinator` writes to the main agent, `@all` to it and
+  every active sub-agent, and the `@handle` of an active sub-agent, such as
+  `@worker look at the lexer`, to that one. The handle is the name of the agent in
+  lower case, with dashes for spaces and a number when the name was already taken
+  (`@worker-2`); upper and lower case are the same. An `@name` never chooses an
+  agent profile: any other name is the text of an ordinary prompt, which waits its
+  turn. The recipients get the rest of the text and the other blocks as text,
+  without the context Xcode adds; as of every message of the live chat, a
+  sub-agent reads 40 lines at most and is told how many are left out. The prompt
+  is answered with a `messageId` and followed by its `user_message` once the chat
+  has the message. While a turn runs, the state does not change; otherwise
+  `running` and `idle` follow. The main agent reads `@coordinator` and `@all`
+  after the next tool calls of its turn, or else in a turn of its own, which
+  starts before the prompts that arrive later and which `session/cancel` covers.
+  A message to a sub-agent also shows in its child session, as a
   `session_message`; what the agent writes to the coordinator or to you is a
   `session_message` of the session, and what the agents write to each other shows
-  only in the child that receives it. The conversation does not keep these
-  messages: a replay shows them only during the turn they were sent in, and not
-  when that turn is from Telegram. A message without text, with an image, or
-  longer than 12,000 characters, and one for an agent that has just left, answer
-  `-32602`; one the chat does not take answers `-32603`. None of them adds a
-  message. `@coordinator`, `@all`, and any other name are ordinary prompts, which
-  wait their turn.
+  only in the child that receives it. The conversation keeps a message only when
+  a turn of its own read it: a replay shows any other only during the turn it was
+  sent in, and not when that turn is from Telegram. A message without text, with
+  an image, or longer than 12,000 characters, and one for an agent that has just
+  left, answer `-32602`; one the chat does not take answers `-32603`. None of them
+  adds a message.
 - **Retries.** An `idempotencyKey` (1 to 255 characters) makes a retry safe: the
   same key answers the same `messageId` and inserts nothing, and while the first
   request still waits, both are answered together. A key is recognized for as
   long as its message is kept in the conversation, after a restart too. For a
-  message the conversation does not keep (a command, a message to a sub-agent,
+  message the conversation does not keep (a command, a message to the live chat,
   or one a compaction dropped), it is recognized while the session stays open. A
   prompt that answered an error frees its key.
 - **Commands.** A command ZenCODE answers without the model, such as `/tasks` or
   `/skills`, is a prompt like the others: it waits for the running turn, gets a
   `messageId`, and reports `running` and `idle`. The conversation does not keep
   it, so a replay does not show it. While Telegram drives the session, a line
-  other than `/telegram`, `/telegram off`, and a message to a sub-agent still
+  other than `/telegram`, `/telegram off`, and a message to the live chat still
   gets the refusal text, after a running turn from Telegram has ended.
 - **State.** `state_update` says what a session is doing: `running`;
   `requires_action` while a permission request of its agent leaves nothing else to

@@ -93,7 +93,6 @@ extension ZenCODEACPBridge {
         normalPrompt: String,
         coordinatorLine: String? = nil,
         editorContext: String? = nil,
-        agentMention: AgentProfile?,
         turn: ACPPromptTurn
     ) async throws -> ACPCommandTurnRoute {
         let (sessionID, epoch, promptID) = (turn.sessionID, turn.epoch, turn.promptID)
@@ -120,31 +119,13 @@ extension ZenCODEACPBridge {
             in: reservedSession.slotID,
             dormantCommands: []
         )
-        guard var session = liveSession(id: sessionID, epoch: epoch), controller.isCurrent(fence) else {
+        guard let session = liveSession(id: sessionID, epoch: epoch), controller.isCurrent(fence) else {
             throw CancellationError()
         }
         if case let .refused(text) = admission {
             return .immediate(Self.acpImmediateText(text))
         }
         guard let operatorLine else { return .generate(prompt: normalPrompt, purpose: .normal) }
-
-        // Only now that the slot admitted the line: a refused line must not
-        // route the session to another agent. The mention keeps the same
-        // incarnation and reservation; it updates the configuration, it does
-        // not restart the session.
-        if let agentMention {
-            guard controller.isCurrent(fence),
-                  let mentionedSession = applyACPAgentMention(
-                      agentMention,
-                      sessionID: sessionID,
-                      epoch: epoch
-                  ) else {
-                throw CancellationError()
-            }
-            session = mentionedSession
-        }
-        // After the mention: the policy saves the plan as the agent the turn
-        // runs on.
         let policy = acpPlanningPolicy(for: session)
 
         // `/telegram` is not a coordinator command: it is answered here, at
@@ -198,7 +179,7 @@ extension ZenCODEACPBridge {
         }
 
         guard let command = CoordinatorCommandParser.parse(operatorLine) else {
-            guard agentMention == nil, !CoordinatorCommandParser.isSlashCommand(operatorLine) else {
+            guard !CoordinatorCommandParser.isSlashCommand(operatorLine) else {
                 return .generate(prompt: normalPrompt, purpose: .normal)
             }
             let reply = try await routeACPPendingReply(

@@ -83,40 +83,29 @@ Environment:
   ZENCODE_AGENT_NAME=Developer
 ```
 
-## Agent mentions and commands in the chat
+## Mentions and commands in the chat
 
-> **A leading `@Agent` mention changes the agent of the whole conversation.**
-> `@Planner analyze the parser` does not send a message to a Planner: it makes
-> `Planner` the agent of this Xcode conversation, then sends `analyze the
-> parser` to it. Every later message also goes to `Planner`, with that
-> profile's tools (the `Planner` is read-only), until another mention such as
-> `@Developer` switches back.
+A message that starts with `@` never changes the agent of the conversation. The
+agent is the one set in `ZENCODE_AGENT_NAME`, or the project's default Developer
+agent, from the first message to the last: to work with another one, change that
+variable and open a new conversation.
 
-How a mention works:
-
-- It must be the first word of your message. It matches the id, name, or
-  display name of an agent profile, ignoring case, accents, and punctuation:
-  `@planner` and `@Planner` are the same mention.
-- The conversation takes the profile's instructions, tools, and role, and the
-  profile's own model when it sets one. A mention does not update the model
-  menu in Xcode.
-- The rest of your message is the prompt. The model receives it after the
-  context Xcode attaches (project structure, open file), without the mention.
-- The change lasts for this conversation only. A new conversation starts again
-  with the agent set in `ZENCODE_AGENT_NAME`, or the project's default
-  Developer agent.
-- A mention can come before a command, such as `@Developer /goal fix the
-  build`. The command then runs as that agent.
-- A name that matches no profile (`@Nobody …`) is not a mention: the whole
-  message goes to the current agent as ordinary text.
-
-Do not confuse it with:
+An `@name` writes to the [live chat](zen.md#live-agent-chat), as in the terminal,
+in the app, and in Telegram:
 
 | You type | Effect |
 | --- | --- |
-| `@Planner analyze X` | Makes `Planner` the agent of the conversation and sends it `analyze X`. |
-| `/plan analyze X` | Starts the planning workflow: a read-only Planner sub-agent asks its questions and writes a plan to approve, save, and implement. The conversation's agent does not change. |
-| `@agent-name …` in the terminal or in Telegram | Sends a live message to an active agent in the shared chat. It does not change the agent. |
+| `@coordinator look at X` | Sends a live message to the main agent, also while it works. |
+| `@all stop there` | Sends it to the main agent and every active sub-agent. |
+| `@worker look at X` | Sends it to the active sub-agent named `Worker`. |
+| `/plan analyze X` | Starts the planning workflow: a read-only Planner sub-agent asks its questions and writes a plan to approve, save, and implement. |
+
+The mention must be the first word of your message; upper and lower case are the
+same. `@all` and the names of the sub-agents need a client that speaks
+[ACP v2](zen.md#acp-v2): over ACP v1 only `@coordinator` reaches the live chat.
+Any other name, such as the one of a profile (`@Reviewer …`) that is no active
+sub-agent, is ordinary text: the whole message goes to the agent of the
+conversation.
 
 Commands picked from the Xcode command menu (`/goal`, `/plan`, `/review`,
 `/tasks`, `/changes`, `/undo`, `/skills`, and `/telegram` while the settings
@@ -132,10 +121,8 @@ catalog as text: one numbered row per skill, the selected ones marked
 `[selected]`, then the usage line. `/skills install <url|path>` installs a skill
 and adds it to the skills the session runs with. The selection is the session's:
 the following messages run with it instead of the ones the agent profile
-declares, it is saved with the conversation as soon as you make it and comes
-back when you reopen it, also when it is `/skills none`, and a leading `@Agent`
-mention drops it, because the profile the conversation is routed to brings its
-own skills.
+declares, it is saved with the conversation as soon as you make it, and it comes
+back when you reopen it, also when it is `/skills none`.
 
 ## Troubleshooting
 

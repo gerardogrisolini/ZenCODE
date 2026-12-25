@@ -94,16 +94,6 @@ extension ACPCompatibilityTests {
             #expect(recomposed.systemPrompt == session.systemPrompt)
             #expect(recomposed.sessionRevision == session.sessionRevision + 1)
 
-            // The mention of an agent: its sections, then the text.
-            let agent = try #require(AgentProfileStore.defaultProfiles().last)
-            let mentioned = try #require(await bridge.mentionForTesting(agent, sessionID: sessionID))
-            #expect(mentioned.configuration.systemPrompt?.hasSuffix("\n\n\(orcaRule)") == true)
-            #expect(mentioned.clientSystemPrompt == orcaRule)
-            #expect(
-                await bridge.configurationForTesting(sessionID: sessionID)?.systemPrompt?
-                    .hasSuffix("\n\n\(orcaRule)") == true
-            )
-
             // The adoption of the runner's snapshot at the end of a turn.
             await bridge.refreshSessionStateIfAvailable(sessionID: sessionID)
             #expect(await bridge.clientSystemPromptForTesting(sessionID: sessionID) == orcaRule)

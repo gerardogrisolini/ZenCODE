@@ -11,11 +11,12 @@ import Foundation
 import SwiftUI
 import ZenAppSession
 
-/// Asks over the window what a stop stops while sub-agents work.
+/// Asks over the window whether to stop the turn and, while sub-agents work,
+/// what to stop.
 ///
-/// Both stop buttons are destructive, so neither is the default button and
-/// Return stops nothing; Esc presses Cancel. The session alone takes the
-/// question away, so the binding writes nothing.
+/// The stop buttons are destructive, so none is the default button and Return
+/// stops nothing; Esc presses Cancel. The session alone takes the question
+/// away, so the binding writes nothing.
 struct ZenStopQuestionAlert: ViewModifier {
     let session: ZenWindowSession
 
@@ -28,9 +29,9 @@ struct ZenStopQuestionAlert: ViewModifier {
             ),
             presenting: session.stopQuestion
         ) { question in
-            button(.coordinatorOnly, role: .destructive, answering: question)
-            button(.includingSubAgents, role: .destructive, answering: question)
-            button(.continueTurn, role: .cancel, answering: question)
+            ForEach(question.choices, id: \.self) { choice in
+                button(choice, answering: question)
+            }
         } message: { question in
             Text(question.message)
         }
@@ -38,10 +39,9 @@ struct ZenStopQuestionAlert: ViewModifier {
 
     private func button(
         _ choice: ZenStopChoice,
-        role: ButtonRole,
         answering question: ZenStopQuestion
     ) -> some View {
-        Button(choice.title, role: role) {
+        Button(choice.title, role: choice == .continueTurn ? .cancel : .destructive) {
             session.answerStop(question.id, with: choice)
         }
     }

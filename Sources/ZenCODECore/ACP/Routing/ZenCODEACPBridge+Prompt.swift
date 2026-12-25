@@ -26,7 +26,7 @@ struct ACPPromptTurn: Sendable {
 /// The request of a prompt turn, parsed.
 private struct ACPPreparedPrompt {
     let attachments: [AgentRuntimeAttachment]
-    /// The eligible operator input, without a resolved agent mention.
+    /// The operator's own line, when the prompt has one.
     let operatorLine: String?
     /// The rendered prompt for an ordinary turn, with all of its context.
     let normalPrompt: String
@@ -37,15 +37,15 @@ private struct ACPPreparedPrompt {
     /// The coordinator line with context appended as a free-form argument,
     /// when the operator explicitly started such a command.
     let coordinatorLine: String?
-    /// The agent the prompt's leading mention routes the session to, applied
-    /// only once the slot admits the line (see ``routeACPCommandTurn``).
-    let agentMention: AgentProfile?
     /// Context not already included in a coordinator command's argument.
     let editorContext: String?
     /// The context blocks Xcode sent, as the rendered prompt holds them (see
     /// ``ZenCODEACPBridge/xcodeContextBlocks(in:)``): a saved session presents
     /// the turn's prompt without them.
     let xcodeContextBlocks: [String]
+    /// What the history shows instead of the model's prompt, for a turn that
+    /// reads the live chat.
+    var liveChatText: String? = nil
 }
 
 /// What a prompt turn does once routed.
@@ -111,6 +111,14 @@ extension ZenCODEACPBridge {
             throw CancellationError()
         }
 
+        // A message for the coordinator goes to its chat, also while a prompt
+        // runs: it is never the prompt of this turn.
+        if let mention = ACPSharedChatMention(promptBlocks: promptBlocks(from: params)),
+           mention.reservedDestination == .coordinator {
+            try await promptCoordinatorChat(id: id, mention: mention, session: knownSession)
+            return
+        }
+
         // Reserve the session in the host, which checks and reserves in one
         // step: a second `session/prompt` dispatched concurrently finds the
         // reservation taken, whichever of the two the host serves first. A
@@ -149,14 +157,19 @@ extension ZenCODEACPBridge {
     }
 
     /// Runs one `session/prompt` turn that holds its reservation, in phases:
-    /// prepare (the request's blocks, attachments, and agent mention), route
+    /// prepare (the request's blocks and attachments), route
     /// (the title of the session and the command the prompt carries), execute (the
     /// turn's task on the model and its presentation), and settle.
     ///
     /// What the client is told, and when, is the turn's ``ACPTurnReply``: the
-    /// phases are the same for both versions of the protocol. Throws only the
-    /// failures the caller answers the request with.
-    func runPromptTurn(_ turn: ACPPromptTurn, params: [String: Any]) async throws {
+    /// phases are the same for both versions of the protocol. A turn with a
+    /// `liveChat` prompt has no request to prepare. Throws only the failures
+    /// the caller answers the request with.
+    func runPromptTurn(
+        _ turn: ACPPromptTurn,
+        params: [String: Any],
+        liveChat: ACPLiveChatPrompt? = nil
+    ) async throws {
         // The hop to the host is the first suspension: a close or a shutdown
         // that landed after the host reserved removed the entry. The
         // reservation it left in the host is released again, and the prompt
@@ -168,7 +181,20 @@ extension ZenCODEACPBridge {
         }
         let prepared: ACPPreparedPrompt
         do {
-            prepared = try await preparePromptTurn(params: params, session: session)
+            if let liveChat {
+                prepared = ACPPreparedPrompt(
+                    attachments: [],
+                    operatorLine: nil,
+                    normalPrompt: liveChat.modelPrompt,
+                    visiblePromptText: liveChat.title,
+                    coordinatorLine: nil,
+                    editorContext: nil,
+                    xcodeContextBlocks: [],
+                    liveChatText: liveChat.displayText
+                )
+            } else {
+                prepared = try await preparePromptTurn(params: params, session: session)
+            }
             try await acceptPromptTurn(turn)
         } catch {
             await abandonPromptTurn(turn)
@@ -227,10 +253,8 @@ extension ZenCODEACPBridge {
         }
     }
 
-    /// Parses the turn's request: its content blocks and attachments, the
-    /// agent mention it may start with, and the command it carries. The
-    /// mention is only resolved here: the session is routed to its agent once
-    /// the slot admits the line (see ``routeACPCommandTurn``).
+    /// Parses the turn's request: its content blocks and attachments, and the
+    /// command it carries.
     private func preparePromptTurn(
         params: [String: Any],
         session: SessionState
@@ -246,8 +270,7 @@ extension ZenCODEACPBridge {
         let attachments = await Self.readAttachments(of: attachmentPlan)
         // The rendered prompt is model input, never a fallback command line.
         let source = Self.commandSource(from: promptBlocks)
-        let mention = try source.flatMap { try resolveLeadingACPAgentMention(in: $0.text) }
-        let operatorLine = mention?.prompt ?? source?.text
+        let operatorLine = source?.text
         let coordinatorCommand = operatorLine.flatMap(CoordinatorCommandParser.parse)
         var editorContext = source.flatMap { Self.editorContext(around: $0, in: promptBlocks) }
         var coordinatorLine: String?
@@ -263,20 +286,12 @@ extension ZenCODEACPBridge {
             editorContext = nil
         }
 
-        var normalPrompt = rawPromptText
-        if let source, let mention {
-            var modelBlocks = promptBlocks
-            modelBlocks[source.blockIndex] = mention.prompt
-            normalPrompt = PromptContentFormatter.renderPromptText(from: modelBlocks)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
         let xcodeContextBlocks = Self.xcodeContextBlocks(in: promptBlocks)
-        guard !normalPrompt.isEmpty || !attachments.isEmpty else {
+        guard !rawPromptText.isEmpty || !attachments.isEmpty else {
             throw ACPError.invalidParams("session/prompt requires prompt text or attachments.")
         }
 
-        // Commands remain visible exactly as the client sent them (including an
-        // optional leading agent mention for coordinator commands). Xcode's
+        // Commands remain visible exactly as the client sent them. Xcode's
         // context is what the model reads, not what the session title shows.
         let visibleSource: String
         if let source, coordinatorCommand != nil {
@@ -287,7 +302,7 @@ extension ZenCODEACPBridge {
                     || Self.isWorkspaceCommand(operatorLine) {
             visibleSource = operatorLine
         } else {
-            visibleSource = normalPrompt
+            visibleSource = rawPromptText
         }
         let displayedSource = Self.promptDisplayText(
             of: visibleSource,
@@ -299,10 +314,9 @@ extension ZenCODEACPBridge {
         return ACPPreparedPrompt(
             attachments: attachments,
             operatorLine: operatorLine,
-            normalPrompt: normalPrompt,
+            normalPrompt: rawPromptText,
             visiblePromptText: visiblePromptText,
             coordinatorLine: coordinatorLine,
-            agentMention: mention?.agent,
             editorContext: editorContext,
             xcodeContextBlocks: xcodeContextBlocks
         )
@@ -328,7 +342,6 @@ extension ZenCODEACPBridge {
             normalPrompt: prepared.normalPrompt,
             coordinatorLine: prepared.coordinatorLine,
             editorContext: prepared.editorContext,
-            agentMention: prepared.agentMention,
             turn: turn
         )
         guard await reservedPromptSession(sessionID: turn.sessionID, epoch: turn.epoch, promptID: turn.promptID) != nil else {
@@ -358,7 +371,7 @@ extension ZenCODEACPBridge {
             // The prompt the model gets and the history records. A session saved
             // by itself presents it without the context Xcode sent (see
             // `ZenCODEACPBridge+SessionPersistence.swift`).
-            let displayText = Self.promptDisplayText(
+            let displayText = prepared.liveChatText ?? Self.promptDisplayText(
                 of: modelPrompt,
                 removingXcodeContext: prepared.xcodeContextBlocks
             )

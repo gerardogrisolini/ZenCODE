@@ -94,49 +94,26 @@ extension TerminalChat {
         SharedChatMentionParser.parse(from: rawInput, readableHandles: readableHandles)
     }
 
-    /// The shared-chat actor accepts legacy display names as direct identifiers.
-    /// The TUI must not use that ambiguous fallback: confirm that the decoded
-    /// mention names one current active agent by ID before delivery (see
-    /// ``AgentSharedChat/Destination/isCurrent(participants:)``).
-    func isCurrentSharedChatDirectDestination(
-        _ destination: AgentSharedChat.Destination
-    ) async -> Bool {
-        await destination.isCurrent {
-            await sessionRunner.sharedChatParticipants(rootSessionID: sessionID)
-        }
-    }
-
-    /// Publishes a live mention the operator typed. Returns
-    /// `true` when the message was accepted by the room, `false` for a
+    /// Publishes a live mention the operator typed, on the path every channel
+    /// shares
+    /// (``AgentCoreSessionRunner/deliverSharedChatMessage(_:to:rootSessionID:messageID:)``).
+    /// Returns `true` when the message was accepted by the room, `false` for a
     /// destination that is no longer active or a failed publication; the
     /// failure is already written to the terminal. A mention sent from
     /// Telegram is published by the slot's Telegram channel, which records
     /// its route for the coordinator turn it triggers.
     @discardableResult
     func sendSharedChatMention(_ route: SharedChatMentionRoute) async -> Bool {
-        guard await isCurrentSharedChatDirectDestination(route.destination) else {
-            await writeFailureMessage(SharedChatMentionParser.inactiveAgentMessage + "\n")
-            await refreshSharedChatPanelSuggestions()
-            return false
+        let failure = await sessionRunner.deliverSharedChatMessage(
+            route.text,
+            to: route.destination,
+            rootSessionID: sessionID
+        ).failureMessage
+        if let failure {
+            await writeFailureMessage(failure + "\n")
         }
-
-        let messageID = UUID()
-        do {
-            let delivery = try await sessionRunner.sendSharedChatMessage(
-                text: route.text,
-                destination: route.destination,
-                rootSessionID: sessionID,
-                messageID: messageID
-            )
-            assert(delivery.message.id == messageID)
-            await refreshSharedChatPanelSuggestions()
-            return true
-        } catch {
-            await writeFailureMessage(
-                SharedChatMentionParser.failureMessage(description: error.localizedDescription) + "\n"
-            )
-            return false
-        }
+        await refreshSharedChatPanelSuggestions()
+        return failure == nil
     }
 
     /// Builds the reader's author label from the sender, original send time and

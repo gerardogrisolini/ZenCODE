@@ -83,19 +83,6 @@ extension ZenCODEACPBridge {
         sessions[sessionID]?.slotID
     }
 
-    /// Routes the live session to `agent`, as a mention does, and returns what
-    /// the session holds afterwards.
-    func mentionForTesting(
-        _ agent: AgentProfile,
-        sessionID: String
-    ) -> (configuration: AgentCoreSessionConfiguration, clientSystemPrompt: String?, additionalDirectories: [URL])? {
-        guard let epoch = sessions[sessionID]?.epoch,
-              let session = applyACPAgentMention(agent, sessionID: sessionID, epoch: epoch) else {
-            return nil
-        }
-        return (session.configuration, session.clientSystemPrompt, session.additionalDirectories)
-    }
-
     /// The configuration a reconfiguration of the MCP servers writes: the prompt
     /// sections composed again for the grant the session has.
     func recomposedConfigurationForTesting(sessionID: String) -> AgentCoreSessionConfiguration? {

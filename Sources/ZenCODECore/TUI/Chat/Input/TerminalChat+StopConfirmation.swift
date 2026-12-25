@@ -9,18 +9,22 @@ import Foundation
 import ZenCODERuntime
 
 /// `Esc` during a turn, for the interactive panel and for the line-by-line
-/// loop: whether to ask, the card, and the terminal it needs. What each loop
+/// loop: the question, its card, and the terminal it needs. What each loop
 /// stops is its own (``TerminalInteractivePanelLoop/handleCancelRequest()``,
 /// ``runPromptBlocking(_:escapes:)``).
 extension TerminalChat {
-    /// Decides what an `Esc` pressed during a turn of `sessionID` stops, and
+    /// Asks what an `Esc` pressed during a turn of `sessionID` stops, and
     /// gives the decision to `stop`.
     ///
-    /// Without a sub-agent at work the decision is
-    /// ``TerminalStopDecision/withoutAsking``, at once. Otherwise the card asks;
-    /// the turn goes on meanwhile. It waits for a consent card already open, and
-    /// a consent request that arrives now waits for it: both claim the terminal
-    /// from ``TerminalConsentHost/inputOwnership``.
+    /// The card always asks; without a sub-agent at work it offers only to
+    /// stop the turn or not. The turn goes on meanwhile. It waits for a consent
+    /// card already open, and a consent request that arrives now waits for it:
+    /// both claim the terminal from ``TerminalConsentHost/inputOwnership``.
+    ///
+    /// The sub-agents are counted once the terminal is the card's. The turn may
+    /// start some while the card without them is open: its
+    /// ``TerminalStopDecision/turn`` says nothing about them, so the card asks
+    /// again, with the choices about them.
     ///
     /// `stop` runs before the terminal is given back, so a request waiting
     /// behind the card that `stop` cancels is never drawn.
@@ -28,27 +32,26 @@ extension TerminalChat {
         sessionID: String,
         stop: (TerminalStopDecision) async -> Void
     ) async {
-        guard await stopConfirmation(sessionID: sessionID) != nil else {
-            return await stop(.withoutAsking)
-        }
         let inputOwnership = permissionAuthorizer.terminalHost.inputOwnership
         guard await inputOwnership.beginConsent() else {
             // Cancelled while it waited: the loop that asked is ending.
             return
         }
         defer { inputOwnership.endConsent() }
-        // The card ahead may have been open for long: the sub-agents are counted
-        // again, and none left at work means nothing to ask.
-        guard let confirmation = await stopConfirmation(sessionID: sessionID) else {
-            return await stop(.withoutAsking)
-        }
         let readKey = stopConfirmationReader ?? { [weak self] prompt in
             await self?.readLineLoopStopKey(prompt: prompt)
         }
-        await stop(confirmation.ask(cardPrompt: confirmation.terminalPrompt(), readKey: readKey))
+        var confirmation = await stopConfirmation(sessionID: sessionID)
+        var decision = await confirmation.ask(cardPrompt: confirmation.terminalPrompt(), readKey: readKey)
+        while decision == .turn {
+            confirmation = await stopConfirmation(sessionID: sessionID)
+            guard confirmation.workingSubAgentCount > 0 else { break }
+            decision = await confirmation.ask(cardPrompt: confirmation.terminalPrompt(), readKey: readKey)
+        }
+        await stop(decision)
     }
 
-    private func stopConfirmation(sessionID: String) async -> TerminalStopConfirmation? {
+    private func stopConfirmation(sessionID: String) async -> TerminalStopConfirmation {
         TerminalStopConfirmation(
             snapshots: await sessionRunner.subAgentSnapshots(),
             rootSessionID: sessionID

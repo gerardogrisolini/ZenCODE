@@ -4,9 +4,10 @@
 //
 //  Created by Gerardo Grisolini on 25/12/26.
 //
-//  An ACP v2 prompt for a sub-agent, `@worker …`: which prompts are one, what
-//  the agent gets, what the client is told, and what is refused. The races are
-//  in `ACPV2SharedChatMentionRaceTests.swift`.
+//  An ACP v2 prompt for the live chat, `@worker …` or `@all …`: which prompts are
+//  one, what the agents get, what the client is told, and what is refused. The
+//  ones for the coordinator alone are in `ACPCoordinatorChatTests.swift`, and the
+//  races in `ACPV2SharedChatMentionRaceTests.swift`.
 //
 
 import Foundation
@@ -136,6 +137,82 @@ struct ACPV2SharedChatMentionTests {
         }
     }
 
+    // MARK: - Everybody
+
+    @Test(arguments: ["@all Stop there.", "@All Stop there."])
+    func aMessageToAllReachesTheAgentsAndTheRunningTurn(prompt: String) async throws {
+        try await Session.run(withAgent: "Worker") { session, agent in
+            let work = session.work(of: agent)
+            let running = try await session.prompt("Work", id: 3)
+            let turn = try await session.played.nextRootTurn()
+            let start = session.transport.messageCount
+            let mention = try await session.prompt(prompt, id: 4)
+            await session.wait(for: "user \(prompt)", from: start)
+
+            #expect(session.lifecycle(from: start) == ["inserted 4", "user \(prompt)"])
+            let messages = try await session.roomMessages()
+            #expect(messages.map(\.text) == ["Stop there."])
+            #expect(messages.first?.sender.kind == .operator)
+            #expect(Set(messages.first?.recipientIDs ?? []) == [
+                AgentSharedChat.coordinatorID(for: session.sessionID), try #require(agent.agentID),
+            ])
+            #expect(session.chunks.isEmpty, "the client shows the message already")
+
+            // A tool round of the turn reads it: no other turn starts.
+            let read = try await session.played.runtime
+                .drainCoordinatorSharedChatMessages(rootSessionID: session.sessionID)
+            #expect(read.map(\.text) == ["Stop there."])
+            await session.transport.wait { session.messages(to: agent).last?.hasSuffix("Stop there.") == true }
+            turn.finish("Done")
+            await running.value
+            await mention.value
+            #expect(session.lifecycle(from: start).dropFirst(2) == ["idle end_turn [\(work)]"])
+        }
+    }
+
+    /// The agent the message wakes up changes the background while the turn of the
+    /// coordinator is on its way: no `idle` comes between the message and it.
+    @Test
+    func aMessageToAllWakesAnIdleAgentAndTheCoordinator() async throws {
+        try await Session.run(withAgent: "Worker") { session, agent in
+            await session.finish(agent)
+            let start = session.transport.messageCount
+            let mention = try await session.prompt("@all Report.", id: 3)
+            let turn = try await session.played.nextRootTurn()
+            #expect(turn.prompt.contains("[Live chat messages]"))
+            #expect(turn.prompt.contains("Report."))
+            let woken = try await session.played.nextAgentTurn()
+            #expect(woken.prompt.contains("Report."))
+
+            // The agent can wake up before the client is shown the message, which
+            // changes the background too.
+            let states = session.lifecycle(from: start).drop { $0 != "inserted 3" }
+            #expect(states.prefix(2) == ["inserted 3", "user @all Report."])
+            #expect(states.dropFirst(2).allSatisfy { $0.hasPrefix("running") })
+            #expect(states.count > 2)
+            turn.finish("Done")
+            await mention.value
+            woken.finish("Done")
+            await session.wait(for: "tool \(session.played.rowID(of: agent, execution: 2)) completed")
+            #expect(session.room.sendCount == 1)
+            #expect(session.messages(to: agent).last?.hasSuffix("Report.") == true)
+        }
+    }
+
+    @Test
+    func aMessageToAllReachesACoordinatorWithoutAgents() async throws {
+        try await Session.run { session in
+            let start = session.transport.messageCount
+            let mention = try await session.prompt("@all Hi", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            #expect(turn.prompt.contains("Hi"))
+            #expect(!turn.prompt.contains("@all"))
+            turn.finish("Done")
+            await mention.value
+            #expect(session.lifecycle(from: start) == ["inserted 2", "user @all Hi", "running", "idle end_turn"])
+        }
+    }
+
     // MARK: - Beside other work
 
     @Test
@@ -207,25 +284,33 @@ struct ACPV2SharedChatMentionTests {
         }
     }
 
-    /// The profile gets the name back once the agent is gone.
+    /// An `@name` never chooses a profile: the name of one that is no active agent
+    /// is the text of an ordinary prompt, which the agent of the session answers.
     @Test
-    func anActiveAgentComesBeforeTheProfileWithItsName() async throws {
+    func theNameOfAProfileDoesNotChangeTheAgentOfTheSession() async throws {
         try await Session.run(withAgent: "Developer") { session, agent in
+            let configuration = await session.bridge.configurationForTesting(sessionID: session.sessionID)
             try await session.prompt("@Developer Hi", id: 3).value
             #expect(try await session.roomMessages().map(\.text) == ["Hi"])
 
             #expect(try await session.played.runtime.closeAgent(id: #require(agent.agentID)))
-            let handler = try await session.prompt("@Developer Hello", id: 4)
-            let turn = try await session.played.nextRootTurn()
-            #expect(turn.prompt.contains("Hello"))
-            #expect(!turn.prompt.contains("@Developer"), "the mention routed the session")
-            turn.finish("Done")
-            await handler.value
+            for (id, text) in [(4, "@Developer Hello"), (5, "@Reviewer Look at this")] {
+                let handler = try await session.prompt(text, id: id)
+                let turn = try await session.played.nextRootTurn()
+                #expect(turn.prompt.contains(text))
+                turn.finish("Done")
+                await handler.value
+            }
             #expect(session.room.sendCount == 1)
+            let current = await session.bridge.configurationForTesting(sessionID: session.sessionID)
+            #expect(current?.agentID == configuration?.agentID)
+            #expect(current?.agentName == configuration?.agentName)
+            #expect(current?.modelID == configuration?.modelID)
+            #expect(current?.allowedToolNames == configuration?.allowedToolNames)
         }
     }
 
-    @Test(arguments: ["@coordinator Hi", "@all Hi", "@All Hi", "@nobody Hi", "@worker, Hi", "@ worker", "Hi @worker"])
+    @Test(arguments: ["@nobody Hi", "@worker, Hi", "@ worker", "Hi @worker", "Hi @coordinator", "Hi @all"])
     func anyOtherPromptWaitsForItsTurn(prompt: String) async throws {
         try await Session.run(withAgent: "Worker") { session, agent in
             let work = session.work(of: agent)
@@ -251,21 +336,24 @@ struct ACPV2SharedChatMentionTests {
         }
     }
 
-    @Test
-    func aV1PromptWithAMentionGoesToTheSessionsAgent() async throws {
+    @Test(arguments: ["@worker Hi", "@Reviewer Hi"])
+    func aV1PromptWithAMentionGoesToTheSessionsAgent(prompt: String) async throws {
         try await ACPSubAgentTestSession.run { played in
             try AgentProfileStore.save(AgentProfileStore.defaultProfiles())
             let (first, request) = try await played.startPrompt()
             _ = try await played.startAgent("Worker")
             first.finish("")
             await request.value
-            let (turn, mention) = try await played.startPrompt("@worker Hi", id: 101)
-            #expect(turn.prompt.contains("@worker Hi"))
+            let configuration = await played.bridge.configurationForTesting(sessionID: played.sessionID)
+            let (turn, mention) = try await played.startPrompt(prompt, id: 101)
+            #expect(turn.prompt.contains(prompt))
             turn.finish("Done")
             await mention.value
             let result = played.transport.response(id: 101)?["result"] as? [String: Any]
             #expect(result?["stopReason"] as? String == "end_turn")
             #expect(played.room.sendCount == 0)
+            let current = await played.bridge.configurationForTesting(sessionID: played.sessionID)
+            #expect(current?.agentID == configuration?.agentID)
         }
     }
 
@@ -309,6 +397,15 @@ struct ACPV2SharedChatMentionTests {
         (
             #"[{"type":"text","text":"@worker Look"},{"type":"image","data":"AA==","mimeType":"image/png"}]"#,
             "A message to a sub-agent carries only text: remove the image."
+        ),
+        (
+            #"[{"type":"text","text":"@coordinator Look"},{"type":"image","data":"AA==","mimeType":"image/png"}]"#,
+            "A message to the coordinator carries only text: remove the image."
+        ),
+        (#"[{"type":"text","text":"@all"}]"#, SharedChatMentionParser.missingTextMessage),
+        (
+            #"[{"type":"text","text":"@all Look"},{"type":"image","data":"AA==","mimeType":"image/png"}]"#,
+            "A message to the live chat carries only text: remove the image."
         ),
     ])
     func aMentionTheRoomCannotCarryIsRefused(blocks: String, message: String) async throws {

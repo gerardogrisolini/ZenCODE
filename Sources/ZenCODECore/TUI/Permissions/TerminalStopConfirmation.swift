@@ -10,8 +10,9 @@ import ZenCODERuntime
 
 /// What `Esc` stops of a turn in progress.
 enum TerminalStopDecision: Equatable, Sendable {
-    /// No sub-agent works: the turn stops at once, without a question.
-    case withoutAsking
+    /// "Stop" of the question without a sub-agent at work: the turn stops,
+    /// with whatever each loop always stops along with it.
+    case turn
     /// The turn stops; the sub-agents and the background processes go on.
     case coordinatorOnly
     /// The turn and every sub-agent of its session stop.
@@ -20,42 +21,42 @@ enum TerminalStopDecision: Equatable, Sendable {
     case continueTurn
 }
 
-/// The question `Esc` asks while sub-agents work: when it is asked and what
-/// each key answers, as a pure value. The card that shows it is in
-/// `TerminalStopConfirmation+Card.swift`; the keys come from whoever reads the
-/// terminal.
+/// The question `Esc` asks during a turn: what it offers, which depends on
+/// whether sub-agents work, and what each key answers, as a pure value. The
+/// card that shows it is in `TerminalStopConfirmation+Card.swift`; the keys
+/// come from whoever reads the terminal.
 struct TerminalStopConfirmation: Equatable, Sendable {
     /// The answer a key reader returns for `Esc`, which the consent card
     /// ignores and this one takes as "Cancel": the turn goes on.
     static let escapeAnswer = "\u{1B}"
 
     /// The sub-agents of the session at work, the delegated coordinator
-    /// included.
+    /// included; with none the question is only whether to stop the turn.
     let workingSubAgentCount: Int
 
-    /// `nil` when no sub-agent of `rootSessionID` works: there is nothing to
-    /// ask.
-    init?(
+    /// Counts the sub-agents of `rootSessionID` at work.
+    init(
         snapshots: [DirectSubAgentRuntime.AgentSnapshot],
         rootSessionID: String
     ) {
-        let count = snapshots.count { $0.rootSessionID == rootSessionID && $0.status.isPending }
-        guard count > 0 else { return nil }
-        workingSubAgentCount = count
+        workingSubAgentCount = snapshots.count {
+            $0.rootSessionID == rootSessionID && $0.status.isPending
+        }
     }
 
     /// The decision of one key, or `nil` for a key that answers nothing, which
     /// asks again. Unlike the consent card, Enter has no default: stopping work
     /// takes its own key.
-    static func decision(forTerminalAnswer answer: String) -> TerminalStopDecision? {
-        if answer == escapeAnswer {
+    func decision(forTerminalAnswer answer: String) -> TerminalStopDecision? {
+        if answer == Self.escapeAnswer {
             return .continueTurn
         }
+        let subAgentsWork = workingSubAgentCount > 0
         switch answer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "o":
-            return .coordinatorOnly
+            return subAgentsWork ? .coordinatorOnly : nil
         case "s":
-            return .includingSubAgents
+            return subAgentsWork ? .includingSubAgents : .turn
         case "c":
             return .continueTurn
         default:
@@ -71,10 +72,10 @@ struct TerminalStopConfirmation: Equatable, Sendable {
     ) async -> TerminalStopDecision {
         var prompt = cardPrompt
         while let answer = await readKey(prompt) {
-            if let decision = Self.decision(forTerminalAnswer: answer) {
+            if let decision = decision(forTerminalAnswer: answer) {
                 return decision
             }
-            prompt = Self.terminalRetryPrompt()
+            prompt = terminalRetryPrompt()
         }
         return .continueTurn
     }

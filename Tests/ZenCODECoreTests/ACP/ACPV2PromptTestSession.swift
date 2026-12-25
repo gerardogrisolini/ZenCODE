@@ -352,7 +352,7 @@ struct ACPV2PromptTestSession: Sendable {
             }
             switch update["sessionUpdate"] as? String {
             case "user_message":
-                #expect(!isActive || Self.isForSubAgent(update), "a prompt is inserted between two turns")
+                #expect(!isActive || Self.isForTheChat(update), "a prompt is inserted between two turns")
                 #expect(!startsTurn, "every message has a turn")
                 startsTurn = !isActive
                 reportedIDs.append(update["messageId"] as? String ?? "")
@@ -379,14 +379,10 @@ struct ACPV2PromptTestSession: Sendable {
         #expect(Set(reportedIDs) == Set(insertedIDs))
     }
 
-    /// Whether the `user_message` `update` starts with a mention that can name
-    /// a sub-agent.
-    private static func isForSubAgent(_ update: [String: Any]) -> Bool {
-        let texts = (update["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
-        guard let mention = texts.first(where: { $0.hasPrefix("@") })?.split(whereSeparator: \.isWhitespace).first else {
-            return false
-        }
-        return !["@coordinator", "@all"].contains(mention.lowercased())
+    /// Whether the `user_message` `update` starts with a mention, which can name a
+    /// participant of the live chat.
+    private static func isForTheChat(_ update: [String: Any]) -> Bool {
+        (update["content"] as? [[String: Any]] ?? []).contains { ($0["text"] as? String)?.hasPrefix("@") == true }
     }
 }
 

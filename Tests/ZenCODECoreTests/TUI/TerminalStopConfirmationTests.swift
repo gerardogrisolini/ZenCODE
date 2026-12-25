@@ -15,19 +15,19 @@ import Testing
 /// reads the terminal while two cards want it.
 @Suite(.timeLimit(.minutes(1)))
 struct TerminalStopConfirmationTests {
-    private static func confirmation(_ count: Int) throws -> TerminalStopConfirmation {
-        try #require(TerminalStopConfirmation(
+    private static func confirmation(_ count: Int) -> TerminalStopConfirmation {
+        TerminalStopConfirmation(
             snapshots: (0..<count).map {
                 StopRequestSession.snapshot("agent-\($0)", rootSessionID: "root", status: .running)
             },
             rootSessionID: "root"
-        ))
+        )
     }
 
-    // MARK: - When it asks
+    // MARK: - Who counts
 
     @Test
-    func onlyTheSubAgentsOfTheSessionAtWorkCount() throws {
+    func onlyTheSubAgentsOfTheSessionAtWorkCount() {
         func snapshot(
             _ status: DirectSubAgentRuntime.Status, root: String = "root", coordinates: Bool = false
         ) -> DirectSubAgentRuntime.AgentSnapshot {
@@ -36,14 +36,14 @@ struct TerminalStopConfirmationTests {
             )
         }
         let idle = [snapshot(.idle), snapshot(.standby), snapshot(.failed), snapshot(.closed)]
-        #expect(TerminalStopConfirmation(snapshots: [], rootSessionID: "root") == nil)
+        #expect(TerminalStopConfirmation(snapshots: [], rootSessionID: "root").workingSubAgentCount == 0)
         #expect(TerminalStopConfirmation(
             snapshots: idle + [snapshot(.running, root: "another")], rootSessionID: "root"
-        ) == nil)
+        ).workingSubAgentCount == 0)
 
         let working = [snapshot(.running), snapshot(.queued), snapshot(.running, coordinates: true)]
         let confirmation = TerminalStopConfirmation(snapshots: idle + working, rootSessionID: "root")
-        #expect(confirmation?.workingSubAgentCount == 3)
+        #expect(confirmation.workingSubAgentCount == 3)
     }
 
     // MARK: - What a key answers
@@ -58,13 +58,25 @@ struct TerminalStopConfirmationTests {
             ("", nil), (" ", nil), ("a", nil), ("r", nil), ("x", nil)
         ]
         for (key, decision) in answers {
-            #expect(TerminalStopConfirmation.decision(forTerminalAnswer: key) == decision, "\(key.debugDescription)")
+            #expect(Self.confirmation(1).decision(forTerminalAnswer: key) == decision, "\(key.debugDescription)")
         }
     }
 
     @Test
-    func aKeyThatAnswersNothingAsksAgainAndTheEndOfTheInputContinues() async throws {
-        let confirmation = try Self.confirmation(1)
+    func withoutASubAgentAtWorkOnlyStopAndCancelHaveKeys() {
+        let answers: [(String, TerminalStopDecision?)] = [
+            ("s", .turn), ("S", .turn),
+            ("c", .continueTurn), ("C", .continueTurn), ("\u{1B}", .continueTurn),
+            ("o", nil), ("", nil), ("x", nil)
+        ]
+        for (key, decision) in answers {
+            #expect(Self.confirmation(0).decision(forTerminalAnswer: key) == decision, "\(key.debugDescription)")
+        }
+    }
+
+    @Test
+    func aKeyThatAnswersNothingAsksAgainAndTheEndOfTheInputContinues() async {
+        let confirmation = Self.confirmation(1)
         for (keys, decision) in [
             (["x", "", "s"], TerminalStopDecision.includingSubAgents),
             (["\u{1B}"], .continueTurn),
@@ -78,7 +90,7 @@ struct TerminalStopConfirmationTests {
                 return typed.withLock { $0.removeFirst() }
             }
             #expect(answer == decision)
-            let retries = Array(repeating: TerminalStopConfirmation.terminalRetryPrompt(), count: keys.count - 1)
+            let retries = Array(repeating: confirmation.terminalRetryPrompt(), count: keys.count - 1)
             #expect(prompts.withLock { $0 } == ["card"] + retries)
         }
     }
@@ -86,8 +98,8 @@ struct TerminalStopConfirmationTests {
     // MARK: - The card
 
     @Test
-    func theCardSaysHowManyWorkAndNamesTheThreeKeys() throws {
-        #expect(try Self.confirmation(1).card(columns: 64, colored: false) == """
+    func theCardSaysHowManyWorkAndNamesTheThreeKeys() {
+        #expect(Self.confirmation(1).card(columns: 64, colored: false) == """
         ╭─ Stop ───────────────────────────────────────────────────────╮
         │ ❯ 1 sub-agent is working                                     │
         │ The turn goes on until you choose · Esc cancels              │
@@ -97,12 +109,24 @@ struct TerminalStopConfirmationTests {
         """)
 
         for columns in [30, 64, 200] {
-            let card = try Self.confirmation(12).card(columns: columns, colored: true)
+            let card = Self.confirmation(12).card(columns: columns, colored: true)
             let rows = card.split(separator: "\n").map(String.init)
             #expect(rows.allSatisfy { TerminalANSIText.visibleWidth($0) == columns })
             #expect(rows.count >= 6)
         }
-        #expect(try Self.confirmation(12).card(columns: 64, colored: false).contains("❯ 12 sub-agents are working"))
+        #expect(Self.confirmation(12).card(columns: 64, colored: false).contains("❯ 12 sub-agents are working"))
+    }
+
+    @Test
+    func withoutASubAgentAtWorkTheCardOffersToStopOrNot() {
+        #expect(Self.confirmation(0).card(columns: 64, colored: false) == """
+        ╭─ Stop ───────────────────────────────────────────────────────╮
+        │ ❯ Stop the turn?                                             │
+        │ The turn goes on until you choose · Esc cancels              │
+        ├──────────────────────────────────────────────────────────────┤
+        │ [S]top / [C]ancel                                            │
+        ╰──────────────────────────────────────────────────────────────╯
+        """)
     }
 
     // MARK: - One card at a time

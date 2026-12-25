@@ -21,12 +21,19 @@ enum ACPTurnReply: Sendable {
     /// session's foreground work, and its end is the session's idle state:
     /// never an error of the request, which was already answered.
     case insertion(queuedPromptID: UUID, messageID: String)
+    /// ACP v2: a turn that reads the live chat. Its request was answered with
+    /// its message, `messageID`, so it is foreground work nobody waits for.
+    case chat(queuedPromptID: UUID, messageID: String)
 
     /// Records the text the model receives for the inserted message, so a
     /// history that holds it knows its id.
     func recordModelPrompt(_ prompt: String, in userMessages: inout ACPUserMessageLedger) {
-        guard case let .insertion(_, messageID) = self else { return }
-        userMessages.setModelPrompt(prompt, forMessageID: messageID)
+        switch self {
+        case .completion:
+            return
+        case let .insertion(_, messageID), let .chat(_, messageID):
+            userMessages.setModelPrompt(prompt, forMessageID: messageID)
+        }
     }
 }
 
@@ -41,11 +48,20 @@ extension ZenCODEACPBridge {
     /// dropped, and then somebody else answered it.
     ///
     /// An ACP v1 client is told nothing here: the bridge only follows whom the
-    /// turn waits for (``followForegroundWork(of:)``).
+    /// turn waits for (``followForegroundWork(of:)``). A turn that reads the
+    /// live chat writes only the state: its message is inserted already.
     func acceptPromptTurn(_ turn: ACPPromptTurn) async throws {
-        guard case let .insertion(queuedPromptID, _) = turn.reply else {
+        let queuedPromptID: UUID
+        var chatMessageID: String?
+        switch turn.reply {
+        case .completion:
             followForegroundWork(of: turn)
             return
+        case let .insertion(id, _):
+            queuedPromptID = id
+        case let .chat(id, messageID):
+            queuedPromptID = id
+            chatMessageID = messageID
         }
         // A turn from Telegram whose cancellation released the reservation may
         // still be winding down.
@@ -59,6 +75,14 @@ extension ZenCODEACPBridge {
         var activity = session.activity
         _ = activity.begin(turn.promptID)
         sessions[turn.sessionID]?.activity = activity
+        if let chatMessageID {
+            sessions[turn.sessionID]?.userMessages.beginTurn(messageID: chatMessageID)
+            let update = activity.update
+            await writeInActivityOrder(sessionID: turn.sessionID, epoch: turn.epoch) { writer in
+                await writer.sendSessionUpdate(sessionID: turn.sessionID, update: update)
+            }
+            return
+        }
         sessions[turn.sessionID]?.userMessages.insert(
             messageID: prompt.messageID,
             idempotencyKey: prompt.idempotencyKey
@@ -110,7 +134,7 @@ extension ZenCODEACPBridge {
                 await abandonPromptTurn(turn)
                 throw error
             }
-        case .insertion:
+        case .insertion, .chat:
             await publishTaskGraphPlan(sessionID: turn.sessionID, epoch: turn.epoch)
             await endForegroundWork(
                 turn.promptID,

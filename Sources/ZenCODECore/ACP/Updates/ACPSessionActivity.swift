@@ -51,6 +51,9 @@ struct ACPSessionActivity: Sendable {
     private(set) var isBlockedOnUser = false
     /// Why the previous foreground work ended.
     private(set) var lastStop: Stop?
+    /// Whether the client was shown a message while nothing ran, and the turn
+    /// that follows it has not started yet (``expectTurn()``).
+    private var expectsTurn = false
 
     /// The tool calls of the foreground work that wait for a permission, one
     /// entry per request.
@@ -109,7 +112,25 @@ struct ACPSessionActivity: Sendable {
         guard foregroundWork == nil else { return false }
         foregroundWork = work
         lastStop = nil
+        expectsTurn = false
         return true
+    }
+
+    /// Records that the client is shown a message now, and that a turn follows
+    /// it. While no foreground work runs, the next state it is owed is the
+    /// `running` of that turn, or of any other that comes first: an `idle` with
+    /// a new background list would read as the end of the turn.
+    mutating func expectTurn() {
+        expectsTurn = foregroundWork == nil
+    }
+
+    /// Records that the turn of ``expectTurn()`` does not come, because of
+    /// `stop`, and returns the snapshots the client is owed for its message: a
+    /// whole interval, or none when other work started since.
+    mutating func giveUpExpectedTurn(_ stop: Stop) -> [JSONValue] {
+        guard expectsTurn else { return [] }
+        expectsTurn = false
+        return handleAtOnce(stop)
     }
 
     /// Records that the foreground work was cancelled, and returns it. It runs
@@ -152,13 +173,13 @@ struct ACPSessionActivity: Sendable {
 
     /// Handles something that is over at once, such as a message for a
     /// sub-agent, and returns the snapshots the client is owed for it: a whole
-    /// interval, `running` and then `idle`, or none while foreground work runs,
-    /// which it is then part of.
-    mutating func handleAtOnce() -> [JSONValue] {
+    /// interval, `running` and then `idle`, or none while foreground work runs
+    /// or is about to, which it is then part of.
+    mutating func handleAtOnce(_ stop: Stop = .reason("end_turn")) -> [JSONValue] {
         let work = UUID()
-        guard begin(work) else { return [] }
+        guard !expectsTurn, begin(work) else { return [] }
         let running = update
-        _ = end(work, .reason("end_turn"))
+        _ = end(work, stop)
         return [running, update]
     }
 
@@ -197,6 +218,9 @@ struct ACPSessionActivity: Sendable {
     }
 
     // MARK: - Background
+    //
+    // Every change here is `false` also while a turn is expected: the state that
+    // turn starts with has the new list.
 
     /// Replaces the tool calls that go on without the foreground. `false` when
     /// the background list stays the same.
@@ -223,13 +247,13 @@ struct ACPSessionActivity: Sendable {
     mutating func setBackgroundTerminalIDs(_ ids: [String]) -> Bool {
         guard ids != backgroundTerminalIDs else { return false }
         backgroundTerminalIDs = ids
-        return true
+        return !expectsTurn
     }
 
     private mutating func updatingBackground(_ change: (inout Self) -> Void) -> Bool {
         let previousIDs = (backgroundToolCallIDs, backgroundSessionIDs)
         change(&self)
-        return (backgroundToolCallIDs, backgroundSessionIDs) != previousIDs
+        return !expectsTurn && (backgroundToolCallIDs, backgroundSessionIDs) != previousIDs
     }
 
     // MARK: - Snapshot

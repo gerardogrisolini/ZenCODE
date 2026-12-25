@@ -27,28 +27,33 @@ extension TerminalStopConfirmation {
         return LocalExecPermissionAuthorizer.renderConsentBox(
             title: "Stop",
             innerLines: [
-                marker + workingSubAgentsText,
+                marker + questionText,
                 colored ? "\(TerminalStyle.Permission.metadata)\(hint)\(TerminalStyle.reset)" : hint
             ],
-            footer: Self.choices(colored: colored),
+            footer: choices(colored: colored),
             colored: colored,
             terminalColumns: columns
         )
     }
 
-    static func terminalRetryPrompt() -> String {
+    func terminalRetryPrompt() -> String {
         LocalExecPermissionAuthorizer.colorChoiceLine("Please choose \(choices(colored: false))")
     }
 
-    private var workingSubAgentsText: String {
-        workingSubAgentCount == 1
-            ? "1 sub-agent is working"
-            : "\(workingSubAgentCount) sub-agents are working"
+    private var questionText: String {
+        switch workingSubAgentCount {
+        case 0: "Stop the turn?"
+        case 1: "1 sub-agent is working"
+        default: "\(workingSubAgentCount) sub-agents are working"
+        }
     }
 
-    /// The three choices, their keys in the accent of the consent card's.
-    private static func choices(colored: Bool) -> String {
-        let choices = [("O", "nly the coordinator"), ("S", "ub-agents too"), ("C", "ancel")]
+    /// The choices, their keys in the accent of the consent card's: three
+    /// with sub-agents at work, two without.
+    private func choices(colored: Bool) -> String {
+        let choices = workingSubAgentCount > 0
+            ? [("O", "nly the coordinator"), ("S", "ub-agents too"), ("C", "ancel")]
+            : [("S", "top"), ("C", "ancel")]
         guard colored else {
             return choices.map { "[\($0)]\($1)" }.joined(separator: " / ")
         }

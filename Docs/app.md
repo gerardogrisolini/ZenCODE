@@ -434,7 +434,7 @@ session) select the Chat tab before they start, so you see their result.
 and the **Chat** button of the toolbar select the Chat tab and open the reader. Esc works
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
 **Session** menu) stops the turn from any tab, without changing tab, asking
-first while sub-agents work (see [Stopping a turn](#stopping-a-turn)). The
+first (see [Stopping a turn](#stopping-a-turn)). The
 toolbar and the sidebar (the artifacts or the memory) belong to the window.
 The tabs are a state of the window: they are not saved, a `/sessions new`
 typed in the window or a loaded session closes the sub-agent tabs and shows
@@ -469,10 +469,10 @@ The composer is at the bottom of the window.
   of adding a refusal to the conversation. `/attach list` and `/attach delete`
   work as in the terminal.
 - **Stop** (Esc in the Chat tab, ⌘., **Session > Stop**, or the stop button)
-  stops the turn. While sub-agents of the session work it first asks what to
-  stop (see [Stopping a turn](#stopping-a-turn)). The queue is kept. While a
-  consent sheet shows, Esc denies the call instead. While live voice plays an
-  answer, Esc also stops it (see [Voice](#voice)); it never clears the draft.
+  stops the turn, asking first (see [Stopping a turn](#stopping-a-turn)). The
+  queue is kept. While a consent sheet shows, Esc denies the call instead.
+  While live voice plays an answer, Esc also stops it (see [Voice](#voice)); it
+  never clears the draft.
 - Under the field, a monospaced line names the keys that do something now, in
   the words of the terminal's input panel, after its mode, `Prompt` (or `Next
   prompt` while a turn runs): `Prompt · Enter send · Ctrl+G access · Ctrl+Y
@@ -498,11 +498,18 @@ again after a new or loaded session and after an agent switch.
 ### Stopping a turn
 
 Stop asks the same question as `Esc` in the terminal (see
-[zen.md](zen.md#stopping-a-turn)). With no sub-agent of the session working,
-the turn stops at once and the open requests are refused. When sub-agents are
-working (queued or running, the delegated coordinator included), an alert over
-the window, **Stop the turn?**, says how many (`2 sub-agents are working. The
-turn goes on until you choose.`) and asks what to stop:
+[zen.md](zen.md#stopping-a-turn)), in an alert over the window, **Stop the
+turn?**. With no sub-agent of the session working, it reads `The turn goes on
+until you choose.`:
+
+| Button | What stops |
+| --- | --- |
+| **Stop** | The turn and the open requests |
+| **Cancel** (Esc) | Nothing: the turn goes on |
+
+When sub-agents are working (queued or running, the delegated coordinator
+included), the alert says how many (`2 sub-agents are working. The turn goes on
+until you choose.`) and asks what to stop:
 
 | Button | What stops |
 | --- | --- |
@@ -510,22 +517,24 @@ turn goes on until you choose.`) and asks what to stop:
 | **Stop Sub-Agents Too** | The turn, every sub-agent of the session, and every open request |
 | **Cancel** (Esc) | Nothing: the turn goes on |
 
-Neither stop button is the default, so Return stops nothing. The turn goes on
-while the alert is open, and a second Esc or ⌘. opens no other one. The answer
-is only about that turn: if it ends first, **Stop Sub-Agents Too** still stops
-the sub-agents, and a queued prompt starts and is never stopped by the answer.
-When the turn has ended and no sub-agent works any more, the alert closes by
-itself. It also closes, stopping nothing, when the window shows another
-session, closes, or passes to Telegram.
+No stop button is the default, so Return stops nothing. The turn goes on while
+the alert is open, and a second Esc or ⌘. opens no other one. If sub-agents
+start working while the first alert is open and the turn still runs, its
+**Stop** stops nothing and the second alert asks. The answer is only about that
+turn: if it ends first, **Stop Sub-Agents Too** still stops the sub-agents, and
+a queued prompt starts and is never stopped by the answer. When the turn has
+ended and no sub-agent works any more, the alert closes by itself. It also
+closes, stopping nothing, when the window shows another session, closes, or
+passes to Telegram.
 
 The alert and a request never show together. A consent sheet or another request
 that waits when you press ⌘. is answered first, then the alert opens; the
-sub-agents are counted again then, and with none left the turn stops at once. A
-request that arrives while the alert is open waits behind it.
+sub-agents are counted then, and no alert opens when the turn has ended and none
+is at work. A request that arrives while the alert is open waits behind it.
 
 The background processes of the session go on, except for a turn adopted from
-Telegram (see [Telegram](#telegram)): there they stop with **Stop Sub-Agents
-Too**, and with a stop when no sub-agent is working.
+Telegram (see [Telegram](#telegram)): there they stop with **Stop** and with
+**Stop Sub-Agents Too**.
 
 While no turn runs, Stop asks nothing: it refuses the open requests and leaves
 the sub-agents at work. While Telegram drives the window, Stop does nothing.
@@ -697,8 +706,8 @@ the rest of live voice, see [voice.md](voice.md#live-voice).
 While live voice plays an answer, Esc in the Chat tab stops the playback and the
 generation of the answer (see
 [Interrupting an answer](voice.md#interrupting-an-answer)); while a turn runs,
-it stops the turn and the answer. The answer stops at once, also when sub-agents
-work and the turn waits for your choice (see
+it stops the turn and the answer. The answer stops at once, also while the turn
+waits for your choice (see
 [Stopping a turn](#stopping-a-turn)). Changing tab does not stop it: selecting a
 sub-agent tab, or going back to the Chat tab, leaves the spoken answer playing.
 Only these stop it: Esc in the Chat tab, a change of session or of window, and
@@ -1026,9 +1035,9 @@ starts in the default mode.
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
 | ⌃G | Menu bar | Turns Full Access on or off, for every window |
-| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first while sub-agents work) and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
+| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
-| ⌘. | Window | Stops the turn, from any tab, asking first while sub-agents work |
+| ⌘. | Window | Stops the turn, from any tab, asking first |
 | Return, Esc | [Stop alert](#stopping-a-turn) | Return does nothing; Esc cancels the stop and the turn goes on |
 | ←, →, Return, Esc | Consent sheet | Moves the focus, chooses the focused button, denies |
 | ↑, ↓, Space, Return, Esc | Menu popover | Moves, toggles or chooses, confirms, cancels |

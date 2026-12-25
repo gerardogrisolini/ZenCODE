@@ -4,15 +4,16 @@
 //
 //  Created by Gerardo Grisolini on 25/12/26.
 //
-//  The question a stop asks while sub-agents work, as the card of the
-//  terminal's Esc: what it says, what each button answers, and the turn it
-//  is about.
+//  The question a stop asks during a turn, as the card of the terminal's Esc:
+//  what it says, what each button answers, and the turn it is about.
 //
 
 import Foundation
 
 /// What a stop stops of a turn in progress.
 public enum ZenStopChoice: Sendable {
+    /// No sub-agent works: the turn stops.
+    case turn
     /// The turn stops; the sub-agents and the background processes go on.
     case coordinatorOnly
     /// The turn and every sub-agent of its session stop.
@@ -23,6 +24,7 @@ public enum ZenStopChoice: Sendable {
     /// The button title.
     public var title: String {
         switch self {
+        case .turn: "Stop"
         case .coordinatorOnly: "Stop Coordinator Only"
         case .includingSubAgents: "Stop Sub-Agents Too"
         case .continueTurn: "Cancel"
@@ -30,8 +32,7 @@ public enum ZenStopChoice: Sendable {
     }
 }
 
-/// The question a window asks before it stops a turn while sub-agents of its
-/// session work.
+/// The question a window asks before it stops a turn.
 public struct ZenStopQuestion: Identifiable, Equatable, Sendable {
     public static let title = "Stop the turn?"
 
@@ -41,10 +42,20 @@ public struct ZenStopQuestion: Identifiable, Equatable, Sendable {
     public let workingSubAgentCount: Int
 
     public var message: String {
-        let working = workingSubAgentCount == 1
-            ? "1 sub-agent is working."
-            : "\(workingSubAgentCount) sub-agents are working."
-        return "\(working) The turn goes on until you choose."
+        let goesOn = "The turn goes on until you choose."
+        return switch workingSubAgentCount {
+        case 0: goesOn
+        case 1: "1 sub-agent is working. \(goesOn)"
+        default: "\(workingSubAgentCount) sub-agents are working. \(goesOn)"
+        }
+    }
+
+    /// The answers it offers, in the order of its buttons: what to stop only
+    /// while sub-agents work.
+    public var choices: [ZenStopChoice] {
+        workingSubAgentCount > 0
+            ? [.coordinatorOnly, .includingSubAgents, .continueTurn]
+            : [.turn, .continueTurn]
     }
 }
 

@@ -11,8 +11,9 @@
 //  queue (`ACPPromptQueue`) until every earlier prompt has ended and its own
 //  turn is prepared. Then its message is inserted, its request answered, and
 //  the turn runs as in v1 (`ACPTurnReply`), reported by the state of the
-//  session (`ZenCODEACPBridge+SessionActivity.swift`). Only a message for an
-//  active sub-agent does not wait (`ZenCODEACPBridge+SharedChatMention.swift`).
+//  session (`ZenCODEACPBridge+SessionActivity.swift`). Only a message for the
+//  live chat, to the coordinator, to an active sub-agent, or to all of them,
+//  does not wait (`ZenCODEACPBridge+SharedChatMention.swift`).
 //
 
 import Foundation
@@ -62,9 +63,16 @@ extension ZenCODEACPBridge {
         let promptHandlerToken = enterPromptHandler(sessionID: session.id)
         defer { leavePromptHandler(sessionID: session.id, token: promptHandlerToken) }
 
-        if let mention = ACPSharedChatMention(promptBlocks: promptBlocks(from: params)),
-           await deliverSharedChatMention(mention, of: prompt) {
-            return
+        if let mention = ACPSharedChatMention(promptBlocks: promptBlocks(from: params)) {
+            switch await deliverSharedChatMention(mention, of: prompt) {
+            case .notDelivered:
+                break
+            case .over:
+                return
+            case let .coordinator(turn):
+                await runCoordinatorChatTurn(turn, of: session)
+                return
+            }
         }
         // Dropped while the mention was looked up, and answered.
         guard promptQueue.contains(prompt.id) else { return }
@@ -96,7 +104,7 @@ extension ZenCODEACPBridge {
     /// the session left the queue and ended, and so did the startup offer of
     /// old task graphs, whose choice the prompt runs on. Then reserves the
     /// session, waiting for a turn from Telegram or a reconfiguration to end.
-    private func admitQueuedPrompt(_ id: UUID, of session: SessionState) async throws -> ChatPromptReservation {
+    func admitQueuedPrompt(_ id: UUID, of session: SessionState) async throws -> ChatPromptReservation {
         await waitForForeground {
             !promptQueue.contains(id) || (promptQueue.isFirst(id) && isForegroundFree(session.id))
         }

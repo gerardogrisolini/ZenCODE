@@ -407,30 +407,15 @@ extension ZenWindowSession {
     }
 
     /// Publishes `text` to `destination` in the room of the session the slot
-    /// runs now, as the operator; the failure text when it was not
-    /// published.
+    /// runs now, as the operator, on the path every channel shares
+    /// (``AgentCoreSessionRunner/deliverSharedChatMessage(_:to:rootSessionID:messageID:)``);
+    /// the failure text when it was not published.
     func deliver(_ text: String, to destination: AgentSharedChat.Destination) async -> String? {
-        let runner = self.runner
         guard let roomID = await ZenSharedChatSteps.currentRoomID(in: sessionHost, slotID: slotID) else {
             return SharedChatMentionParser.failureMessage(description: AgentSharedChat.Error.unavailable.localizedDescription)
         }
-        guard await destination.isCurrent(participants: {
-            await runner.sharedChatParticipants(rootSessionID: roomID)
-        }) else {
-            await refreshSharedChatRoster()
-            return SharedChatMentionParser.inactiveAgentMessage
-        }
-        do {
-            _ = try await runner.sendSharedChatMessage(
-                text: text,
-                destination: destination,
-                rootSessionID: roomID,
-                messageID: UUID()
-            )
-        } catch {
-            return SharedChatMentionParser.failureMessage(description: error.localizedDescription)
-        }
+        let delivery = await runner.deliverSharedChatMessage(text, to: destination, rootSessionID: roomID)
         await refreshSharedChatRoster()
-        return nil
+        return delivery.failureMessage
     }
 }

@@ -293,8 +293,7 @@ extension ZenCODEACPBridge {
         return allowedToolNames
     }
 
-    /// The session's own tool grant narrowed by `selectedAgent`'s policy: the
-    /// recomposition an agent mention applies to a live session.
+    /// The session's own tool grant narrowed by `selectedAgent`'s policy.
     static func narrowedSessionAllowedToolNames(
         _ baseAllowedToolNames: Set<String>?,
         selectedAgent: AgentProfile?

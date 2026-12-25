@@ -12,19 +12,21 @@ extension ZenWindowSession {
     // MARK: - Stop and answers
 
     /// Stop (Esc, ⌘., the Stop button, the Session menu), as the terminal's
-    /// Esc: during a turn, when sub-agents of the session work, it asks what
-    /// to stop (``stopQuestion``, answered by ``answerStop(_:with:)``) and the
-    /// turn goes on meanwhile; a stop asked while one is already being decided
-    /// does nothing. The sub-agents are counted on the slot's runner now, not
-    /// on the card of the window, which may lag. The question waits for the
-    /// requests open at the gesture, so it never shows over them.
+    /// Esc: during a turn it asks first (``stopQuestion``, answered by
+    /// ``answerStop(_:with:)``) whether to stop and, while sub-agents of the
+    /// session work, what to stop; the turn goes on meanwhile, and a stop asked
+    /// while one is already being decided does nothing. The sub-agents are
+    /// counted on the slot's runner now, not on the card of the window, which
+    /// may lag. The question waits for the requests open at the gesture, so it
+    /// never shows over them.
     ///
-    /// Otherwise the turn stops at once: the host fences it and drops its
-    /// reservation, the line's task is cancelled, and the open requests are
-    /// refused, so a command waiting for an answer unwinds. The queue is kept.
-    /// A turn adopted from Telegram is stopped by the slot's Telegram channel;
-    /// while Telegram drives the slot nothing is stopped, as the terminal's
-    /// Esc does not stop a turn the chat runs.
+    /// Stopping the turn, the host fences it and drops its reservation, the
+    /// line's task is cancelled, and the open requests are refused, so a
+    /// command waiting for an answer unwinds (those of the sub-agents stay open
+    /// with ``ZenStopChoice/coordinatorOnly``). The queue is kept. A turn
+    /// adopted from Telegram is stopped by the slot's Telegram channel; while
+    /// Telegram drives the slot nothing is stopped, as the terminal's Esc does
+    /// not stop a turn the chat runs. Without a turn nothing is asked.
     public func stop() {
         guard !isClosed, stopRequest == nil else { return }
         let target: ZenStopRequest.Target
@@ -67,13 +69,29 @@ extension ZenWindowSession {
     /// on screen. The choice is about the turn the question was asked about:
     /// a turn that ended meanwhile is left alone, and so is the one after it,
     /// while ``ZenStopChoice/includingSubAgents`` still stops the sub-agents of
-    /// the session.
+    /// the session. ``ZenStopChoice/turn`` says nothing about sub-agents: when
+    /// the turn still runs and some work by now, it asks again instead.
     public func answerStop(_ id: UUID, with choice: ZenStopChoice) {
         guard !isClosed, stopQuestion?.id == id, let request = stopRequest, request.id == id else { return }
         dismissStopQuestion()
         guard choice != .continueTurn else { return }
+        guard choice == .turn else {
+            stopTask = Task { [weak self] in
+                await self?.applyStop(choice, to: request)
+            }
+            return
+        }
+        // The next question, kept while the sub-agents are counted: another
+        // stop waits for it, and what drops a question drops it.
+        let again = ZenStopRequest(
+            target: request.target,
+            epoch: request.epoch,
+            sessionID: request.sessionID,
+            requestsAhead: openRequestIDs
+        )
+        stopRequest = again
         stopTask = Task { [weak self] in
-            await self?.applyStop(choice, to: request)
+            await self?.stopTurnAlone(request, unlessAsking: again)
         }
     }
 
@@ -116,19 +134,16 @@ extension ZenWindowSession {
         }
     }
 
-    /// Counts the sub-agents of the turn's session and asks, or stops the turn
-    /// at once when none works.
+    /// Counts the sub-agents of the turn's session and asks. A turn that ended
+    /// with none at work leaves nothing to ask: the stop is dropped.
     private func decideStop(_ request: ZenStopRequest) async {
         let count = await workingSubAgentCount(of: request.sessionID)
-        guard count > 0 else {
-            if stopRequest?.id == request.id {
-                stopRequest = nil
-            }
-            await applyStop(nil, to: request)
-            return
-        }
         // Dropped meanwhile: nothing to ask.
         guard stopRequest?.id == request.id else { return }
+        guard count > 0 || isRunning(request.target) else {
+            stopRequest = nil
+            return
+        }
         guard request.requestsAhead.isDisjoint(with: openRequestIDs) else {
             stopRequest?.isWaiting = true
             return
@@ -136,10 +151,21 @@ extension ZenWindowSession {
         stopQuestion = ZenStopQuestion(id: request.id, workingSubAgentCount: count)
     }
 
-    /// Stops what `choice` says of the turn of `request`; `nil` is the stop
-    /// with no sub-agent at work. Nothing when the window runs another session,
-    /// is closed, or passed to Telegram.
-    private func applyStop(_ choice: ZenStopChoice?, to request: ZenStopRequest) async {
+    /// ``ZenStopChoice/turn`` for `request`, unless the turn still runs and
+    /// sub-agents work by now: then `again` asks what to stop.
+    private func stopTurnAlone(_ request: ZenStopRequest, unlessAsking again: ZenStopRequest) async {
+        if await workingSubAgentCount(of: request.sessionID) > 0, isRunning(request.target) {
+            return await decideStop(again)
+        }
+        if stopRequest?.id == again.id {
+            stopRequest = nil
+        }
+        await applyStop(.turn, to: request)
+    }
+
+    /// Stops what `choice` says of the turn of `request`. Nothing when the
+    /// window runs another session, is closed, or passed to Telegram.
+    private func applyStop(_ choice: ZenStopChoice, to request: ZenStopRequest) async {
         guard !isClosed, !isDrivenFromTelegram, current.epoch == request.epoch else { return }
         var line: Task<Void, Never>?
         var promptID: UUID?

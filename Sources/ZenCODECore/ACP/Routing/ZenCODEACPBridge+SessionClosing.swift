@@ -40,6 +40,9 @@ extension ZenCODEACPBridge {
         // sessions sees stop, are taken in the same step.
         let awaitedAgentIDs = sessions[sessionID]?.activity.takeAwaitedAgents() ?? []
         _ = sessions[sessionID]?.activity.cancel()
+        // The turns that wait to read the coordinator's chat have no
+        // reservation yet, and must not get the one this cancel frees.
+        _ = dropQueuedPrompts(of: SessionBinding(sessionID: sessionID, epoch: session.epoch))
         let cancelledTask = session.activePromptTask
         let cancelledTaskPromptID = session.activePromptTaskID
         let workflowPromptID = session.activeWorkflowPromptID

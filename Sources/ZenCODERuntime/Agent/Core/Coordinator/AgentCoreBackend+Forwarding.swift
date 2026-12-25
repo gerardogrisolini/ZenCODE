@@ -119,6 +119,13 @@ extension AgentCoreBackend {
         )
     }
 
+    /// Resolves the backend, whose runtime holds the rooms, for a message that
+    /// comes before the first prompt. It does not load the model, and does
+    /// nothing once a backend is resolved.
+    func prepareSharedChat() async throws {
+        _ = try await resolveBackend(onEvent: { _ in })
+    }
+
     public func drainCoordinatorSharedChatMessages(
         rootSessionID: String
     ) async -> [AgentSharedChat.Message] {

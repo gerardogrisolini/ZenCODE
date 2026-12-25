@@ -336,9 +336,7 @@ extension TerminalInteractivePanelLoop {
             : nil
         let sessionID = chat.sessionID
         await chat.resolveStopRequest(sessionID: sessionID) { decision in
-            if decision != .withoutAsking {
-                eventQueue.discardPendingCancelRequests()
-            }
+            eventQueue.discardPendingCancelRequests()
             guard decision != .continueTurn else { return }
             ownTurn?.cancel()
             if let adoptedPromptID {

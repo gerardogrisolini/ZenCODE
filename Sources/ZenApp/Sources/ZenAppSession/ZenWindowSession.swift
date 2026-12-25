@@ -114,8 +114,8 @@ import ZenCODECore
 /// sub-agent whose tab is selected (``ZenSubAgentTranscriptModel``). Esc
 /// (``handleEscape()``) stops the spoken answer and leaves the draft alone.
 ///
-/// Stop (``stop()``) during a turn asks what to stop while sub-agents of the
-/// session work (``stopQuestion``), as the terminal's Esc.
+/// Stop (``stop()``) during a turn asks first (``stopQuestion``), and what to
+/// stop while sub-agents of the session work, as the terminal's Esc.
 ///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.
@@ -182,8 +182,8 @@ public final class ZenWindowSession: Identifiable {
     /// launched with one that still runs, else `nil`, and keeps it for as
     /// long as it waits.
     public internal(set) var pendingRequestAnchor: ZenMenuAnchor?
-    /// The question a stop asks while sub-agents work (``stop()``), while it is
-    /// on screen; `nil` otherwise. Meanwhile the turn goes on and the window
+    /// The question a stop asks during a turn (``stop()``), while it is on
+    /// screen; `nil` otherwise. Meanwhile the turn goes on and the window
     /// presents no other request (``presentedRequest``).
     public internal(set) var stopQuestion: ZenStopQuestion?
     /// A line runs that is not beside another one: a turn, or a command,

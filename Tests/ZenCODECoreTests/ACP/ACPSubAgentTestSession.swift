@@ -171,7 +171,7 @@ private actor PlayedSubAgentBackend: InertAgentBackend {
 final class PlayedRoom: Sendable {
     typealias Step = @Sendable () async throws -> Void
 
-    enum Moment: Hashable { case read, send, sent, close }
+    enum Moment: Hashable { case read, send, sent, drain, close }
 
     private let steps = Mutex<[Moment: Step]>([:])
     private let sends = Mutex(0)
@@ -263,6 +263,11 @@ private actor PlayedRootBackend: InertAgentBackend {
     func sharedChatParticipants(rootSessionID: String) async -> [AgentSharedChat.Participant] {
         try? await room.pass(.read)
         return await runtime.sharedChatParticipants(rootSessionID: rootSessionID)
+    }
+
+    func drainCoordinatorSharedChatMessages(rootSessionID: String) async -> [AgentSharedChat.Message] {
+        try? await room.pass(.drain)
+        return await runtime.drainCoordinatorSharedChatMessages(rootSessionID: rootSessionID)
     }
 
     func sendSharedChatMessage(

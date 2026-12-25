@@ -62,22 +62,18 @@ extension TelegramChannel {
         // The sender may have finished since its card was delivered. Fail loudly
         // instead of silently turning the reply into a root prompt: the operator
         // explicitly addressed one participant.
-        guard await isCurrentSharedChatDirectDestination(destination) else {
+        switch await sessionRunner.deliverSharedChatMessage(
+            text, to: destination, rootSessionID: target.roomID
+        ) {
+        case .delivered:
+            break
+        case .inactiveAgent:
             await sendSystemMessage(
                 "ZenCODE message: that agent is no longer active, so the reply was not delivered.",
                 to: message.chatID,
                 lease: lease
             )
-            return true
-        }
-
-        do {
-            _ = try await sessionRunner.sendSharedChatMessage(
-                text: text,
-                destination: destination,
-                rootSessionID: target.roomID
-            )
-        } catch {
+        case let .failed(error):
             await sendSystemMessage(
                 SharedChatMentionParser.failureMessage(
                     description: TerminalTelegramControlError.operatorDescription(error)
@@ -89,11 +85,9 @@ extension TelegramChannel {
         return true
     }
 
-    /// The shared-chat actor accepts legacy display names as direct
-    /// identifiers. The channel must not use that ambiguous fallback: confirm
-    /// that a direct destination names one current active agent by ID, in
-    /// the session's mention roster, before delivery. Any other destination
-    /// is current (see ``AgentSharedChat/Destination/isCurrent(participants:)``).
+    /// Whether the recipient a picker button names is still in the session's
+    /// mention roster, before the operator is asked for the message to it (see
+    /// ``AgentSharedChat/Destination/isCurrent(participants:)``).
     func isCurrentSharedChatDirectDestination(
         _ destination: AgentSharedChat.Destination
     ) async -> Bool {
@@ -119,12 +113,7 @@ extension TelegramChannel {
         lease: TerminalTelegramRouteLease
     ) async -> Bool {
         guard !CoordinatorCommandParser.isSlashCommand(text) else { return false }
-        switch SharedChatMentionParser.parse(
-            from: text,
-            readableHandles: await sessionRunner.sharedChatMentionHandles(
-                rootSessionID: sessionID
-            )
-        ) {
+        switch await sessionRunner.parseSharedChatMention(text, rootSessionID: sessionID) {
         case let .route(route):
             await sendSharedChatMention(route, lease: lease)
             return true
@@ -138,8 +127,9 @@ extension TelegramChannel {
         }
     }
 
-    /// Publishes a live `@mention` sent from Telegram on `lease`, as the
-    /// terminal's `sendSharedChatMention(_:)` publishes the operator's.
+    /// Publishes a live `@mention` sent from Telegram on `lease`, on the path
+    /// every channel shares
+    /// (``AgentCoreSessionRunner/deliverSharedChatMessage(_:to:rootSessionID:messageID:)``).
     /// Returns `true` when the room accepted the message, `false` for a
     /// direct recipient that is no longer active or a failed publication.
     ///
@@ -153,43 +143,25 @@ extension TelegramChannel {
         _ route: SharedChatMentionParser.Route,
         lease: TerminalTelegramRouteLease
     ) async -> Bool {
-        guard await isCurrentSharedChatDirectDestination(route.destination) else {
-            await presentNotice(
-                SharedChatMentionParser.inactiveAgentMessage + "\n",
-                channel: .failure
-            )
-            await sendSystemMessageIfLinked(
-                SharedChatMentionParser.inactiveAgentMessage, lease: lease
-            )
-            return false
-        }
-
         let messageID = UUID()
         // Record before crossing an actor boundary. The backend publishes and
         // wakes the coordinator while this actor is suspended, so recording
-        // only after `sendSharedChatMessage` returns races the auto-trigger.
+        // only after the delivery returns races the auto-trigger.
         recordSharedChatMessageLease(messageID, lease: lease)
-        do {
-            let delivery = try await sessionRunner.sendSharedChatMessage(
-                text: route.text,
-                destination: route.destination,
-                rootSessionID: sessionID,
-                messageID: messageID
-            )
-            assert(delivery.message.id == messageID)
-            return true
-        } catch {
-            discardSharedChatMessageLease(messageID)
-            let failureMessage = SharedChatMentionParser.failureMessage(
-                description: error.localizedDescription
-            )
-            await presentNotice(failureMessage + "\n", channel: .failure)
-            // The same generation-fenced route that admitted the mention: a
-            // revoked or stale lease sends nothing, and transport details are
-            // never reflected to another chat.
-            await sendSystemMessageIfLinked(failureMessage, lease: lease)
-            return false
-        }
+        let delivery = await sessionRunner.deliverSharedChatMessage(
+            route.text,
+            to: route.destination,
+            rootSessionID: sessionID,
+            messageID: messageID
+        )
+        guard let failureMessage = delivery.failureMessage else { return true }
+        discardSharedChatMessageLease(messageID)
+        await presentNotice(failureMessage + "\n", channel: .failure)
+        // The same generation-fenced route that admitted the mention: a
+        // revoked or stale lease sends nothing, and transport details are
+        // never reflected to another chat.
+        await sendSystemMessageIfLinked(failureMessage, lease: lease)
+        return false
     }
 
     /// Associates a shared-chat message sent from Telegram with the

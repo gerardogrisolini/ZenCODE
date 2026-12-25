@@ -24,8 +24,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   sub-agent without stopping the others or the turn; stopping the turn stops also
   the sub-agents it is waiting for, and leaves the others at work. An editor that
   reopens the session gets the turn each sub-agent is running. A prompt that starts
-  with the `@handle` of an active sub-agent goes to that agent at once, also while a
-  turn runs. Closing a session stops its background processes. v2 has no client file
+  with `@coordinator`, `@all`, or the `@handle` of an active sub-agent goes to the
+  live chat at once, as in the terminal and the app, also while a turn runs.
+  Closing a session stops its background processes. v2 has no client file
   system: ZenCODE does not see what the editor has not saved. See the ACP v2
   section of `Docs/zen.md`.
 - **ACP:** a v1 editor that declares `clientCapabilities.subagents` also reads each
@@ -58,17 +59,28 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
-- `Esc` during a turn asks what to stop when sub-agents are working: only the
-  coordinator, the sub-agents too, or nothing. The turn goes on until you choose.
-  Without a sub-agent at work it stops the turn at once, as before. In the
-  line-by-line fallback, and for a turn taken back from Telegram, stopping only the
-  coordinator now also keeps the background processes. See "Stopping a Turn" in
-  `Docs/zen.md`.
-- **macOS app:** stopping a turn asks the same question when sub-agents are
-  working. Esc, ⌘., the stop button, and **Session > Stop** open an alert with
-  **Stop Coordinator Only**, **Stop Sub-Agents Too**, and **Cancel**; Return
-  stops nothing, and stopping only the coordinator leaves the consent requests of
-  the sub-agents open. See "Stopping a turn" in `Docs/app.md`.
+- **ACP:** an `@name` at the start of a prompt no longer changes the agent of the
+  session. `@Reviewer look at this` used to switch the session to the Reviewer
+  profile; now `@` only addresses the live chat, as in the terminal and the app,
+  and a name that is no active sub-agent is ordinary text. Over ACP v1 only
+  `@coordinator` reaches the live chat for now.
+- **Integrators:** the live `@mentions` of every channel take one path:
+  `AgentCoreSessionRunner.parseSharedChatMention(_:rootSessionID:)` and
+  `deliverSharedChatMessage(_:to:rootSessionID:messageID:)`, which returns a
+  `SharedChatOperatorDelivery` and works before the first prompt too. See
+  `Docs/embedding.md`.
+- `Esc` during a turn always asks before it stops the turn. With sub-agents
+  working it asks what to stop: only the coordinator, the sub-agents too, or
+  nothing; without them it offers **Stop** or **Cancel**. The turn goes on until
+  you choose. In the line-by-line fallback, and for a turn taken back from
+  Telegram, stopping only the coordinator now also keeps the background
+  processes. See "Stopping a Turn" in `Docs/zen.md`.
+- **macOS app:** stopping a turn asks the same question. Esc, ⌘., the stop
+  button, and **Session > Stop** open an alert with **Stop** and **Cancel**, or,
+  with sub-agents working, **Stop Coordinator Only**, **Stop Sub-Agents Too**,
+  and **Cancel**; Return stops nothing, and stopping only the coordinator leaves
+  the consent requests of the sub-agents open. See "Stopping a turn" in
+  `Docs/app.md`.
 - **ACP:** every tool call now reports its real `kind` (`read`, `search`,
   `execute`, `fetch`, `edit`, `delete`, `move`, or `other`), the same for every
   client; before, it was only `edit` or `other`. In Xcode, rows other than

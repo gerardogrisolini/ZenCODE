@@ -201,12 +201,7 @@ extension TelegramChannel {
             return .handled
         }
 
-        switch SharedChatMentionParser.parse(
-            from: prompt,
-            readableHandles: await sessionRunner.sharedChatMentionHandles(
-                rootSessionID: sessionID
-            )
-        ) {
+        switch await sessionRunner.parseSharedChatMention(prompt, rootSessionID: sessionID) {
         case let .route(route):
             await sendSharedChatMention(route, lease: lease)
             return .handled

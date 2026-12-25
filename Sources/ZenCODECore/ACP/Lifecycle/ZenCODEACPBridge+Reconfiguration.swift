@@ -21,8 +21,7 @@ extension ZenCODEACPBridge {
     ///
     /// Returns with the reservation the entry as it is after the hop, which
     /// the reconfiguration starts from: a prompt that ended while the host
-    /// was asked (an agent mention routes the session to another agent) may
-    /// have written it since `session` was read.
+    /// was asked may have written it since `session` was read.
     func reserveReconfiguration(
         of session: SessionState,
         busyMessage: String

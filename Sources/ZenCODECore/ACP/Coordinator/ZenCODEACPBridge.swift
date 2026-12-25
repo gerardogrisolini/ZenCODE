@@ -56,9 +56,8 @@ public actor ZenCODEACPBridge {
         /// The prompt skills the session's `/skills` set, in catalog order;
         /// `nil` until one does, and then the ones `selectedAgent` declares
         /// apply. The selection belongs to this incarnation: a same-epoch
-        /// reconstruction (refresh, model change) keeps it, and an agent
-        /// mention drops it, because the profile the session is routed to
-        /// brings its own. Never part of the system prompt, the allowlist, or
+        /// reconstruction (refresh, model change) keeps it. Never part of the
+        /// system prompt, the allowlist, or
         /// the cache key: only the runner's session-scoped skill provider
         /// reads it.
         var skillOverride: [PromptSkill]?
@@ -106,13 +105,13 @@ public actor ZenCODEACPBridge {
         /// `ACPSharedChatPresentation.swift`). Presentation only: the room's
         /// mailboxes are never drained for it.
         var presentedSharedChatMessages: [UUID: Date] = [:]
-        /// The messages an ACP v2 prompt is sending to a sub-agent, by id: the
+        /// The messages an ACP v2 prompt is sending to the live chat, by id: the
         /// client shows them already. Recorded before the room has the message,
         /// which a reader can meet at once, and only until it has its place.
         var promptedSharedChatMessageIDs: Set<UUID> = []
         /// The delivery of the latest of those prompts: the next one waits for
         /// it, so the messages keep the order the prompts arrived in.
-        var sharedChatMentionDelivery: Task<Bool, Never>?
+        var sharedChatMentionDelivery: Task<ACPSharedChatDelivery, Never>?
         /// The instant the incarnation started presenting the room: an older
         /// message (one a previous incarnation of the same session id may have
         /// seen) is never presented.

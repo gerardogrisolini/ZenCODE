@@ -937,13 +937,19 @@ await runner.detachSharedChatObservation(observation)
   to the queue without an observation, also after the app rebound to another
   session. Declare the busy state first, so the Core does not offer the
   trigger straight back.
-- `sendSharedChatMessage(text:destination:rootSessionID:messageID:)` publishes
-  a message as the operator, a trusted sender that takes no room slot, and
-  returns its `AgentSharedChat.Delivery`. It throws an `AgentSharedChat.Error`,
-  for example `.unavailable` while the runner has no backend. Take the
-  destination from `SharedChatMentionParser.parse(from:readableHandles:)`, and
+- `deliverSharedChatMessage(_:to:rootSessionID:messageID:)` publishes a message
+  as the operator, a trusted sender that takes no room slot, and returns a
+  `SharedChatOperatorDelivery`: `.delivered` with the `AgentSharedChat.Delivery`,
+  `.inactiveAgent` when the one agent it names left the room, or `.failed`. Its
+  `failureMessage` is the text to show for the last two. It is the path of every
+  channel of ZenCODE, and works before the first prompt too. Take the
+  destination from `parseSharedChatMention(_:rootSessionID:)`, or from
+  `SharedChatMentionParser.parse(from:readableHandles:)` with handles you hold, and
   send the destination and text of a `.route` at once, without queueing it
   behind a running turn; a `.missingText` is input to refuse.
+- `sendSharedChatMessage(text:destination:rootSessionID:messageID:)` is the bare
+  publication: it checks nothing, and throws an `AgentSharedChat.Error`,
+  for example `.unavailable` while the runner has no backend.
 - `sharedChatMentionRoster(rootSessionID:)` returns the participants and the
   readable handles (`handleMap`) of one roster snapshot, so a join or leave
   between two reads cannot mismatch them. Pass both to

@@ -24,19 +24,45 @@ struct TerminalStopRequestTests {
 
     // MARK: - The panel
 
+    /// Neither an idle sub-agent nor one of another session is at work, and
+    /// "Stop" leaves both alone.
     @Test
-    func withoutASubAgentAtWorkEscapeStopsAtOnce() async throws {
+    func withoutASubAgentAtWorkStopStopsOnlyTheTurn() async throws {
         try await StopRequestSession.run { session in
             await session.startTurn()
             await session.backend.setSubAgents([
                 StopRequestSession.snapshot("idle", rootSessionID: session.chat.sessionID, status: .idle),
                 StopRequestSession.snapshot("other", rootSessionID: "another-session", status: .running)
             ])
-            await session.pressEscape()
+            async let escape: Void = session.pressEscape()
+            #expect(await session.stopCard.nextCard()?.contains("Stop the turn?") == true)
+            #expect(session.log.entries().isEmpty)
+            session.stopCard.type("s")
+            await escape
             await session.finishTurnEvents()
-            #expect(session.stopCard.cardCount == 0)
             #expect(session.log.entries() == ["turn-cancelled"])
+            #expect(await session.backend.subAgentSnapshots().count == 2)
             #expect(!session.loop.isGenerating)
+        }
+    }
+
+    /// The turn may start sub-agents while the card without them is open: its
+    /// "Stop" says nothing about them.
+    @Test
+    func aSubAgentStartedBehindTheCardAsksAgain() async throws {
+        try await StopRequestSession.run { session in
+            await session.startTurn()
+            async let escape: Void = session.pressEscape()
+            #expect(await session.stopCard.nextCard()?.contains("Stop the turn?") == true)
+            await session.startSubAgents()
+            session.stopCard.type("s")
+            #expect(await session.stopCard.nextCard()?.contains("1 sub-agent is working") == true)
+            #expect(session.log.entries().isEmpty)
+            session.stopCard.type("o")
+            await escape
+            await session.finishTurnEvents()
+            #expect(session.log.entries() == ["turn-cancelled"])
+            #expect(await session.backend.subAgentSnapshots().count == 1)
         }
     }
 
@@ -80,11 +106,11 @@ struct TerminalStopRequestTests {
         }
     }
 
-    @Test
-    func continuingStopsNothing() async throws {
+    @Test(arguments: [0, 1])
+    func continuingStopsNothing(subAgentCount: Int) async throws {
         try await StopRequestSession.run { session in
             await session.startTurn()
-            await session.startSubAgents()
+            await session.startSubAgents(subAgentCount)
             for keys in [["c"], [TerminalStopConfirmation.escapeAnswer], [nil], ["x", "c"]] as [[String?]] {
                 async let escape: Void = session.pressEscape()
                 for key in keys {
@@ -178,25 +204,22 @@ struct TerminalStopRequestTests {
         return turn
     }
 
-    @Test(arguments: [nil, "o", "s"])
-    func aTurnFromTelegramStopsThroughItsChannel(key: String?) async throws {
+    @Test(arguments: zip([0, 1, 1], ["s", "o", "s"]))
+    func aTurnFromTelegramStopsThroughItsChannel(subAgentCount: Int, key: String) async throws {
         try await StopRequestSession.run { session in
             let turn = try await adoptTelegramTurn(in: session)
-            if let key {
-                await session.startSubAgents()
-                async let escape: Void = session.pressEscape()
-                _ = await session.stopCard.nextCard()
-                #expect(session.log.entries().isEmpty)
-                session.stopCard.type(key)
-                await escape
-            } else {
-                await session.pressEscape()
-            }
+            await session.startSubAgents(subAgentCount)
+            async let escape: Void = session.pressEscape()
+            _ = await session.stopCard.nextCard()
+            #expect(session.log.entries().isEmpty)
+            session.stopCard.type(key)
+            await escape
             await turn.value
             await session.finishTurnEvents()
 
             #expect(session.entries(of: "turn-cancelled") == 1)
-            // Without a question the whole session stops, as before.
+            // Only "Only the coordinator" keeps the background work of the
+            // session.
             let stopsEverything = key != "o"
             #expect(session.log.contains("jobs-interrupted") == stopsEverything)
             #expect(session.log.contains("sub-agents-interrupted") == stopsEverything)
@@ -327,21 +350,19 @@ struct TerminalStopRequestTests {
         }
     }
 
-    /// As it always did without a sub-agent, and on request with them: the
+    /// "Stop" without a sub-agent at work, and "Sub-agents too" with them: the
     /// background processes stop too, before the turn is closed.
-    @Test(arguments: [false, true])
-    func theLineLoopStopsTheWholeSession(hasSubAgents: Bool) async throws {
+    @Test(arguments: [0, 1])
+    func theLineLoopStopsTheWholeSession(subAgentCount: Int) async throws {
         try await StopRequestSession.run { session in
             let escapes = ScriptedEscapes()
             let turn = await runLineLoopTurn(in: session, escapes: escapes)
-            if hasSubAgents { await session.startSubAgents() }
+            await session.startSubAgents(subAgentCount)
             escapes.press()
-            if hasSubAgents {
-                _ = await session.stopCard.nextCard()
-                session.stopCard.type("s")
-            }
+            _ = await session.stopCard.nextCard()
+            session.stopCard.type("s")
             await turn.value
-            #expect(session.stopCard.cardCount == (hasSubAgents ? 1 : 0))
+            #expect(session.stopCard.cardCount == 1)
             #expect(session.log.entries().last == "turn-closed")
             #expect(session.log.entries().sorted() == [
                 "jobs-interrupted", "sub-agents-interrupted", "turn-cancelled", "turn-closed"

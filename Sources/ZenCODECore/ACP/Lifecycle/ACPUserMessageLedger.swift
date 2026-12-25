@@ -121,6 +121,14 @@ struct ACPUserMessageLedger: Sendable {
         entries.append(Entry(messageID: messageID, idempotencyKey: idempotencyKey))
     }
 
+    /// Makes `messageID`, a message inserted outside the turns, the one in
+    /// flight: a turn of its own records it, after whatever ran meanwhile.
+    mutating func beginTurn(messageID: String) {
+        let entry = entries.lastIndex { $0.messageID == messageID }.map { entries.remove(at: $0) }
+        entries.append(entry ?? Entry(messageID: messageID, idempotencyKey: nil))
+        inFlightMessageID = messageID
+    }
+
     /// Records the text the model receives for the message `messageID`, as it
     /// is passed to the runtime.
     mutating func setModelPrompt(_ prompt: String, forMessageID messageID: String) {
