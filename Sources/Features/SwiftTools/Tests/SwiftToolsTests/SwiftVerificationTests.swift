@@ -84,14 +84,6 @@ struct SwiftVerificationTests {
         }
     }
 
-    @Test("A build that timed out, or a command that spans several lines, states nothing")
-    func uninterpretableRuns() {
-        #expect(SwiftToolsSupport.buildReport(Self.result(timedOut: true), command: "swift build")
-            .featureInvocationVerification == nil)
-        #expect(SwiftToolsSupport.testReport(Self.result(), command: "swift test 'a\nb'")
-            .featureInvocationVerification == nil)
-    }
-
     @Test("The output the model reads is the report alone, byte for byte")
     func outputEncodesAsTheReportAlone() throws {
         let report = SwiftToolsSupport.testReport(

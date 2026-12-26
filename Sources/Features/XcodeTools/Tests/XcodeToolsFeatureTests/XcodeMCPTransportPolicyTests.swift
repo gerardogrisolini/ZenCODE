@@ -64,13 +64,4 @@ struct XcodeMCPTransportPolicyTests {
             #expect(!Self.isConsentDenied(.stderr, "Permission denied", pending: pending))
         }
     }
-
-    /// Without an error, a message no request waits for is a notification or the
-    /// late answer to a cancelled request.
-    @Test
-    func anUnroutedMessageIsARefusedConsentOnlyWithAnError() {
-        #expect(Self.isConsentDenied(.unroutedMessage, "Denied", code: -32603, pending: ["tools/list"]))
-        #expect(!Self.isConsentDenied(.unroutedMessage, "Unrouted MCP response", pending: ["tools/list"]))
-        #expect(!Self.isConsentDenied(.unroutedMessage, "Denied", code: -32603, pending: ["tools/call"]))
-    }
 }

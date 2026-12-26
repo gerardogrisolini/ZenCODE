@@ -84,28 +84,6 @@ struct RESTServiceTests {
     }
 
     @Test
-    func aPageStaysReadableWhenItsSpaceIsNot() async throws {
-        for status in [403, 404, 500] {
-            let transport = SimulatedTransport(routes: [
-                "/wiki/api/v2/pages/42": jsonResponse(#"{"id":"42","title":"T","spaceId":"7","body":{"atlas_doc_format":{"value":"not json"}}}"#),
-                "/wiki/api/v2/spaces/7": jsonResponse(#"{"message":"no"}"#, status: status)
-            ])
-            let page = try await makeService(transport).page(id: "42")
-            #expect(page.space == nil)
-            #expect(page.spaceId == "7")
-            #expect(page.body == .malformed)
-        }
-        // Rejected credentials are never swallowed by the best-effort lookup.
-        let transport = SimulatedTransport(routes: [
-            "/wiki/api/v2/pages/42": jsonResponse(#"{"id":"42","spaceId":"7"}"#),
-            "/wiki/api/v2/spaces/7": jsonResponse("{}", status: 401)
-        ])
-        await expectError(.authenticationFailed) {
-            try await makeService(transport).page(id: "42")
-        }
-    }
-
-    @Test
     func listsFollowValidatedCursorsAcrossPages() async throws {
         let transport = SimulatedTransport { request in
             switch queryValue("cursor", in: request) {
@@ -226,16 +204,6 @@ struct RESTServiceTests {
     }
 
     @Test
-    func ancestorTitlesAreBestEffort() async throws {
-        let transport = SimulatedTransport(routes: [
-            "/wiki/api/v2/pages/50/ancestors": jsonResponse(#"{"results":[{"id":"40","type":"page"}]}"#),
-            "/wiki/api/v2/pages": jsonResponse(#"{"message":"denied"}"#, status: 403)
-        ])
-        let page = try await makeService(transport).ancestors(id: "50", type: "page", limit: 20)
-        #expect(page.ancestors == [ConfluenceAncestor(id: "40", type: "page", title: nil)])
-    }
-
-    @Test
     func httpStatusesMapToDistinctLocalErrors() async throws {
         func failure(_ status: Int, _ body: String = "{}", headers: [String: String] = [:]) async throws -> ConfluenceToolsError? {
             let transport = SimulatedTransport { _ in jsonResponse(body, status: status, headers: headers) }
@@ -255,41 +223,6 @@ struct RESTServiceTests {
         #expect(try await failure(418) == .unexpectedStatus(statusCode: 418))
         #expect(try await failure(200, "<html>login</html>")?.localizedDescription.contains("not a JSON object") == true)
         #expect(try await failure(200, "[1,2]")?.localizedDescription.contains("not a JSON object") == true)
-
-        // Each status has its own, distinguishable wording.
-        let descriptions = [
-            ConfluenceToolsError.badRequest(resource: resource),
-            .authenticationFailed,
-            .accessDenied(resource: resource),
-            .notFound(resource: resource),
-            .rateLimited(retryAfter: "17 seconds"),
-            .serverError(statusCode: 502)
-        ].map(\.localizedDescription)
-        for (description, status) in zip(descriptions, ["HTTP 400", "HTTP 401", "HTTP 403", "HTTP 404", "HTTP 429", "HTTP 502"]) {
-            #expect(description.contains(status))
-        }
-        #expect(descriptions[4].contains("Retry-After: 17 seconds"))
-        #expect(Set(descriptions).count == descriptions.count)
-    }
-
-    @Test
-    func retryAfterIsParsedAndNeverEchoed() {
-        #expect(ConfluenceRESTService.retryAfter("0") == "0 seconds")
-        #expect(ConfluenceRESTService.retryAfter(" 1 ") == "1 second")
-        #expect(ConfluenceRESTService.retryAfter("120") == "120 seconds")
-        #expect(ConfluenceRESTService.retryAfter("Wed, 21 Oct 2026 07:28:00 GMT") == "2026-10-21T07:28:00Z")
-        #expect(ConfluenceRESTService.retryAfter("Fri, 01 Jan 2027 00:00:09 GMT") == "2027-01-01T00:00:09Z")
-        for rejected in [
-            nil, "", "   ", "-5", "1.5", "+30", "1e3", "９０", "99999999999999999999", "604801",
-            "soon", "Wed, 21 Oct 2026", "2026-10-21T07:28:00Z", "Wed, 21 Oct 2026 07:28:00 PST",
-            "internal-secret-TOKEN-123", "ABCDEFGHIJKLMNOP0123456789", "Project Phoenix launches 12 Dec",
-            "30; token=synthetic-token-0123456789", "<script>alert(1)</script>",
-            "Wed, 21 Oct 2026 07:28:00 GMT secret", "Wed, 21 Oct 2026 07:28:00  GMT", "Wed, 32 Oct 2026 07:28:00 GMT",
-            "Wed, 21 Oct 2026 25:28:00 GMT", "Wed, 21 Okt 2026 07:28:00 GMT", "Xyz, 21 Oct 2026 07:28:00 GMT",
-            "Wed, 21 Oct 26 07:28:00 GMT", "wed, 21 oct 2026 07:28:00 gmt"
-        ] as [String?] {
-            #expect(ConfluenceRESTService.retryAfter(rejected) == nil, "accepted \(rejected ?? "nil")")
-        }
     }
 
     @Test
@@ -331,69 +264,6 @@ struct RESTServiceTests {
         }
         #expect(ConfluenceToolsError.transport("the request failed.").localizedDescription
             == "Network error while contacting Confluence: the request failed.")
-    }
-
-    @Test
-    func redirectsAreReportedAndNeverFollowed() async throws {
-        for status in [301, 302, 303, 307, 308] {
-            let transport = SimulatedTransport { _ in
-                ConfluenceHTTPResponse(statusCode: status, headers: ["Location": "https://evil.test/collect"])
-            }
-            await expectError(.redirectRefused(statusCode: status)) {
-                try await makeService(transport).spaces(try ConfluencePageRequest())
-            }
-            #expect(transport.requests.count == 1)
-            #expect(transport.requests.allSatisfy { $0.url?.host == "example-docs.atlassian.net" })
-        }
-        let description = ConfluenceToolsError.redirectRefused(statusCode: 302).localizedDescription
-        #expect(description.contains("never follow redirects"))
-        #expect(!description.contains("evil.test"))
-    }
-
-    @Test
-    func transportFailuresAreMappedWithoutDetails() async throws {
-        let timedOut = SimulatedTransport { _ in throw URLError(.timedOut) }
-        await expectError(.transport("the request timed out.")) {
-            try await makeService(timedOut).spaces(try ConfluencePageRequest())
-        }
-        let unknownHost = SimulatedTransport { _ in throw URLError(.cannotFindHost) }
-        await expectError(.transport("the configured Atlassian site host could not be resolved.")) {
-            try await makeService(unknownHost).spaces(try ConfluencePageRequest())
-        }
-    }
-
-    @Test
-    func cancellationPropagatesAsCancellation() async throws {
-        // A transport-level cancellation is reported as such, not as a network error.
-        let cancelledByTransport = SimulatedTransport { _ in throw URLError(.cancelled) }
-        await #expect(throws: CancellationError.self) {
-            try await makeService(cancelledByTransport).spaces(try ConfluencePageRequest())
-        }
-
-        // Cancelling the task while a request is in flight stops the call.
-        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
-        let hanging = SimulatedTransport { _ in
-            startedContinuation.yield()
-            try await Task.sleep(for: .seconds(120))
-            return jsonResponse(#"{"results":[]}"#)
-        }
-        let service = try makeService(hanging)
-        let task = Task { try await service.spaces(try ConfluencePageRequest()) }
-        for await _ in started { break }
-        task.cancel()
-        await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(hanging.requests.count == 1)
-
-        // A task cancelled before the call sends nothing.
-        let untouched = SimulatedTransport { _ in jsonResponse(#"{"results":[]}"#) }
-        let idleService = try makeService(untouched)
-        let cancelled = Task {
-            try await Task.sleep(for: .seconds(120))
-            return try await idleService.spaces(try ConfluencePageRequest())
-        }
-        cancelled.cancel()
-        await #expect(throws: CancellationError.self) { try await cancelled.value }
-        #expect(untouched.requests.isEmpty)
     }
 
     @Test

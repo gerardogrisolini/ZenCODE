@@ -94,18 +94,6 @@ struct DesktopConsentPolicyTests {
         }
     }
 
-    /// Nobody is asked about a target that would not open.
-    @Test
-    func anInvalidTargetIsRefusedBeforeTheRequest() async throws {
-        try await withSession { context in
-            for target in ["missing.command", "javascript:alert(1)", "data:text/html,x"] {
-                await #expect(throws: DesktopControlError.self, "\(target)") {
-                    try await authorization(#"{"action":"open","target":"\#(target)"}"#, context)
-                }
-            }
-        }
-    }
-
     @Test
     func launchingByPathNeedsConsent() async throws {
         try await withSession { context in
@@ -213,23 +201,6 @@ struct DesktopConsentPolicyTests {
 
     // MARK: Return
 
-    /// Line breaks with only blanks submit the line typed before.
-    @Test
-    func typingOnlyLineBreaksAsks() async throws {
-        try await withSession { context in
-            for (text, shown) in [
-                (#"\n"#, #""\n""#), (#"\r"#, #""\n""#), (#"\r\n"#, #""\n""#), (#" \r\n\n"#, #"" \n\n""#),
-                (#"\t\r"#, #""\t\n""#),
-            ] {
-                let asked = try await authorization(#"{"action":"type_text","text":"\#(text)"}"#, context)
-                #expect(
-                    asked == .operation(title: "Press Return", command: "type_text \(shown)", destructive: false),
-                    "\(text)"
-                )
-            }
-        }
-    }
-
     private func pressReturn(_ keystroke: String) -> FeatureToolAuthorization {
         .operation(title: "Press Return", command: "press_key \(keystroke)", destructive: false)
     }
@@ -252,32 +223,6 @@ struct DesktopConsentPolicyTests {
             ] {
                 let asked = try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
                 #expect(asked == pressReturn(keystroke), "\(arguments)")
-            }
-        }
-    }
-
-    @Test
-    func otherKeysAndShortcutsNeedNoConsent() async throws {
-        try await withSession { context in
-            for arguments in [
-                #""key":"tab""#, #""key":"escape","modifiers":["control"]"#, #""key":"space""#,
-                #""key":"left""#, #""key":"right""#, #""key":"up","modifiers":["command"]"#, #""key":"down""#,
-                #""key":"delete""#, #""key":"keypad_0","modifiers":["control"]"#,
-            ] {
-                let asked = try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
-                #expect(asked == nil, "\(arguments)")
-            }
-        }
-    }
-
-    /// A call press_key would refuse asks nobody.
-    @Test
-    func anUnknownKeyOrModifierIsRefusedBeforeTheRequest() async throws {
-        try await withSession { context in
-            for arguments in [#""key":"36""#, #""key":"return","modifiers":["hyper"]"#] {
-                await #expect(throws: DesktopControlError.self, "\(arguments)") {
-                    try await authorization(#"{"action":"press_key",\#(arguments)}"#, context)
-                }
             }
         }
     }

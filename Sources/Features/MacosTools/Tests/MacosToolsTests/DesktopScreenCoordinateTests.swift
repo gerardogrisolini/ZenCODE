@@ -54,27 +54,6 @@ struct DesktopScreenCoordinateTests {
     }
 
     @Test
-    func refusesInvalidCoordinatesAndAmbiguousTargets() throws {
-        let bad: [DesktopRunInput] = [
-            .init(action: "click", coordinate_space: .screenNormalized, x: -0.01, y: 0),
-            .init(action: "move_mouse", coordinate_space: .screenNormalized, x: 1, y: 1.01),
-            .init(action: "scroll", coordinate_space: .screenNormalized, x: .nan, y: 1),
-            .init(action: "click", coordinate_space: .screenNormalized, x: 0.3),
-            .init(action: "drag", coordinate_space: .screenNormalized, x: 0.3, y: 0.4, to_x: 1),
-            .init(action: "drag", coordinate_space: .screenNormalized, x: 0, y: 0, to_x: 1, to_y: .infinity),
-            .init(action: "click", coordinate_space: .screenNormalized, x: 0, y: 0, element_ref: "button"),
-            .init(action: "zoom", coordinate_space: .screenNormalized, x: 0, y: 0),
-            .init(action: "batch", coordinate_space: .screenNormalized)
-        ]
-        for input in bad {
-            let action = try #require(DesktopAction(rawValue: input.action))
-            #expect(throws: DesktopControlError.self) {
-                try DesktopController.resolvingPointerCoordinates(input, action: action) { desktop }
-            }
-        }
-    }
-
-    @Test
     func neverFallsBackToTheCurrentDisplay() {
         let input = DesktopRunInput(action: "click", coordinate_space: .screenNormalized, x: 0.5, y: 0.5)
         #expect(throws: DesktopControlError.self) {

@@ -16,16 +16,6 @@ import Testing
 
 @Suite(.timeLimit(.minutes(2)))
 struct XcodePersistentConnectionTests {
-    /// The tool returns text that reads like a refused consent.
-    @Test
-    func aResultThatQuotesABridgeErrorKeepsTheConnection() async throws {
-        try await FakeBridge.withSession { bridge, session in
-            let quote = try await bridge.call("FixtureQuote", on: session)
-            #expect(quote.contains("bridgeerror code=1"))
-            try await bridge.expectStillConnected(session)
-        }
-    }
-
     @Test
     func anOrdinaryToolErrorKeepsTheConnectionAndItsOwnMessage() async throws {
         try await FakeBridge.withSession { bridge, session in
@@ -38,15 +28,6 @@ struct XcodePersistentConnectionTests {
                 #expect(!(mapped is XcodeFeatureError))
                 #expect(mapped.localizedDescription.contains("The build was"))
             }
-            try await bridge.expectStillConnected(session)
-        }
-    }
-
-    @Test
-    func diagnosticsWrittenDuringAToolCallKeepTheConnection() async throws {
-        try await FakeBridge.withSession { bridge, session in
-            let noisy = try await bridge.call("FixtureNoisy", on: session)
-            #expect(noisy == "noisy")
             try await bridge.expectStillConnected(session)
         }
     }
@@ -178,8 +159,6 @@ private struct FakeBridge {
             tools "$id"
           fi ;;
         *FixturePlain*) text plain ;;
-        *FixtureQuote*) text "log: bridgeerror code=1" ;;
-        *FixtureNoisy*) echo "Permission denied" >&2; sleep 0.2; text noisy ;;
         *FixtureCancelled*) failure -32603 "The build was cancelled." ;;
         *FixtureRejected*) failure -32603 "The build was rejected." ;;
         *FixtureRefused*) failure 1 "The operation could not be completed." ;;

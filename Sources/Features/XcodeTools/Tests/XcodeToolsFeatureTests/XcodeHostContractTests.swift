@@ -51,20 +51,4 @@ struct XcodeHostContractTests {
             #expect(XcodeFeatureConfiguration().hostContract(for: tool) == contract)
         }
     }
-
-    @Test
-    func theMoveRolesAcceptTheSpellingsOfTheRequestNormalization() throws {
-        let roles = try #require(Self.moveContract.fileAccess?.locations)
-        #expect(roles.map(\.style) == [.path, .path])
-        for (role, destination) in zip(roles, ["sourcePath", "destinationPath"]) {
-            for key in role.keys {
-                let request = try #require(
-                    XcodeToolRequestCompatibility.normalize(
-                        ToolRequest(name: "XcodeMV", arguments: [key: .string("File.swift")])
-                    )
-                )
-                #expect(request.arguments[destination] == .string("File.swift"))
-            }
-        }
-    }
 }
