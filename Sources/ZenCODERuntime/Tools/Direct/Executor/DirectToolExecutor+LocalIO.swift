@@ -202,9 +202,14 @@ extension DirectToolExecutor {
         // Delegated reports are already curated model output. Keep them intact up
         // to the executor's absolute safety limit so coordinators can consume a
         // complete plan or review instead of an unrecoverable prefix.
-        let preservesDelegatedOutput = canonicalToolName == "agent.get"
+        // The output of a command, foreground or background, gets the same limit:
+        // a build or a test says what failed near its end, and a command may not
+        // be safe or cheap to run again.
+        let usesAbsoluteLimit = canonicalToolName == "agent.get"
             || canonicalToolName == "agent.wait"
-        let limit = preservesDelegatedOutput
+            || toolName == "local.exec"
+            || toolName == "exec.job"
+        let limit = usesAbsoluteLimit
             ? outputLimit
             : min(outputLimit, Self.defaultModelOutputLimit)
         guard output.count > limit else {

@@ -71,6 +71,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- The model now receives up to 48,000 characters of the output of `local.exec`
+  and `exec.job`, no longer 12,000, so a long build or test log is cut less
+  often. The other tools keep their limit. A long output takes more of the
+  context window.
 - **ACP:** an `@name` at the start of a prompt no longer changes the agent of the
   session. `@Reviewer look at this` used to switch the session to the Reviewer
   profile; now `@` only addresses the live chat, as in the terminal and the app,
