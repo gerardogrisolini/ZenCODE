@@ -65,9 +65,12 @@ extension RemoteGenerationClient {
         )
     }
 
+    /// The system prompt and the conversation carry the cache breakpoints of
+    /// ``anthropicMessagesWithCacheBreakpoints(_:)``.
+    ///
     /// `screenAttachment` is added to the converted messages of this request
-    /// only (``anthropicMessages(_:appendingScreenAttachment:)``); `nil` builds
-    /// the body unchanged.
+    /// only (``anthropicMessages(_:appendingScreenAttachment:)``), after the
+    /// breakpoints; `nil` builds the body unchanged.
     static func anthropicMessagesRequestBody(
         modelID: String,
         messages: [[String: Any]],
@@ -83,13 +86,16 @@ extension RemoteGenerationClient {
         var body: [String: Any] = [
             "model": modelID,
             "messages": anthropicMessages(
-                converted.messages,
+                anthropicMessagesWithCacheBreakpoints(converted.messages),
                 appendingScreenAttachment: screenAttachment
             ),
             "max_tokens": effectiveMaxTokens,
             "stream": true
         ]
-        if let system = converted.system { body["system"] = system }
+        if let system = converted.system {
+            // The prefix is tools, then system: this breakpoint covers both.
+            body["system"] = [["type": "text", "text": system, "cache_control": anthropicCacheControl]]
+        }
         let tools: [[String: Any]] = toolCatalog.bindings.compactMap { binding in
             guard let function = binding.chatCompletionToolPayload?["function"] as? [String: Any],
                   let schema = function["parameters"] else { return nil }
@@ -112,5 +118,29 @@ extension RemoteGenerationClient {
         if let thinking = payload.thinking { body["thinking"] = thinking }
         if let outputConfig = payload.outputConfig { body["output_config"] = outputConfig }
         return body
+    }
+
+    /// The default cache of the API: it lasts 5 minutes, renewed for free by
+    /// every read, and needs no beta header.
+    private static var anthropicCacheControl: [String: Any] { ["type": "ephemeral"] }
+
+    /// `messages` with a cache breakpoint on the last block of the last two
+    /// user messages. The API bills a prefix at full price unless it is marked.
+    ///
+    /// The last one writes the conversation up to this request. The one before
+    /// is where the previous request wrote it: the API looks for an earlier
+    /// entry at most 20 blocks back, fewer than a round of many parallel tool
+    /// calls adds. With the one of the system prompt they are three of the four
+    /// breakpoints a request may have.
+    private static func anthropicMessagesWithCacheBreakpoints(
+        _ messages: [[String: Any]]
+    ) -> [[String: Any]] {
+        var marked = messages
+        for index in messages.indices.filter({ messages[$0]["role"] as? String == "user" }).suffix(2) {
+            guard var blocks = messages[index]["content"] as? [[String: Any]], !blocks.isEmpty else { continue }
+            blocks[blocks.count - 1]["cache_control"] = anthropicCacheControl
+            marked[index]["content"] = blocks
+        }
+        return marked
     }
 }

@@ -22,22 +22,22 @@ contract of [release.md](release.md).
 
 ```swift
 // Package.swift of the app
-.package(url: "https://github.com/gerardogrisolini/ZenCODE.git", from: "7.0.0"),
+.package(url: "https://github.com/gerardogrisolini/ZenCODE.git", from: "12.0.0"),
 // in the target
 .product(name: "ZenCODECore", package: "ZenCODE"),
 ```
 
 The package uses Swift tools 6.4 and requires macOS 26.
 
-The examples describe the API of 7.0.0, the version that
-`ZenPackageMetadata.version` carries; the `from:` floor resolves once the
-matching tag `v7.0.0` exists in the repository (see [release.md](release.md)).
+The examples describe the API of 12.0.0. `from:` never resolves the next major
+version, so a host moves to a new major release by raising this floor:
+[Migrating to 12.0.0](#migrating-to-1200) describes what changed after 7.x, and
+[Migrating to 7.0.0](#migrating-to-700) what changed before.
 A host that followed `from: "6.0.0"` met removals in 6.1.0, which removed the
 unused public Chat API as an announced exception (see "Announced migration:
 unused Chat API" under [Compatibility Contract](architecture.md#compatibility-contract)),
 and in 6.1.1 and 6.1.2, which removed public symbols of `ZenCODECore` outside
-Chat. 7.0.0 is a major release with two breaking changes in the Chat API, which
-[Migrating to 7.0.0](#migrating-to-700) describes. The semantic versioning
+Chat. The semantic versioning
 promised by the Compatibility Contract covers only the public API of
 `Sources/ZenCODERuntime/Chat`. The guide also uses symbols outside it,
 for example `AppStorageDirectory`, `AgentConfiguration`, `AgentProfileStore`,
@@ -1345,6 +1345,31 @@ switch.
   `ChatSessionRuntimeFactory.makeSessionRunner` or `AgentCoreSessionRunner.init`
   records no tool call, so a host has no such history to read. The Chat layer
   starts no process.
+
+## Migrating to 12.0.0
+
+From 7.x to 12.0.0 the public API of `Sources/ZenCODERuntime/Chat` lost one
+symbol, and one type that 10.x added lost three members:
+
+- `ChatToolConsentAuthorizer.gatedToolNames` is removed in 12.0.0, and nothing
+  replaces it. The authorizer used to allow at once a request for a tool outside
+  that set; now it asks for every request it receives, whatever tool it names,
+  unless an earlier decision covers it. Delete any check against the set, and
+  pass the authorizer only the requests the runtime sends to its authorization
+  handler.
+- `ChatMemorySearchQuery.terms`, `searchableText(of:)`, and `matches` are
+  removed in 11.0.0: the search is the one of `memory.search`, no longer a
+  filter of the entries. Call `ChatMemoryBrowser.search(_:)`, which answers a
+  `ChatMemorySearchResult`.
+
+The requirements that `ChatSessionPresenter` and `ChatInteractionHost` gained
+have a default implementation, so a type that conforms to them compiles as it
+is. The public enums gained cases: keep a `default` case in every `switch`.
+
+Outside the Chat API, which semantic versioning does not cover, 9.0.0 removed the
+dictation API of the voice mode, with the requirements of `VoiceModeSessionHost`
+that served it, and other releases removed more symbols. Read the **Breaking**
+entries of the [CHANGELOG](../CHANGELOG.md) from 8.0.0 on.
 
 ## Migrating to 7.0.0
 

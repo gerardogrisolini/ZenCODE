@@ -10,6 +10,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Anthropic API (with a key):** requests now use Anthropic's prompt cache. The
+  tools, the system prompt, and the conversation up to the previous request are
+  read from the cache instead of being billed at full price at every round of
+  tools. The cache lasts 5 minutes from the last request, and what enters it for
+  the first time costs 25% more than ordinary input. The Claude subscription
+  already used the cache and does not change.
+
 ## [12.0.0] - 2026-12-26
 
 ### Added
