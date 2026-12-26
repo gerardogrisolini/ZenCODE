@@ -52,7 +52,7 @@ extension DirectExecJobRuntime {
         if snapshot.text.isEmpty {
             lines.append("[no new output since offset \(min(max(offset, 0), snapshot.nextOffset))]")
         } else {
-            lines.append("[new output; poll again with offset \(snapshot.nextOffset) for later output]")
+            lines.append("\(Self.newOutputLinePrefix)poll again with offset \(snapshot.nextOffset) for later output]")
             lines.append(snapshot.text)
         }
         if job.status == .running {

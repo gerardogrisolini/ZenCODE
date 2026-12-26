@@ -159,7 +159,7 @@ extension DirectToolExecutor {
         execJobRecordID: String? = nil
     ) -> DirectAgentToolResult {
         DirectAgentToolResult(
-            output: truncated(output),
+            output: truncated(output, toolName: toolName),
             summary: summary(from: output),
             modelOutput: modelOutput(from: output, toolName: toolName),
             status: status,

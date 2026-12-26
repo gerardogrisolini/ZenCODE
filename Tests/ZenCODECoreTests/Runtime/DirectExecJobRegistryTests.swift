@@ -202,6 +202,38 @@ struct DirectExecJobRegistryTests {
 
     // MARK: - The output
 
+    /// An output over the limit loses its beginning, never its end nor the
+    /// lines above it: the exit code, and the offset of the next poll.
+    @Test
+    func aLongCommandOutputKeepsItsEndAndItsHeader() async throws {
+        try await Fixture.run { fixture in
+            let executor = fixture.executor()
+            let command = await executor.renderProcessResult(.init(
+                status: 1, stdout: "first" + String(repeating: "x", count: 60_000), stderr: "last", timedOut: false
+            ))
+            let runtime = DirectExecJobRuntime(registry: fixture.registry)
+            let observation = fixture.registry.observeJobs(ofRootSession: "root")
+            try await fixture.launch("printf first; head -c 60000 /dev/zero | tr '\\0' x; printf last", on: runtime)
+            let job = try #require(await observation.firstJob())
+            #expect(await observation.wait { job.exit != nil })
+            let poll = try await runtime.poll(jobID: "job-1", offset: 0)
+
+            for (output, toolName, header) in [
+                (command, "local.exec", "exit_code: 1\n... beginning cut"),
+                (poll, "exec.job", "[new output; poll again with offset 60009 for later output]\n... beginning cut")
+            ] {
+                for cut in [
+                    await executor.modelOutput(from: output, toolName: toolName),
+                    await executor.truncated(output, toolName: toolName)
+                ] {
+                    #expect(cut.count == 48_000)
+                    #expect(cut.contains(header))
+                    #expect(cut.contains("last") && !cut.contains("first"))
+                }
+            }
+        }
+    }
+
     @Test
     func theOutputIsReadByOffset() {
         let transcript = DirectExecJobTranscript(maxRetainedBytes: 6)

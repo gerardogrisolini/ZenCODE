@@ -184,32 +184,83 @@ extension DirectToolExecutor {
         return arguments
     }
 
-    public func truncated(_ text: String) -> String {
-        TextUtilities.truncate(
+    /// `text`, the output of `toolName`, cut to the executor's absolute limit: a
+    /// command keeps its end (``keepingEnd(of:toolName:limit:notice:)``), any
+    /// other tool its beginning.
+    public func truncated(_ text: String, toolName: String? = nil) -> String {
+        if let toolName, Self.isCommandTool(toolName) {
+            return Self.keepingEnd(
+                of: text,
+                toolName: toolName,
+                limit: outputLimit,
+                notice: "... beginning cut, truncated to \(outputLimit) characters ..."
+            )
+        }
+        return TextUtilities.truncate(
             text: text,
             limit: outputLimit,
             footer: "\n... truncated to \(outputLimit) characters ..."
         )
     }
 
+    /// The tools whose output is the one of a command, foreground or background.
+    private static func isCommandTool(_ toolName: String) -> Bool {
+        toolName == "local.exec" || toolName == DirectExecJobRuntime.toolName
+    }
+
+    /// The end of a command's `output`, where a build or a test says what
+    /// failed, after the lines ZenCODE wrote above it and `notice`; `output`
+    /// itself when it fits in `limit`.
+    private static func keepingEnd(
+        of output: String,
+        toolName: String,
+        limit: Int,
+        notice: String
+    ) -> String {
+        guard output.count > limit else { return output }
+        let head = (commandHeaderLines(of: output, toolName: toolName) + [notice[...]])
+            .joined(separator: "\n") + "\n"
+        return head + output.suffix(max(limit - head.count, 1))
+    }
+
+    /// The lines at the top of a command's output that are not the command's:
+    /// the exit code and the timeout of `local.exec`, the state of the job and
+    /// the offset of the next poll of `exec.job`.
+    private static func commandHeaderLines(of output: String, toolName: String) -> ArraySlice<Substring> {
+        let lines = output.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false).prefix(3)
+        if toolName == DirectExecJobRuntime.toolName {
+            let last = lines.firstIndex { $0.hasPrefix(DirectExecJobRuntime.newOutputLinePrefix) }
+            return last.map { lines[...$0] } ?? []
+        }
+        return lines.prefix { $0.hasPrefix("exit_code: ") || $0 == "timed_out: true" }
+    }
+
     public func modelOutput(
         from output: String,
         toolName: String? = nil
     ) -> String {
+        // The output of a command gets the executor's absolute limit too: a
+        // command may not be safe or cheap to run again.
+        if let toolName, Self.isCommandTool(toolName) {
+            return Self.keepingEnd(
+                of: output,
+                toolName: toolName,
+                limit: outputLimit,
+                notice: """
+                ... beginning cut, truncated for model context to \(outputLimit) characters: only the end follows ...
+                Run a more focused command if the rest is needed.
+                """
+            )
+        }
         let canonicalToolName = toolName.flatMap {
             DirectSubAgentRuntime.canonicalSubAgentToolName(for: $0)
         }
         // Delegated reports are already curated model output. Keep them intact up
         // to the executor's absolute safety limit so coordinators can consume a
         // complete plan or review instead of an unrecoverable prefix.
-        // The output of a command, foreground or background, gets the same limit:
-        // a build or a test says what failed near its end, and a command may not
-        // be safe or cheap to run again.
-        let usesAbsoluteLimit = canonicalToolName == "agent.get"
+        let preservesDelegatedOutput = canonicalToolName == "agent.get"
             || canonicalToolName == "agent.wait"
-            || toolName == "local.exec"
-            || toolName == "exec.job"
-        let limit = usesAbsoluteLimit
+        let limit = preservesDelegatedOutput
             ? outputLimit
             : min(outputLimit, Self.defaultModelOutputLimit)
         guard output.count > limit else {

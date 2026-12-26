@@ -23,6 +23,8 @@ import Glibc
 /// only manages processes that were already approved and started.
 public actor DirectExecJobRuntime {
     public static let toolName = "exec.job"
+    /// How the line of a poll that precedes the new output starts.
+    static let newOutputLinePrefix = "[new output; "
     public static let defaultMaxRunningJobs = 8
     /// Grace between SIGTERM and SIGKILL for every job termination path.
     public static let defaultTerminationGracePeriod: Duration = .seconds(2)
