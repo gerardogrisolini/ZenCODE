@@ -227,7 +227,7 @@ extension ZenCODEACPBridge {
             workingDirectory: workingDirectory
         )
         let resultLocations = artifacts.map { ["path": $0.absolutePath] }
-        if !resultLocations.isEmpty {
+        if !resultLocations.isEmpty, !ACPToolKind.removesDirectory(toolCall) {
             // The tool arguments describe the requested operation, but the
             // recorder is authoritative about every file actually changed.
             // Publish those exact paths on completion so clients that build
@@ -398,11 +398,14 @@ extension ZenCODEACPBridge {
         return ACPToolCallPresentation.delegatedTitle(agentName: delegatedAgentName, title: title)
     }
 
+    /// The ACP `locations` the arguments of `toolCall` name; none for the
+    /// removal of a directory (``ACPToolKind/removesDirectory(_:)``).
     public static func toolLocations(
         for toolCall: DirectAgentToolCall,
         workingDirectory: URL? = nil
     ) -> [[String: Any]] {
-        ToolCallPresentation.toolLocations(
+        guard !ACPToolKind.removesDirectory(toolCall) else { return [] }
+        return ToolCallPresentation.toolLocations(
             for: toolCall,
             workingDirectory: workingDirectory
         )

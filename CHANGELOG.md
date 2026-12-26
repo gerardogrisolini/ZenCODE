@@ -245,6 +245,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **ACP:** audio, a binary document, or an image larger than 20 MB in a prompt was
   left out without saying so. The editor is now told what the model does not
   receive, and why.
+- **ACP:** Xcode 27.3 could quit unexpectedly right after the agent deleted a
+  folder of the open project. The deletion of a folder is now shown as a generic
+  action with its title, no longer as a deleted file, so Xcode does not look for
+  the folder that is gone.
 - **ACP:** in the history an editor loads over v1, a tool call that was interrupted
   is now `failed`; it stayed pending for good.
 - **ACP:** an answer of a v1 editor that is not valid JSON-RPC gets an error without

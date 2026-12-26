@@ -50,7 +50,7 @@ enum ACPToolKind: String, Sendable {
     /// Without one it claims no file, so a client never builds an artifact that
     /// does not exist. A read needs no location.
     static func of(_ toolCall: DirectAgentToolCall, hasFileLocations: Bool) -> ACPToolKind {
-        let declared = toolCall.presentation?.kind ?? coreFileRemovalKinds[toolCall.name]
+        let declared = declaredKind(of: toolCall)
         if hasFileLocations, changesProjectFiles(toolCall) {
             return switch declared {
             case .delete: .delete
@@ -68,6 +68,24 @@ enum ACPToolKind: String, Sendable {
         case .create, .edit, .delete, .move, .communicate, .manage, .other, nil:
             return .other
         }
+    }
+
+    /// Whether `toolCall` removes a directory: a deletion with `recursive`,
+    /// without which `local.delete` refuses one.
+    ///
+    /// Such a call names no file location, so it is `other`, like the creation
+    /// of a directory. Xcode 27.3 looks the path of a file operation up in the
+    /// groups of the project, and aborts (`[self isValid]`) on the group of a
+    /// directory that was just removed. The arguments decide, not the disk: the
+    /// directory is gone when the call completes or is replayed.
+    static func removesDirectory(_ toolCall: DirectAgentToolCall) -> Bool {
+        declaredKind(of: toolCall) == .delete
+            && toolCall.argumentsObject.bool("recursive") == true
+            && changesProjectFiles(toolCall)
+    }
+
+    private static func declaredKind(of toolCall: DirectAgentToolCall) -> ToolPresentationKind? {
+        toolCall.presentation?.kind ?? coreFileRemovalKinds[toolCall.name]
     }
 
     private static func changesProjectFiles(_ toolCall: DirectAgentToolCall) -> Bool {

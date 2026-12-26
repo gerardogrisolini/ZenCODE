@@ -194,6 +194,14 @@ directory creation (`local.mkdir`, `xcode.XcodeMakeDir`), which tracks no file
 of the project, as well as a call whose tool declares no presentation. A file a
 tool creates is an `edit` whose diff has no `oldText`.
 
+The removal of a directory (`local.delete` or `xcode.XcodeRM` with `recursive`)
+is `other` too, and it names no location. Xcode 27.3 looks the path of a file
+operation up in the groups of the project and quits unexpectedly
+(`[self isValid]` in `-[IDEContainerItem _absolutePath]`) when it meets the group
+of a directory that was just removed. The row shows our title, such as
+`local.delete Demo`, in place of the deleted file. Another file operation that
+Xcode handles at the same moment can still meet that group.
+
 Following the standard has a visible cost in Xcode. Xcode draws a label of its
 own for every kind other than `other` and ignores the `title` we send: every
 `search` row reads `AgentSearch`, a command row reads `Terminal Command`, a

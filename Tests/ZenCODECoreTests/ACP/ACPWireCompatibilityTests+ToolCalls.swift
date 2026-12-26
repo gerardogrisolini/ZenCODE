@@ -348,6 +348,34 @@ extension ACPCompatibilityTests {
         #expect(completion["kind"] as? String == fixture.kind)
     }
 
+    /// Xcode 27.3 aborts when it looks up the path of a directory that was just
+    /// removed, so the removal of one names no file, also in its completion,
+    /// where the recorder reports the directory.
+    @Test
+    func directoryRemovalIsNoFileOperation() throws {
+        let toolCall = presentedToolCall(
+            id: "call_delete_directory",
+            name: "local.delete",
+            argumentsObject: ["path": "Demo", "recursive": true],
+            argumentsJSON: #"{"path":"Demo","recursive":true}"#
+        )
+        let workspace = URL(fileURLWithPath: "/tmp/acp-workspace")
+        let create = ZenCODEACPBridge.toolCallCreateUpdate(for: toolCall, workingDirectory: workspace)
+        let completion = ZenCODEACPBridge.toolCallCompletionUpdate(
+            for: toolCall,
+            result: DirectAgentToolResult(output: "Deleted Demo.", summary: "Deleted Demo.", fileChanges: [
+                .init(path: "Demo", oldText: nil, newText: nil, explanation: "Diff unavailable.")
+            ]),
+            workingDirectory: workspace
+        )
+
+        for update in [create, completion] {
+            #expect(update["kind"] as? String == "other")
+            #expect(try #require(update["locations"] as? [[String: Any]]).isEmpty)
+        }
+        #expect(create["title"] as? String == "local.delete Demo")
+    }
+
     @Test
     func toolCallLocationsResolveRelativePathsAgainstTheSessionWorkspace() {
         let workspaceURL = URL(fileURLWithPath: "/tmp/acp-workspace")

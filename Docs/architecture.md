@@ -942,7 +942,10 @@ notification is unchanged, and so are the headless output and the JSONL wire
   Such a call is `delete` or `move` when the `ToolPresentationKind` of its
   presentation says so (`local.delete` and `local.move` also without a
   presentation), and `edit` otherwise, so a client can build the artifact of a
-  file and its diff badge from it. A tool names those
+  file and its diff badge from it. A deletion with `recursive` removes a
+  directory, not a file: it is `other` and names no location, in its completion
+  too (`ACPToolKind.removesDirectory(_:)`), because Xcode 27.3 aborts when it
+  looks up the path of a directory that was just removed. A tool names those
   files in `fileAccess.locations`, as `xcode.XcodeMV` does for its source and
   destination and their aliases; without it the host reads the argument names it
   already knows. A file a tool creates is an
