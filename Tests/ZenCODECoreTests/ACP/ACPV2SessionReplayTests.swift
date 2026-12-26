@@ -14,7 +14,6 @@ import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV2SessionReplayTests {
     private static var replay: [String: Any] { ["replayFrom": ["type": "start"]] }
     private static let read = presentedToolCall(

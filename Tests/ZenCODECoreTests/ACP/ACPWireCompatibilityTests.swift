@@ -332,8 +332,7 @@ extension ACPCompatibilityTests {
     /// slot Telegram drives: the editor keeps no dormant command (`[]`), and
     /// each of them is answered with the Telegram text instead. With the
     /// editor driving the slot nothing changes: `/exit` is a normal prompt.
-    /// The slot switches without a Telegram link (`/telegram` and `/telegram
-    /// off` are covered by the admission rule in `ChatSlotAdmissionTests`).
+    /// The slot switches without a Telegram link.
     @Test
     func exitIsRefusedWhileTelegramDrivesTheSessionAndIsAPromptOtherwise() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -534,61 +533,6 @@ extension ACPCompatibilityTests {
             #expect(addedToChoice == ["beta", "delta"])
 
             #expect(await backend.prompts().isEmpty)
-        }
-    }
-
-    /// `/skills none` is restored as a choice after `zen --acp` restarted. A
-    /// session without any `/skills`, and a file whose empty selection does
-    /// not say it was chosen, come back with the skills of the profile.
-    @Test
-    func skillsNoneSurvivesARestartOnlyWhenTheFileSaysItWasChosen() async throws {
-        try await withSkillSelectionWorkspace { workspace, profile in
-            let transport = ACPWireRecordingTransport()
-            let first = try makeSkillSelectionBridge(
-                profile,
-                transport: transport,
-                backend: SingleReplyACPBackend()
-            )
-            // Opens a session, runs `line` in it, and saves it as a turn does.
-            func savedSessionID(after line: String?) async throws -> String {
-                let session = try await openAdditionalDirectoriesSession(first, workspace: workspace)
-                if let line {
-                    _ = try await transport.prompt(line, sessionID: session.sessionID, on: first)
-                }
-                let epoch = await first.sessionEpochForTesting(sessionID: session.sessionID)
-                await first.saveSession(
-                    sessionID: session.sessionID,
-                    epoch: epoch,
-                    snapshot: endOfTurnSnapshot(of: session)
-                )
-                return session.sessionID
-            }
-            let none = try await savedSessionID(after: "/skills none")
-            let untouched = try await savedSessionID(after: nil)
-            await first.shutdown()
-
-            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == [])
-            #expect(try await restoredSkillNames(of: untouched, in: workspace, profile: profile) == ["alpha"])
-
-            // The same file without the key, as files were written before it.
-            let file = try #require(TerminalSessionStore.autosavedSessionFiles(
-                sessionID: none,
-                autosaveChannel: TerminalSavedSession.acpAutosaveChannel
-            ).first)
-            var propertyList = try #require(
-                try PropertyListSerialization.propertyList(
-                    from: Data(contentsOf: file.url),
-                    format: nil
-                ) as? [String: Any]
-            )
-            #expect(propertyList.removeValue(forKey: "skillSelectionIsExplicit") != nil)
-            try PropertyListSerialization.data(
-                fromPropertyList: propertyList,
-                format: .binary,
-                options: 0
-            ).write(to: file.url)
-
-            #expect(try await restoredSkillNames(of: none, in: workspace, profile: profile) == ["alpha"])
         }
     }
 

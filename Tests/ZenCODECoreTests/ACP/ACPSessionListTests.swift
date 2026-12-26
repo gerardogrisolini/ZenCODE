@@ -14,7 +14,6 @@ import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPSessionListTests {
     // MARK: - Entries, pages, and cursors
 

@@ -127,35 +127,6 @@ When a project `AGENTS.md` is present, update it and `Docs/architecture.md` in
 the same change whenever an architectural boundary, cited path, build flag, or
 validation gate moves.
 
-## Tests
-
-- Tests use [Swift Testing](https://github.com/swiftlang/swift-testing)
-  (`import Testing`, `@Suite`, `@Test`, `#expect`, `#require`), not XCTest.
-- Root tests cover the core areas: persisted and wire formats, the task
-  graph, memory, the feature catalog, and the public API. Feature-specific
-  tests belong in the standalone package.
-- Use UUID-named temporary directories for filesystem tests.
-- Mark suites that mutate process-wide environment or shared state with
-  `@Suite(.serialized)`. Suites always run concurrently with one another:
-  `.serialized` only orders the cases of one suite, so a test must not depend on
-  running alone.
-- A timed wait only bounds a failure: poll for the condition with a generous
-  deadline (30 seconds) instead of sleeping for a fixed time, and wait for a
-  transition to have happened rather than for one exact sequence of events.
-- Every suite runs in parallel, on macOS and Linux, locally and in CI.
-  `--no-parallel` is a diagnosis tool, never a gate: a test that does not
-  finish next to the others is fixed, or removed if the behavior it covers is
-  no longer worth the cost. Do not add `.serialized` to hide a failure.
-- Do not add a test that builds a real Swift package from the test process:
-  several of them run the compiler at once, and on a four-vCPU runner they
-  starve every other suite. Do not exec a fixture the test has just written
-  either: a sibling test forking at that moment can fail the exec with "Text
-  file busy". Feature packages are built by their own CI jobs
-  (`standalone-features` on Linux, `macos` on macOS), which is where their build
-  coverage lives.
-- Never turn local runtime state (`~/.zencode`, or `ZENCODE_SUPPORT_DIRECTORY`)
-  into repository fixtures.
-
 ## Dependencies
 
 `Package.resolved` is tracked and pins release and CI revisions. Do not update
@@ -167,9 +138,6 @@ same commit.
 
 - Keep changes focused; unrelated refactors make review harder.
 - Explain the intent, not just the diff, and note any compatibility impact.
-- Add or update tests when the change touches an area the core tests cover:
-  persisted and wire formats, the task graph, memory, the feature catalog, or
-  the public API.
 - Make sure CI is green on both macOS and Linux.
 - Add a `CHANGELOG.md` entry under `## [Unreleased]` for user-visible changes.
 

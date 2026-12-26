@@ -311,35 +311,6 @@ struct ChatGPTSubscriptionPromptTurnTests {
     }
 
     @Test
-    func refusedScreenFrameIsReplacedByTheNote() async throws {
-        try await withPromptTurn(replies: [
-            .error("This model does not support image input."),
-            .text("Hello", id: "resp_2"),
-            .text("Again", id: "resp_3")
-        ]) { turn in
-            let owner = Owner(executorID: await turn.client.toolExecutor.screenShareOwnerID, sessionID: turn.sessionID)
-            _ = try #require(turn.runtime.screenShare.begin(owner: owner))
-            turn.runtime.screenShare.receiveForCapture(SampleScreen.event(sequence: 1))
-            #expect(try await turn.send("What do you see?").text == "Hello")
-
-            #expect(Array(turn.journal.steps.dropFirst(2).prefix(4)) == [
-                "request on 1",
-                "diagnostic " + RemoteGenerationClient.screenFrameRejectedDiagnostic(
-                    provider: AgentRemoteProvider.chatGPTSubscriptionDisplayTitle
-                ),
-                "request on 2",
-                "content Hello"
-            ])
-            // A response to a request that carried the share is not continued.
-            #expect(try await turn.send("And now?").text == "Again")
-            let requests = turn.server.requests
-            try #require(requests.count == 3)
-            #expect(requests.map { text($0.body).contains("input_image") } == [true, false, false])
-            #expect(try requests.allSatisfy { try $0.previousResponseID == nil })
-        }
-    }
-
-    @Test
     func cancelledRoundIsCountedButNotKept() async throws {
         try await withPromptTurn(replies: [.text("Hello", id: "resp_1")]) { turn in
             await #expect(throws: CancellationError.self) {

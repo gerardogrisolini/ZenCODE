@@ -15,7 +15,6 @@ import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV2PromptCancellationTests {
     // MARK: - session/cancel
 

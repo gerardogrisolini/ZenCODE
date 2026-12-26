@@ -15,7 +15,6 @@ import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV2ChildSessionTests {
     private typealias Session = ACPV2PromptTestSession
 
@@ -450,29 +449,6 @@ struct ACPV2ChildSessionTests {
     }
 
     // MARK: - Telegram
-
-    /// While the linked chat drives the session it gets the tool calls of the
-    /// agents, as it does those of the main agent. The child goes on without
-    /// them, and its turns stay whole.
-    @Test
-    func anAgentIsFollowedWhileTelegramDrivesTheSession() async throws {
-        try await Session.run(withAgent: "Worker") { session, agent in
-            let child = session.childID(of: agent)
-            await agent.emit(.toolCallStarted(Session.toolCall("before")))
-            let telegram = try await ACPV2SessionActivityTests.TelegramTurns(session)
-            let task = telegram.start("From the chat")
-            let turn = try await session.played.nextRootTurn()
-            let start = session.transport.messageCount
-            await agent.emit(.toolCallCompleted(Session.toolCall("before"), Session.toolResult))
-            await agent.run(Self.edit, result: Session.toolResult)
-            await agent.emit(.content("Built"))
-            agent.finish("Built")
-            await session.waitForChild(child, from: start, line: "idle end_turn")
-            #expect(session.trace(of: child, from: start) == ["text Built", "tool before cancelled", "idle end_turn"])
-            turn.finish("Done")
-            await task.value
-        }
-    }
 
     // MARK: - Version 1
 

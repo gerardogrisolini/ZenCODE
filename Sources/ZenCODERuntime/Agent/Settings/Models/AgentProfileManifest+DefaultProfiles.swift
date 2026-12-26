@@ -63,7 +63,7 @@ extension AgentProfileStore {
                 instructions: composedInstructions(for: .reviewer, [.text("""
                 Reviewer agent. Perform read-only code review on the requested change surface, inspect current source files only as needed for context, then report concrete findings. Do not edit files.
 
-                Report correctness bugs, regressions, security and concurrency issues, missing tests, and style or convention violations. Reference findings with file:line and a severity, and group the summary by severity.
+                Report correctness bugs, regressions, security and concurrency issues, and style or convention violations. Reference findings with file:line and a severity, and group the summary by severity.
 
                 Always look for opportunities to simplify the implementation, reduce lines of code, and eliminate duplicated code; report concrete findings when any are present.
                 """), .featureSections]),

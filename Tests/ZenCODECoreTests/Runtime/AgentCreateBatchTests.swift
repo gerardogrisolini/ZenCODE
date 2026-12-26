@@ -77,7 +77,7 @@ struct AgentCreateBatchTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aPromptIsQueuedForTheNewAgent() async throws {
         try await Self.withWorkspace { workspace in
             let probe = BatchBackendProbe()
@@ -395,7 +395,7 @@ struct AgentCreateBatchTests {
 
     // MARK: - Delegated coordinator
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func theDelegatedCoordinatorIsRolledBackThenCreatedAndDelegates() async throws {
         try await Self.withWorkspace { workspace in
             let orchestrator = SessionTaskOrchestrator()

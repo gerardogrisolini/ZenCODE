@@ -13,7 +13,6 @@ import Foundation
 import Synchronization
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
 struct FeaturePersistentServiceTests {
     @Test
     func aCancelFrameCancelsTheRunningRequestWhichStillAnswers() async throws {

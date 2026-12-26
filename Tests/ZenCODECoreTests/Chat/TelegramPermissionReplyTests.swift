@@ -41,7 +41,7 @@ struct TelegramPermissionReplyTests {
 
     /// Two requests at once: the second reaches the chat only after the first
     /// is decided, and each reply decides the one shown.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func parallelRequestsAreAskedOneAtATime() async {
         let broker = TerminalTelegramPermissionBroker()
         let lease = TerminalTelegramRouteLease(

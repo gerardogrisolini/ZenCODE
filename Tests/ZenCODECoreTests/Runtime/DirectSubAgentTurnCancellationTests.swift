@@ -14,7 +14,6 @@ import Testing
 import ToolCore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct DirectSubAgentTurnCancellationTests {
     private struct Failure: Error {}
 

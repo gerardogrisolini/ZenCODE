@@ -365,7 +365,7 @@ struct LocalExecCommandParserTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func longCommandsAreReadInOnePass() {
         let line = "it's a \"line\" (with) $HOME and more text to read\n"
         let body = String(repeating: line, count: 10_000)

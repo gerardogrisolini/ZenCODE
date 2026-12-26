@@ -92,7 +92,7 @@ extension PlanningCommandKernel {
                 change.
                 \(reviewPatchDelegationRules)
                 - Ask code-quality Reviewers to report correctness bugs, regressions, \
-                security/concurrency issues, missing tests, and convention violations with file:line \
+                security/concurrency issues, and convention violations with file:line \
                 references and severity.
                 """
         } else {
@@ -325,7 +325,7 @@ extension PlanningCommandKernel {
             \(reviewUntrustedDataRule)
             \(reviewValidationEvidenceRule)
             - Ask Reviewers to report concrete findings: correctness bugs, regressions, \
-            security/concurrency issues, missing tests, and style/convention violations, \
+            security/concurrency issues, and style/convention violations, \
             each with file:line references and a severity.
 
             After delegating:

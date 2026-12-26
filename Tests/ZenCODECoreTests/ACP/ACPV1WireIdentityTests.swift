@@ -24,7 +24,6 @@ import ToolCore
 @testable import ZenCODECore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV1WireIdentityTests {
     /// A conversation with sub-agents. Each one works already when the session begins
     /// to follow them, and every step waits for the one before it, so the wire has

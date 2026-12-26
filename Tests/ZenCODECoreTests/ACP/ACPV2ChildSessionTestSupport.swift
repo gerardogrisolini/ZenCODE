@@ -20,6 +20,26 @@ extension ZenCODEACPBridge {
 }
 
 extension ACPV2PromptTestSession {
+    /// Runs `body` with an open session and an agent that works while it rests.
+    static func run(withAgent name: String, _ body: (ACPV2PromptTestSession, PlayedTurn) async throws -> Void) async throws {
+        try await run { session in
+            let handler = try await session.prompt("Go", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            let agent = try await session.played.startAgent(name)
+            turn.finish("Done")
+            await handler.value
+            try await body(session, agent)
+        }
+    }
+
+    /// Ends the first execution of `agent`, while the session is idle: it waits
+    /// for a message.
+    func finish(_ agent: PlayedTurn) async {
+        let start = transport.messageCount
+        agent.finish("First answer.")
+        await wait(for: "idle end_turn", from: start)
+    }
+
     /// The child session that shows the agent of `turn`.
     func childID(of turn: PlayedTurn) -> String {
         ACPChildSessionID.make(rootSessionID: sessionID, agentID: turn.agentID ?? "")

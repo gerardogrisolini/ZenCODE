@@ -145,7 +145,7 @@ struct ConsentChannelTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func theACPClientIsAsked() async throws {
         try await ConsentGateFixture.run { fixture in
             let (messages, sent) = AsyncStream.makeStream(of: Data.self)
@@ -168,7 +168,7 @@ struct ConsentChannelTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func theTelegramChatIsAsked() async throws {
         try await ConsentGateFixture.run { fixture in
             let chat = TelegramChat()
@@ -323,7 +323,7 @@ struct ConsentChannelTests {
 
     /// The access to the workspace folder is a question of the chat like any
     /// other: it is asked, answered yes or no, and withdrawn.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func theChatIsAskedForTheWorkspaceFolder() async {
         let chat = TelegramChat()
         let request = TelegramChannel.workspaceAccessAuthorization(

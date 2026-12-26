@@ -52,9 +52,6 @@ import Foundation
 ///   segments, lower-cased and stemmed on bytes. Any word containing a
 ///   non-ASCII character takes the original `Character` path, and `stem`
 ///   keeps the original `String` path for non-ASCII tokens.
-///
-/// `MemoryTokenizerFastPathTests` compares all of it with a verbatim copy of
-/// the original implementation.
 enum MemoryTokenizer {
     static func tokens(_ text: String) -> [String] {
         var text = text

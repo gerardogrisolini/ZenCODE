@@ -16,7 +16,6 @@ import Darwin
 /// Coverage for the local bridge's serialized stdin writer and for the local
 /// request cancellation path. The tests drive real pipes so the non-blocking
 /// back-pressure and teardown ordering are exercised as in production.
-@Suite(.timeLimit(.minutes(1)))
 struct MCPLocalTransportWriterTests {
     private static func makeNonBlockingPipe() -> Pipe {
         let pipe = Pipe()

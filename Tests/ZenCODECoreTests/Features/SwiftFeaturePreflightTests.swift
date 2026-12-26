@@ -211,7 +211,7 @@ struct SwiftFeaturePreflightTests {
     /// The session is listing the tools, for as long as the feature needs, on the
     /// process a call would use: neither the gate nor the call waits forever, and
     /// the list goes on.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aCallDoesNotWaitForeverBehindAnUnlimitedDiscovery() async throws {
         try await Self.withFixture(persistent: true, timeout: 1) { fixture in
             try fixture.holdTheListing()

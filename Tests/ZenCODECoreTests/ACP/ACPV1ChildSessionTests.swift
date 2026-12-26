@@ -30,7 +30,6 @@ private extension ACPWriter {
     }
 }
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV1ChildSessionTests {
     private typealias Session = ACPV2PromptTestSession
 

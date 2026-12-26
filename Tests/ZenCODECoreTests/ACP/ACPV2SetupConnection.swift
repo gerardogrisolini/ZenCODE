@@ -130,8 +130,8 @@ actor ACPV2SetupBackend: InertAgentBackend {
     }
 }
 
-/// The handling of a request, waited for as long as the test runs: the time
-/// limit of a suite ends the wait, which `Task.value` alone would not.
+/// The handling of a request, waited for as long as the test runs: a cancelled
+/// test ends the wait, which `Task.value` alone would not.
 struct ACPV2SetupHandler: Sendable {
     let task: Task<Void, Never>
 

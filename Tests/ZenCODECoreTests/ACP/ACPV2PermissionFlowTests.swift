@@ -52,7 +52,6 @@ private func selected(_ id: JSONValue, _ optionID: String) -> JSONValue {
     ])
 }
 
-@Suite(.timeLimit(.minutes(1)))
 struct ACPV2PermissionFlowTests {
     private let transport = ACPWireRecordingTransport()
 

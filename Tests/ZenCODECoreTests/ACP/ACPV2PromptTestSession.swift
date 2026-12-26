@@ -83,8 +83,7 @@ struct ACPV2PromptTestSession: Sendable {
     ) async throws {
         try await ACPSubAgentTestSession.run(version: .v2, isAssistant: isAssistant) { played in
             let session = ACPV2PromptTestSession(played: played)
-            // An event that never comes fails the test at its time limit: the
-            // handlers it waits for end with the bridge.
+            // The handlers a cancelled test waits for end with the bridge.
             try await withTaskCancellationHandler {
                 try await body(session)
             } onCancel: {

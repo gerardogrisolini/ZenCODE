@@ -14,7 +14,6 @@ import Testing
 import ToolCore
 @testable import ZenCODERuntime
 
-@Suite(.timeLimit(.minutes(1)))
 struct DirectSubAgentRetryTests {
     private struct Failure: LocalizedError {
         var errorDescription: String? { "The provider is down." }

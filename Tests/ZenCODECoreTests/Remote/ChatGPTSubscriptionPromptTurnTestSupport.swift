@@ -434,3 +434,13 @@ extension ChatGPTSubscriptionGenerationClient {
         }
     }
 }
+
+// MARK: - Bodies
+
+func jsonObject(_ data: Data) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+}
+
+func text(_ data: Data) -> String {
+    String(decoding: data, as: UTF8.self)
+}

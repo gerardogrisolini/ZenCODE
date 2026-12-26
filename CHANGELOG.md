@@ -198,6 +198,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   a macOS job that finds no runner within 15 minutes
   (actions/runner-images#15291). The `macos` job also checks the standalone
   features, and the `standalone-features-macos` job no longer exists.
+- The agents write on their own only the few core tests a change really needs, and
+  ask you before they write any other, saying which and why. Reviews no longer
+  report missing tests.
 
 ### Security
 
