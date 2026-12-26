@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-26
+
 ### Added
 
 - **ACP:** `zen --acp` also speaks ACP v2, when the editor asks for it; with a v1
@@ -9737,7 +9739,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.1.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.0.0...HEAD
+[12.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.1.0...v12.0.0
 [11.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.0.0...v11.1.0
 [11.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.2.0...v11.0.0
 [10.2.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v10.1.1...v10.2.0
