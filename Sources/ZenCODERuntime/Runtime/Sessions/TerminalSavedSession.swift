@@ -229,6 +229,38 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         )
     }
 
+    /// The same session under `name`, saved by itself by `autosaveChannel`.
+    /// Nothing else changes, the instant it was last saved included.
+    package func renamed(_ name: String, autosaveChannel: String) -> TerminalSavedSession {
+        TerminalSavedSession(
+            version: version,
+            name: name,
+            sessionID: sessionID,
+            cacheKey: cacheKey,
+            workingDirectoryPath: workingDirectoryPath,
+            createdAt: createdAt,
+            savedAt: savedAt,
+            modelID: modelID,
+            agentID: agentID,
+            agentName: agentName,
+            selectedTools: selectedTools,
+            selectedSkillNames: selectedSkillNames,
+            thinkingSelection: thinkingSelection,
+            contextWindow: contextWindow,
+            systemPrompt: systemPrompt,
+            dynamicContext: dynamicContext,
+            history: history,
+            transcriptHistory: transcriptHistory,
+            activePlan: activePlan,
+            queuedPlans: queuedPlans,
+            taskGraph: taskGraph,
+            checkpointTree: checkpointTree,
+            autosaveChannel: autosaveChannel,
+            skillSelectionIsExplicit: skillSelectionIsExplicit,
+            userMessages: userMessages
+        )
+    }
+
     public var displayHistory: [AgentRuntimeMessage] {
         transcriptHistory ?? history
     }

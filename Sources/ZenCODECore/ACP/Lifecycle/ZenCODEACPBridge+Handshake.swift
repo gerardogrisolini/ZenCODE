@@ -66,6 +66,9 @@ extension ZenCODEACPBridge {
         let capabilities = params["clientCapabilities"] as? [String: Any]
         let elicitation = capabilities?["elicitation"] as? [String: Any]
         clientSupportsFormElicitation = elicitation?["form"] as? [String: Any] != nil
+        let clientSession = capabilities?["session"] as? [String: Any]
+        clientReadsNotices = clientSession?["notices"] is [String: Any]
+        clientReadsCompactions = clientSession?["compaction"] is [String: Any]
         // The agents of an open session are told of in one way as long as it
         // lives: a repeated `initialize` changes it only while none is open.
         if sessions.isEmpty {
@@ -95,7 +98,9 @@ extension ZenCODEACPBridge {
                     "delete": [:],
                     "list": [:],
                     "resume": [:],
-                    "systemPrompt": [:]
+                    "systemPrompt": [:],
+                    "title": [:],
+                    "options": [:]
                 ]
             ],
             "agentInfo": Self.implementationInfo,
@@ -109,7 +114,7 @@ extension ZenCODEACPBridge {
             // Before a session can create an agent, as on ACP v2.
             await followSubAgentStreams()
         }
-        await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: result))
+        await writer.sendResultIfRequest(id: id, result: JSONValue(jsonObject: result))
     }
 
     /// What ZenCODE tells the client about itself.
@@ -219,7 +224,7 @@ extension ZenCODEACPBridge {
         try ensureLifecycleOperationLive(operation)
         await writer.sendResultIfRequest(
             id: id,
-            result: JSONValue.acpValue(from: ["modelID": modelID])
+            result: JSONValue(jsonObject: ["modelID": modelID])
         )
     }
 

@@ -14,19 +14,30 @@ import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEACPBridge {
+    /// The `sessionId` of a v2 request, whose parameters have one name each: the
+    /// other names v1 reads (``sessionID(from:)``) mean nothing here.
+    static func sessionIDV2(from params: [String: Any]) -> String? {
+        (params["sessionId"] as? String)?.nilIfBlank
+    }
+
     /// The session `params.sessionId` names, active on the connection. A
     /// session that a `session/resume` is still opening is not: it becomes
     /// active when that request succeeds, not when its history has arrived. One
     /// that is closing is not active any more, from the start of its close.
     func activeSessionV2(from params: [String: Any]) throws -> SessionState {
-        guard let sessionID = (params["sessionId"] as? String)?.nilIfBlank else {
+        guard let sessionID = Self.sessionIDV2(from: params) else {
             throw ACPError.invalidParams("Missing or invalid params.sessionId.")
         }
-        guard sessionRestores[sessionID] == nil, !isClosing(sessionID),
-              let session = sessions[sessionID] else {
+        guard let session = activeSessionV2(id: sessionID) else {
             throw ACPError.sessionNotFound(sessionID)
         }
         return session
+    }
+
+    /// The session `sessionID` while it is active, as above.
+    func activeSessionV2(id sessionID: String) -> SessionState? {
+        guard sessionRestores[sessionID] == nil, !isClosing(sessionID) else { return nil }
+        return sessions[sessionID]
     }
 
     /// `session/new`.
@@ -185,7 +196,7 @@ extension ZenCODEACPBridge {
             // asked the client, and nothing of it is written, or repeated by the
             // next resume, any more.
             await writer.endSession(sessionID)
-            throw resumeFailure(error, of: request)
+            throw restoreFailure(error, of: request.sessionID, with: request.setup)
         }
         // Active from here on: a prompt the client sends as soon as it reads
         // the answer must find it so, and a close waits for what this request
@@ -230,25 +241,25 @@ extension ZenCODEACPBridge {
         await writer.waitForReplayEnd(sessionID: sessionID)
     }
 
-    /// A session keeps its working directory: a resume that names another one
+    /// A session keeps its working directory: a request that names another one
     /// is refused, instead of going on in a directory the client did not name.
-    private func ensureWorkingDirectory(of session: SessionState, matches setup: ACPSessionSetup) throws {
+    func ensureWorkingDirectory(of session: SessionState, matches setup: ACPSessionSetup) throws {
         guard Self.resolvedWorkingDirectory(of: setup)
             == URL(fileURLWithPath: session.cwd).standardizedFileURL else {
             throw Self.workingDirectoryMismatchError(session.id)
         }
     }
 
-    /// The answer to a resume that failed with `error`. A session that is not
-    /// in the directory of the request may be in another one: then it is the
-    /// request that is wrong, and the client must not take the session as gone.
-    private func resumeFailure(_ error: any Error, of request: ACPV2ResumeRequest) -> any Error {
-        let sessionID = request.sessionID
+    /// The answer to a request about the saved session `sessionID` that failed
+    /// with `error`. A session that is not in the directory of the request may be
+    /// in another one: then it is the request that is wrong, and the client must
+    /// not take the session as gone.
+    func restoreFailure(_ error: any Error, of sessionID: String, with setup: ACPSessionSetup) -> any Error {
         guard let failure = error as? ACPError,
               failure.code == ACPError.sessionNotFound(sessionID).code else {
             return error
         }
-        let workingDirectory = Self.resolvedWorkingDirectory(of: request.setup)
+        let workingDirectory = Self.resolvedWorkingDirectory(of: setup)
         let isElsewhere = TerminalSessionStore.autosavedSessionFiles(
             sessionID: sessionID,
             autosaveChannel: TerminalSavedSession.acpAutosaveChannel
@@ -258,7 +269,7 @@ extension ZenCODEACPBridge {
         return isElsewhere ? Self.workingDirectoryMismatchError(sessionID) : error
     }
 
-    private static func resolvedWorkingDirectory(of setup: ACPSessionSetup) -> URL {
+    static func resolvedWorkingDirectory(of setup: ACPSessionSetup) -> URL {
         AgentConfiguration.resolvedWorkingDirectory(
             rawValue: workingDirectory(from: setup.params) ?? "/",
             applyLaunchDirectoryFallback: false
@@ -281,7 +292,7 @@ extension ZenCODEACPBridge {
     func sessionSetupResult(sessionID: String, includeSessionID: Bool) -> JSONValue {
         var result = sessionLifecycleResult(sessionID: sessionID, includeSessionID: includeSessionID)
         guard protocolVersion == .v2 else {
-            return JSONValue.acpValue(from: result)
+            return JSONValue(jsonObject: result)
         }
         result["modes"] = nil
         if let session = sessions[sessionID] {
@@ -291,13 +302,13 @@ extension ZenCODEACPBridge {
                 .map(ACPV2SessionUpdateEncoder.commands)
             result["configOptions"] = configOptionsV2(of: session.configuration)
         }
-        return JSONValue.acpValue(from: result)
+        return JSONValue(jsonObject: result)
     }
 
     /// The `configOptions` of an ACP v2 answer.
     func configOptionsV2(of sessionConfiguration: AgentCoreSessionConfiguration) -> JSONValue {
         ACPV2SessionUpdateEncoder.configOptions(
-            JSONValue.acpValue(from: sessionConfigOptions(sessionConfiguration))
+            JSONValue(jsonObject: sessionConfigOptions(sessionConfiguration))
         )
     }
 }

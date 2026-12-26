@@ -48,9 +48,7 @@ extension ZenCODEACPBridge {
         )
         // The session's agent is resolved first: without a client model, its
         // default binding is the session's model.
-        let requestedModelID = Self.modelID(from: params)
-        let modelID = requestedModelID
-            ?? defaultSessionModelID(for: selectedAgent)
+        let (modelID, thinkingSelection) = startingModel(from: params, selectedAgent: selectedAgent)
         let sessionID = "swift-agent-\(UUID().uuidString.lowercased())"
         // The session's own tool grant: the request's, else the agent's. The
         // tools of the MCP servers the client provides, or of the features that
@@ -84,14 +82,6 @@ extension ZenCODEACPBridge {
                 selectedAgent: selectedAgent,
                 clientSystemPrompt: clientSystemPrompt,
                 additionalDirectories: additionalDirectories
-            )
-            let requestedThinkingSelection = Self.thinkingSelection(from: params["thinkingSelection"])
-            let thinkingSelection = modelCatalog.resolvedThinkingSelection(
-                requested: requestedThinkingSelection,
-                explicitModelID: requestedModelID ?? configuration.modelID,
-                agentModelID: selectedAgent?.modelID,
-                agentThinkingSelection: selectedAgent?.thinkingSelection,
-                selectedModelID: modelID
             )
             let preserveThinking = (params["preserveThinking"] as? Bool) ?? false
             let runnerConfiguration = applyingInitialValues(setup.initialValues, to: AgentCoreSessionConfiguration(
@@ -316,7 +306,7 @@ extension ZenCODEACPBridge {
     /// MCP servers it provides, or of the features that replace them, are
     /// added: the request's, else the selected agent's. `nil` is a request
     /// with no tool grant of its own.
-    private func requestedSessionAllowedToolNames(
+    func requestedSessionAllowedToolNames(
         from params: [String: Any],
         selectedAgent: AgentProfile?,
         workingDirectory: URL

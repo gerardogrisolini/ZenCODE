@@ -117,7 +117,7 @@ extension ZenCODEACPBridge {
         workingDirectory: URL? = nil,
         delegatedAgentName: String? = nil
     ) -> JSONValue {
-        JSONValue.acpValue(from: toolCallCreateUpdate(
+        JSONValue(jsonObject: toolCallCreateUpdate(
             for: toolCall,
             workingDirectory: workingDirectory,
             delegatedAgentName: delegatedAgentName
@@ -148,7 +148,7 @@ extension ZenCODEACPBridge {
     public static func usageJSONUpdate(
         for status: DirectAgentContextWindowStatus
     ) -> JSONValue? {
-        usageUpdate(for: status).map(JSONValue.acpValue(from:))
+        usageUpdate(for: status).map(JSONValue.init(jsonObject:))
     }
 
     /// Subscription telemetry data for the custom `_zencode/usage/subscription`
@@ -300,7 +300,7 @@ extension ZenCODEACPBridge {
         delegatedAgentName: String? = nil,
         protocolVersion: ACPProtocolVersion
     ) -> JSONValue {
-        JSONValue.acpValue(from: toolCallCompletionUpdate(
+        JSONValue(jsonObject: toolCallCompletionUpdate(
             for: toolCall,
             result: result,
             workingDirectory: workingDirectory,

@@ -150,7 +150,7 @@ final class ACPPromptUpdatePipeline: Sendable {
     private func taggingMessageID(_ update: JSONValue, as stream: ChunkStream) -> JSONValue {
         guard case var .object(fields) = update else { return update }
         let messageID: String = openMessages.withLock { open in
-            if let explicit = fields["messageId"]?.acpStringValue {
+            if let explicit = fields["messageId"]?.stringValue {
                 open = OpenMessages()
                 return explicit
             }
@@ -212,13 +212,13 @@ final class ACPPromptUpdatePipeline: Sendable {
         case let .consume(update):
             // Fence admission, not delivery: close must flush accepted content.
             guard await isValid() else { return }
-            let kind = update.objectValue?["sessionUpdate"]?.acpStringValue
+            let kind = update.objectValue?["sessionUpdate"]?.stringValue
             if kind == "agent_message_chunk" || kind == "tool_call" {
                 await finishThought()
             }
             var accepted = true
             if kind == "agent_thought_chunk" {
-                let text = update.objectValue?["content"]?.objectValue?["text"]?.acpStringValue
+                let text = update.objectValue?["content"]?.objectValue?["text"]?.stringValue
                 if let text, let normalized = thoughtNormalizer.withLock({ $0?.consume(text) }) {
                     if !normalized.isEmpty {
                         accepted = await writeUpdate(taggingMessageID(

@@ -202,6 +202,8 @@ struct ACPV2WireRules {
             read(toolCall: update, of: sessionID)
         case "terminal_update", "terminal_output_chunk":
             read(terminal: update, of: sessionID)
+        case "compaction_update" where isChild:
+            requireTurn(of: sessionID, for: kind)
         case "state_update":
             read(state: update, of: sessionID, answered: answered)
         case "replay_complete":
@@ -228,8 +230,14 @@ struct ACPV2WireRules {
                 #expect(update["cwd"] == .null || update["cwd"]?.stringValue?.hasPrefix("/") == true)
                 #expect(update["additionalDirectories"] == .array([]))
             }
-            if parents[id] == nil, !isLoading {
-                #expect(ACPV2SessionView.canCancel(update["capabilities"]) == true, "\(id) can be cancelled from the start")
+            if parents[id] == nil {
+                if isLoading {
+                    // As for the children it knew when it asked: what a new one
+                    // does is told only after the answer.
+                    sessions[id, default: .init()].isConfirmed = false
+                } else {
+                    #expect(ACPV2SessionView.canCancel(update["capabilities"]) == true, "\(id) can be cancelled from the start")
+                }
             }
             if version == .v1 {
                 if showsThatLoadWasRead(update, of: id) { isResumeRead = true }

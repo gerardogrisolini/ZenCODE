@@ -320,8 +320,32 @@ extension ZenCODEACPBridge {
     ) -> ACPSavedSessionLink {
         let baseName = ChatSessionController.derivedSessionName(fromFirstPromptIn: transcript)?.nilIfBlank
             ?? sessionID
+        let free = freeSavedSessionName(baseName, for: sessionID, workingDirectory: workingDirectory)
+        return ACPSavedSessionLink(name: free.name, createdAt: free.ownFile?.header.createdAt ?? now, checkpointTree: nil)
+    }
+
+    /// The first of `baseName`, `baseName (2)`, `baseName (3)`, … that the session
+    /// `sessionID` can be saved under in the project of `workingDirectory`: no
+    /// saved session of another session has it, no live one of the connection is
+    /// going to, and its file can be read. With the saved session of this same
+    /// session that already has that name, if any: `canReplace` tells whether the
+    /// session can be saved over it.
+    func freeSavedSessionName(
+        _ baseName: String,
+        for sessionID: String,
+        workingDirectory: URL,
+        canReplace: (TerminalSavedSessionFile) -> Bool = { _ in true }
+    ) -> (name: String, ownFile: TerminalSavedSessionFile?) {
         let directoryURL = TerminalSessionStore.sessionsDirectoryURL(for: workingDirectory)
         let files = TerminalSessionStore.savedSessionFiles(in: directoryURL)
+        let projectKey = TerminalSessionStore.projectKey(for: workingDirectory)
+        let liveNames = Set(sessions.values.compactMap { session -> String? in
+            guard session.id != sessionID,
+                  TerminalSessionStore.projectKey(for: URL(fileURLWithPath: session.cwd)) == projectKey else {
+                return nil
+            }
+            return session.savedSessionLink?.name
+        })
         func ownFile(named name: String) -> TerminalSavedSessionFile? {
             let fileURL = directoryURL.appendingPathComponent(TerminalSessionStore.filename(for: name))
             return files.first {
@@ -329,11 +353,12 @@ extension ZenCODEACPBridge {
             }
         }
         func isTaken(_ name: String) -> Bool {
-            if files.contains(where: { $0.header.name == name && $0.header.sessionID != sessionID }) {
+            if liveNames.contains(name) || files.contains(where: { $0.header.name == name && $0.header.sessionID != sessionID }) {
                 return true
             }
             let fileURL = directoryURL.appendingPathComponent(TerminalSessionStore.filename(for: name))
-            return FileManager.default.fileExists(atPath: fileURL.path) && ownFile(named: name) == nil
+            guard FileManager.default.fileExists(atPath: fileURL.path) else { return false }
+            return ownFile(named: name).map { !canReplace($0) } ?? true
         }
         var name = baseName
         var suffix = 2
@@ -341,11 +366,7 @@ extension ZenCODEACPBridge {
             name = "\(baseName) (\(suffix))"
             suffix += 1
         }
-        return ACPSavedSessionLink(
-            name: name,
-            createdAt: ownFile(named: name)?.header.createdAt ?? now,
-            checkpointTree: nil
-        )
+        return (name, ownFile(named: name))
     }
 
     /// The link a save of `sessionID` writes under: the one the incarnation
@@ -409,7 +430,7 @@ extension ZenCODEACPBridge {
     /// name and overwrite each other. A lock that cannot be taken (an
     /// unsupported filesystem, a read-only directory) does not stop a save: the
     /// check before the write still holds within the process.
-    private func withSessionDirectoryLock<Value>(
+    func withSessionDirectoryLock<Value>(
         for workingDirectory: URL,
         _ body: () throws -> Value
     ) rethrows -> Value {
@@ -478,10 +499,10 @@ extension ZenCODEACPBridge {
         }
     }
 
-    /// Removes a deleted saved session from the saved-session index, as the
-    /// controller does when `/sessions` deletes one. A failure is logged: the
-    /// session itself is deleted.
-    private func removeSavedSessionIndexEntry(of header: TerminalSavedSessionHeader) {
+    /// Removes a saved session that was deleted, or has another name now, from the
+    /// saved-session index, as the controller does when `/sessions` deletes one. A
+    /// failure is logged: the session itself is gone.
+    func removeSavedSessionIndexEntry(of header: TerminalSavedSessionHeader) {
         do {
             try SavedSessionsStore().removeSavedSession(
                 projectPath: header.workingDirectoryPath,

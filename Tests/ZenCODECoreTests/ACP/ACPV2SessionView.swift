@@ -20,7 +20,8 @@ struct ACPV2SessionView {
 
     /// What the history of a child is made of.
     static let historyKinds: Set<String> = [
-        "session_message", "agent_message", "agent_thought", "tool_call_update", "subagent_update", "replay_complete",
+        "session_message", "agent_message", "agent_thought", "tool_call_update", "compaction_update", "subagent_update",
+        "replay_complete",
     ]
 
     /// The last `state_update`, without its kind.
@@ -126,6 +127,9 @@ struct ACPV2SessionView {
         case "tool_call", "tool_call_update":
             guard let status = update["status"]?.stringValue else { return }
             set(status, of: "call \(update["toolCallId"]?.stringValue ?? "")", isReplayed: isReplayed)
+        case "compaction_update":
+            let id = "compaction \(update["compactionId"]?.stringValue ?? "")"
+            set(update["status"]?.stringValue ?? "", of: id, isReplayed: isReplayed)
         case "state_update":
             // What comes between two turns is what the next one answers.
             if wasActive, !isActive {

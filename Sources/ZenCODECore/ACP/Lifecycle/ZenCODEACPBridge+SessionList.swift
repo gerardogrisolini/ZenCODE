@@ -147,14 +147,17 @@ struct ACPSessionList: Equatable, Sendable {
 
     /// The list of the saved session files `files`, one entry per session id.
     init(files: [TerminalSavedSessionFile]) {
-        var newestFiles: [String: TerminalSavedSessionFile] = [:]
-        for file in files {
-            if let current = newestFiles[file.header.sessionID], !Self.isNewer(file, than: current) {
-                continue
-            }
-            newestFiles[file.header.sessionID] = file
+        entries = Dictionary(grouping: files, by: \.header.sessionID).values
+            .compactMap(Self.newest(of:))
+            .map(Entry.init(file:))
+            .sorted(by: Self.precedes)
+    }
+
+    /// The file that gives the entry of a session, among all `files` of its id.
+    static func newest(of files: [TerminalSavedSessionFile]) -> TerminalSavedSessionFile? {
+        files.reduce(nil) { newest, file in
+            newest.map { isNewer(file, than: $0) ? file : $0 } ?? file
         }
-        entries = newestFiles.values.map(Entry.init(file:)).sorted(by: Self.precedes)
     }
 
     /// The `size` entries that follow `cursor`, or the first ones without it.
@@ -202,7 +205,7 @@ extension ZenCODEACPBridge {
     /// sessions included; a live session that never saved a turn is not listed.
     func listSessions(id: JSONValue?, params: [String: Any]) async throws {
         try ensureNotShutDown()
-        let requestedWorkingDirectory = try Self.sessionListWorkingDirectory(from: params)
+        let requestedWorkingDirectory = try sessionListWorkingDirectory(from: params)
         let cursor = try Self.sessionListCursor(from: params)
         let files = TerminalSessionStore.autosavedSessionFiles(
             autosaveChannel: TerminalSavedSession.acpAutosaveChannel,
@@ -228,15 +231,18 @@ extension ZenCODEACPBridge {
         await writer.sendResultIfRequest(id: id, result: .object(result))
     }
 
-    /// The `cwd` of `session/list`, read as the other methods read it but
-    /// without falling back to a directory: `nil` when the request has none,
-    /// which lists every project. A `cwd` that is not a string with an
+    /// The `cwd` of `session/list`, read as the other methods of the version
+    /// read it but without falling back to a directory: `nil` when the request
+    /// has none, which lists every project. A `cwd` that is not a string with an
     /// absolute path is invalid.
-    static func sessionListWorkingDirectory(from params: [String: Any]) throws -> String? {
+    private func sessionListWorkingDirectory(from params: [String: Any]) throws -> String? {
         if let value = params["cwd"], !(value is NSNull), (value as? String)?.nilIfBlank == nil {
             throw ACPError.invalidParams("session/list params.cwd must be an absolute path.")
         }
-        guard let path = workingDirectory(from: params) else {
+        // Only v1 reads the other names of `cwd`.
+        guard let path = protocolVersion == .v2
+            ? (params["cwd"] as? String)?.nilIfBlank
+            : Self.workingDirectory(from: params) else {
             return nil
         }
         guard path.hasPrefix("/") else {

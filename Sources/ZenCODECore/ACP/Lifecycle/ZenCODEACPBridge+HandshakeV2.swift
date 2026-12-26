@@ -47,6 +47,8 @@ extension ZenCODEACPBridge {
         exposesChildSessions = true
         clientFileSystem = nil
         clientSupportsFormElicitation = elicitation?["form"] is [String: Any]
+        clientReadsNotices = true
+        clientReadsCompactions = true
         advertisedAuthenticationMethodIDs = Set(
             authMethods.compactMap { $0["methodId"] as? String }
         )
@@ -64,7 +66,9 @@ extension ZenCODEACPBridge {
                     ],
                     "delete": [:],
                     "additionalDirectories": [:],
-                    "systemPrompt": [:]
+                    "systemPrompt": [:],
+                    "title": [:],
+                    "options": [:]
                 ]
             ],
             "info": Self.implementationInfo,
@@ -77,7 +81,7 @@ extension ZenCODEACPBridge {
         // Before a session can create an agent: one is followed from its next
         // turn on only.
         await followSubAgentStreams()
-        await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: result))
+        await writer.sendResultIfRequest(id: id, result: JSONValue(jsonObject: result))
     }
 
     /// The authentication methods of a v2 connection: the terminal setup alone,

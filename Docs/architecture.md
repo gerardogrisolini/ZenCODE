@@ -1252,8 +1252,9 @@ notification is unchanged, and so are the headless output and the JSONL wire
   installed. Nothing is pruned or expires, and
   `session/close` deletes nothing.
 - ACP: `initialize` declares `sessionCapabilities.close`,
-  `sessionCapabilities.delete`, `sessionCapabilities.list`, and
-  `sessionCapabilities.resume`.
+  `sessionCapabilities.delete`, `sessionCapabilities.list`,
+  `sessionCapabilities.options`, `sessionCapabilities.resume`, and
+  `sessionCapabilities.title`.
   `session/delete` has the guards of `session/close` (`sessionId` missing is
   `invalidParams`); a live session is first closed through the same path as
   `session/close` (`closeACPSession(sessionID:)`), then every saved session of
@@ -1286,6 +1287,25 @@ notification is unchanged, and so are the headless output and the JSONL wire
   session's name and `updatedAt` its `savedAt` formatted by
   `ISO8601DateFormatter()`, as in `session_info_update`. A `cwd` or `cursor`
   that is not valid is `invalidParams`.
+- ACP: `session/set_title` (`Lifecycle/ZenCODEACPBridge+SessionTitle.swift`) of
+  both versions changes the name of the saved session, so there is no other place
+  for a title. The choice of a free name, the new file, the removal of the old one,
+  and the `savedSessionLink` of a live session are one synchronous step under the
+  lock the saves of the project take, so no save writes the old name again.
+  `TerminalSessionStore.renameSavedSessionFile(_:to:autosaveChannel:)` writes the
+  new file first and removes only one that ACP saved: a session the user saved
+  keeps its name, and its conversation gets a copy of ACP's. It waits for a
+  `session/close` in progress, whose turn is still to be saved, and refuses while a
+  restore, which has read the old name, opens the session.
+- ACP: `session/options` (`Lifecycle/ZenCODEACPBridge+SessionOptions.swift`) of
+  both versions registers no lifecycle operation, because it opens nothing. What
+  it answers and what the setup of the session uses come from the same functions
+  (`resolvedACPAgentProfile`, `startingModel`, `sessionConfigOptions`,
+  `availableCommands`): a rule that changes there changes in both. The initial
+  values of a v1 `session/load` or `session/resume` of a live session are a
+  reconfiguration of it (`applyInitialValuesV1`), and those of v2 are written to
+  its configuration, as each version does for `session/set_config_option`; none is
+  saved as a default.
 - ACP: the standard `systemPrompt` (append mode) of `session/new`,
   `session/load`, and `session/resume` lets a client add its own instructions
   to the system prompt of a session
@@ -3501,9 +3521,11 @@ decided at the edges:
 
 **Order on the wire.** A change must keep these.
 
-- Prompts are inserted in the order their lines arrived: the v2 dispatch does
-  not suspend before the handler runs. A message to the live chat overtakes
-  the prompts that wait for a turn, and never another such message.
+- Prompts are inserted in the order their lines arrived: the input loop runs on
+  the bridge (`serve(_:)`), where each handler reaches its first suspension before
+  the next line is read, and the v2 dispatch does not suspend before the handler
+  runs. A message to the live chat overtakes the prompts that wait for a turn,
+  and never another such message.
 - Insertion writes the response with `messageId`, then `user_message`, then
   `running`. No JSON-RPC error follows it.
 - A message to the live chat is inserted after the room took it. While foreground
@@ -3557,8 +3579,11 @@ decided at the edges:
   before its reply, and nothing of the session after it.
 
 **What a client sends for a child.** Only `session/cancel`
-(`ZenCODEACPBridge+ChildSessionRequests.swift`). The dispatch refuses any other
-request with the form of a child id with `-32602`, before its handler runs.
+(`ZenCODEACPBridge+ChildSessionRequests.swift`), and `terminal/cancel` for a
+terminal the child shows, which needs no agent any more
+(`ACPSessionTerminals.cancellableJob(ofTerminal:agentID:)`). The dispatch refuses
+any other request with the form of a child id with `-32602`, before its handler
+runs. `session/cancel`:
 
 - An agent without a task ends its turn alone (`cancelSubAgentTurn`) and takes the
   next message in the same child session.

@@ -35,6 +35,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
   waiting for it; what a sub-agent reads and writes in the editor is asked in that
   session. Any other v1 editor receives exactly what it did before. See "Sub-agents
   as Sessions" in `Docs/zen.md`.
+- **ACP:** the editor can rename a session (`session/set_title`), also one it did
+  not open: the title is the name of the saved session, so `/sessions` shows it
+  too, and no prompt changes it.
+- **ACP:** the editor can show the models and the thinking levels before it opens a
+  session (`session/options`), and open the session with the ones you choose
+  (`configOptions`, now over v1 too).
+- **ACP:** over v2 the editor can stop one background process, of the main agent or
+  of a sub-agent (`terminal/cancel`), and leave the others at work.
+- **ACP:** the editor is told where ZenCODE compacted the conversation, and a v1
+  editor that shows notices is told of an MCP server that does not start. Over v1
+  both need an editor that declares it (`clientCapabilities.session.compaction`
+  and `clientCapabilities.session.notices`).
 - **Feature authors:** a tool declares in `hostContract` what its host needs to
   know: whether to ask a preflight before each call, whether the call only reads
   or verifies the workspace, which files it edits, and whether it shares live
@@ -227,6 +239,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - A long permission request sent to Telegram outside a turn lost the end of its
   command and the reply commands without saying so; it is now sent whole, in
   several messages.
+- **ACP:** audio, a binary document, or an image larger than 20 MB in a prompt was
+  left out without saying so. The editor is now told what the model does not
+  receive, and why.
+- **ACP:** in the history an editor loads over v1, a tool call that was interrupted
+  is now `failed`; it stayed pending for good.
+- **ACP:** an answer of a v1 editor that is not valid JSON-RPC gets an error without
+  an id, no longer with the id of the request it was for. Over v2, `sessionId`
+  and `cwd` are read by these names only.
 - `feature.promote` with `overwrite=true` can promote again a feature that the
   checkout's catalog already holds.
 - **Clean support directory** splits paths byte by byte, so a symbolic link

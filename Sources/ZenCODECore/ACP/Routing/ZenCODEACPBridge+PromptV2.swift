@@ -145,7 +145,7 @@ extension ZenCODEACPBridge {
     /// (``cancelChildSession(ofAgent:rootSessionID:)``).
     func cancelV2(params: [String: Any]) async throws {
         try ensureNotShutDown()
-        if let child = Self.sessionID(from: params).flatMap(ACPChildSessionID.parse) {
+        if let child = Self.sessionIDV2(from: params).flatMap(ACPChildSessionID.parse) {
             await cancelChildSession(ofAgent: child.agentID, rootSessionID: child.rootSessionID)
             return
         }

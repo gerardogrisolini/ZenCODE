@@ -22,12 +22,13 @@ extension ZenCODEACPBridge {
         operation: UInt64
     ) async throws {
         let sessionID = session.id
-        _ = try await reconcileLiveSession(
+        let failedServerNames = try await reconcileLiveSession(
             with: setup,
             sessionID: sessionID,
             epoch: session.epoch,
             operation: operation
         )
+        try await applyInitialValuesV1(setup.initialValues, to: session, operation: operation)
         // ACP load/resume is a restore boundary even when the client reuses
         // an already-live id. Never infer an unfinished Planner exchange
         // from replayed chat history.
@@ -41,14 +42,17 @@ extension ZenCODEACPBridge {
         // The remaining replay belongs to the same fenced incarnation.
         if replayHistory {
             await writer.replayChildSessions(of: sessionID)
+            // Asked before the history is read: a turn that ends in between left
+            // its results there.
+            let isTurnRunning = await isTurnRunning(in: session)
             if let snapshot = await sessionRunner.snapshotSession(id: sessionID) {
                 try ensureLifecycleOperationLive(operation)
-                await replaySessionHistory(snapshot)
+                await replaySessionHistory(snapshot, isLastTurnRunning: isTurnRunning)
             }
         }
         try ensureLifecycleOperationLive(operation)
-        await writer.answerLoad(operation, of: sessionID, id: id, result: JSONValue.acpValue(
-            from: sessionLifecycleResult(sessionID: sessionID, includeSessionID: false)
+        await writer.answerLoad(operation, of: sessionID, id: id, result: JSONValue(
+            jsonObject: sessionLifecycleResult(sessionID: sessionID, includeSessionID: false)
         ))
         // The reply is written, so a close or shutdown that lands now owes
         // it nothing: a second response for the same id is never written,
@@ -56,6 +60,7 @@ extension ZenCODEACPBridge {
         guard isLifecycleOperationLive(operation) else {
             return
         }
+        await presentUnavailableMCPServers(failedServerNames, sessionID: sessionID)
         // The title the session already has, once more for this restore;
         // a session without one is titled by its next prompt.
         if let title = liveSession(id: sessionID, epoch: session.epoch)?.sessionTitle {
@@ -65,6 +70,15 @@ extension ZenCODEACPBridge {
         // the client shows again is the graph's, whatever this incarnation
         // had presented before.
         await publishTaskGraphPlan(sessionID: sessionID, epoch: session.epoch, force: true)
+    }
+
+    /// Whether a turn runs on the model in the live `session`, of a
+    /// `session/prompt` or from Telegram.
+    private func isTurnRunning(in session: SessionState) async -> Bool {
+        if liveSession(id: session.id, epoch: session.epoch)?.activePromptTaskID != nil {
+            return true
+        }
+        return await host.reservedPromptIsTelegramTurn(in: session.slotID)
     }
 
     /// Runs `restore`, which answers the request `id`, for a client that forgets

@@ -142,6 +142,8 @@ extension ACPV2PromptTestSession {
             return "thought \((update["content"] as? [String: Any])?["text"] ?? "")"
         case "usage_update":
             return "usage \(update["used"] ?? "")"
+        case "compaction_update":
+            return "compaction \(update["status"] ?? "")"
         case "terminal_update":
             return update["exitStatus"] == nil ? "terminal started" : "terminal ended"
         case "terminal_output_chunk":

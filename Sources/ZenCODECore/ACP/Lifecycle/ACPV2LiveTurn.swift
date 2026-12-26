@@ -39,6 +39,7 @@ struct ACPV2LiveTurn: Sendable {
     private enum EntityID: Hashable {
         case message(kind: String, id: String)
         case toolCall(String)
+        case compaction(String)
     }
 
     private enum Block {
@@ -118,6 +119,9 @@ struct ACPV2LiveTurn: Sendable {
             if !takesMessages, isFinal(.toolCall(id)) {
                 remove(.toolCall(id))
             }
+        case "compaction_update":
+            guard takesMessages, let id = fields["compactionId"]?.stringValue else { return }
+            patch(.compaction(id), with: fields)
         case "state_update":
             let wasActive = isActive
             isActive = fields["state"]?.stringValue != "idle"

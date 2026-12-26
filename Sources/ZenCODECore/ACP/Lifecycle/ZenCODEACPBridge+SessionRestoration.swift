@@ -81,7 +81,7 @@ extension ZenCODEACPBridge {
 
         await writer.sendResultIfRequest(
             id: id,
-            result: JSONValue.acpValue(from: sessionLifecycleResult(
+            result: JSONValue(jsonObject: sessionLifecycleResult(
                 sessionID: sessionID,
                 includeSessionID: false
             ))
@@ -92,6 +92,7 @@ extension ZenCODEACPBridge {
         guard isLifecycleOperationLive(operation) else {
             return
         }
+        await presentUnavailableMCPServers(restored.failedServerNames, sessionID: sessionID)
         if let title = restored.title {
             await sendSessionInfoUpdate(sessionID: sessionID, title: title)
         }
@@ -341,13 +342,11 @@ extension ZenCODEACPBridge {
         baseAllowedToolNames: Set<String>?,
         requestedAllowedToolNames: Set<String>?
     ) {
-        let requestedModelID = Self.modelID(from: params)
-        let savedModelID = requestedModelID == nil
-            ? savedSession?.modelID.flatMap { modelCatalog.containsModel(withID: $0) ? $0 : nil }
-            : nil
-        let modelID = requestedModelID
-            ?? savedModelID
-            ?? defaultSessionModelID(for: selectedAgent)
+        let (modelID, thinkingSelection) = startingModel(
+            from: params,
+            selectedAgent: selectedAgent,
+            savedSession: savedSession
+        )
         let requestedAllowedToolNames = Self.allowedToolNames(from: params)
             ?? selectedAgent?.allowedToolNames()
         let resolvedRequestedAllowedToolNames = await resolvedAllowedToolNames(
@@ -368,21 +367,6 @@ extension ZenCODEACPBridge {
             selectedAgent: selectedAgent,
             clientSystemPrompt: clientSystemPrompt,
             additionalDirectories: additionalDirectories
-        )
-        let requestedThinkingSelection = Self.thinkingSelection(from: params["thinkingSelection"])
-        let savedThinkingSelection = requestedThinkingSelection == nil
-            ? savedSession?.thinkingSelection.flatMap {
-                modelCatalog.validatedThinkingSelection($0, forModelID: modelID)
-            }
-            : nil
-        // A model restored from the saved session stands where the client's
-        // model would: the default level is resolved for it.
-        let thinkingSelection = savedThinkingSelection ?? modelCatalog.resolvedThinkingSelection(
-            requested: requestedThinkingSelection,
-            explicitModelID: requestedModelID ?? savedModelID ?? configuration.modelID,
-            agentModelID: selectedAgent?.modelID,
-            agentThinkingSelection: selectedAgent?.thinkingSelection,
-            selectedModelID: modelID
         )
         let cacheKey = (params["sessionKey"] as? String)
             ?? (params["cacheKey"] as? String)
@@ -414,6 +398,25 @@ extension ZenCODEACPBridge {
         ), baseAllowedToolNames, resolvedRequestedAllowedToolNames)
     }
 
+    /// The modes of every session of ACP v1.
+    static var sessionModes: [String: Any] {
+        [
+            "availableModes": [
+                [
+                    "id": "default",
+                    "name": "Default",
+                    "description": "Use the configured ZenCODE agent runtime."
+                ],
+                [
+                    "id": "chat",
+                    "name": "Chat",
+                    "description": "Alias for the default ZenCODE agent runtime."
+                ]
+            ],
+            "currentModeId": "default"
+        ]
+    }
+
     public func sessionLifecycleResult(
         sessionID: String,
         includeSessionID: Bool = true
@@ -430,21 +433,7 @@ extension ZenCODEACPBridge {
             meta["agentName"] = selectedAgent.name
         }
         var result: [String: Any] = [
-            "modes": [
-                "availableModes": [
-                    [
-                        "id": "default",
-                        "name": "Default",
-                        "description": "Use the configured ZenCODE agent runtime."
-                    ],
-                    [
-                        "id": "chat",
-                        "name": "Chat",
-                        "description": "Alias for the default ZenCODE agent runtime."
-                    ]
-                ],
-                "currentModeId": "default"
-            ],
+            "modes": Self.sessionModes,
             "configOptions": configOptions(
                 for: modelID,
                 thinkingSelection: sessionConfiguration?.thinkingSelection

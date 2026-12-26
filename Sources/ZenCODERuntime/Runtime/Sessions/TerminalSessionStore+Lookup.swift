@@ -180,16 +180,60 @@ extension TerminalSessionStore {
     /// removal throws. Returns whether the session file was there.
     @discardableResult
     package static func deleteSavedSessionFile(_ file: TerminalSavedSessionFile) throws -> Bool {
-        let checkpointURL = file.url
-            .deletingLastPathComponent()
-            .appendingPathComponent(filename(for: file.header.name))
-            .deletingPathExtension()
-            .appendingPathExtension(engineCheckpointFileExtension)
-        removeEngineCheckpoint(at: checkpointURL, fileManager: FileManager.default)
+        removeEngineCheckpoint(at: engineCheckpointURL(of: file), fileManager: FileManager.default)
         guard FileManager.default.fileExists(atPath: file.url.path) else {
             return false
         }
         try FileManager.default.removeItem(at: file.url)
         return true
+    }
+
+    /// Saves the session of `file` under `name`, as a session `autosaveChannel`
+    /// saved by itself, and with everything else as it was. The old file goes,
+    /// and its engine checkpoint takes the new name, when that channel had saved
+    /// it: a session the user saved stays as it is. Returns whether it went.
+    ///
+    /// `name` must be free for the session: a file of that name is replaced. The
+    /// new file is written first, so a failure never loses the session, and an
+    /// old one that cannot be removed leaves only itself behind.
+    @discardableResult
+    package static func renameSavedSessionFile(
+        _ file: TerminalSavedSessionFile,
+        to name: String,
+        autosaveChannel: String
+    ) throws -> Bool {
+        let newURL = try save(load(from: file.url).renamed(name, autosaveChannel: autosaveChannel))
+        guard file.header.autosaveChannel == autosaveChannel,
+              newURL.standardizedFileURL != file.url.standardizedFileURL else {
+            return false
+        }
+        do {
+            try FileManager.default.removeItem(at: file.url)
+        } catch {
+            try? FileManager.default.removeItem(at: newURL)
+            throw error
+        }
+        let checkpointURL = engineCheckpointURL(of: file)
+        if FileManager.default.fileExists(atPath: checkpointURL.path) {
+            let newCheckpointURL = newURL.deletingPathExtension()
+                .appendingPathExtension(engineCheckpointFileExtension)
+            removeEngineCheckpoint(at: newCheckpointURL, fileManager: FileManager.default)
+            do {
+                try FileManager.default.moveItem(at: checkpointURL, to: newCheckpointURL)
+            } catch {
+                // It only spares the engine some work, and belongs to no session now.
+                removeEngineCheckpoint(at: checkpointURL, fileManager: FileManager.default)
+            }
+        }
+        return true
+    }
+
+    /// Where the engine checkpoint of `file` is, if it has one.
+    private static func engineCheckpointURL(of file: TerminalSavedSessionFile) -> URL {
+        file.url
+            .deletingLastPathComponent()
+            .appendingPathComponent(filename(for: file.header.name))
+            .deletingPathExtension()
+            .appendingPathExtension(engineCheckpointFileExtension)
     }
 }

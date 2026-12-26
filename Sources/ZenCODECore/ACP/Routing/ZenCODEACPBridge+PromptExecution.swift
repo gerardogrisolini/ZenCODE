@@ -81,7 +81,8 @@ extension ZenCODEACPBridge {
                     epoch: turn.epoch
                 )
             },
-            protocolVersion: protocolVersion
+            protocolVersion: protocolVersion,
+            presentsCompactions: clientReadsCompactions
         )
         let activePromptTask = Task(name: "ZenCODEACPBridge.prompt") {
             try await Self.withTurnScope(clientFiles: clientFiles, workspaceRoots: workspaceRoots) {

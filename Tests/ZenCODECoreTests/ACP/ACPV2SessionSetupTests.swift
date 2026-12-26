@@ -486,7 +486,7 @@ struct ACPV2SessionSetupTests {
     }
 }
 
-private extension ZenCODEACPBridge {
+extension ZenCODEACPBridge {
     /// Claims `sessionID` as the resume that opens it does.
     func claimRestoreForTesting(of sessionID: String) {
         _ = reserveSessionRestore(sessionID, operation: .max)

@@ -14,14 +14,34 @@ import ToolCore
 import ZenCODERuntime
 
 extension ZenCODEACPBridge {
-    public func handleLine(_ line: String) async {
-        guard let data = line.data(using: .utf8) else {
-            await writer.sendError(id: .null, code: -32700, message: "Input is not valid UTF-8.")
-            return
+    /// Handles the lines of the client until they end, then shuts down.
+    ///
+    /// The requests run side by side, but each one runs on the bridge up to its
+    /// first suspension before the next line is read: they enter the bridge in
+    /// the order they arrived.
+    func serve(_ lines: AsyncStream<String>) async {
+        // A discarding group releases each handler as soon as it finishes, so a
+        // long connection does not retain one result per line.
+        await withDiscardingTaskGroup { group in
+            for await line in lines {
+                let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedLine.isEmpty else {
+                    continue
+                }
+                group.addImmediateTask(name: "ZenCODE.ACP.handle-line") {
+                    await self.handleLine(trimmedLine)
+                }
+            }
+            // Shut down while still inside the group: the handlers that wait for
+            // an answer of the client (e.g. session/request_permission) fail, and
+            // the group, which waits for all of them, can end.
+            await shutdown()
         }
+    }
 
+    public func handleLine(_ line: String) async {
         do {
-            let value = try JSONDecoder().decode(JSONValue.self, from: data)
+            let value = try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8))
             guard let object = value.objectValue else {
                 await writer.sendError(id: .null, code: -32600, message: "JSON-RPC message must be an object.")
                 return
@@ -37,17 +57,17 @@ extension ZenCODEACPBridge {
             await handleV2Message(message)
             return
         }
-        let id = JSONValue.acpRequestID(from: message)
-        if message["jsonrpc"]?.stringValue == "2.0",
-           message["method"] == nil,
-           id != nil {
-            await permissionBroker.handleResponse(.object(message))
+        let id = message["id"]
+        let isJSONRPC = message["jsonrpc"]?.stringValue == "2.0"
+        if isJSONRPC, message["method"] == nil, id != nil {
+            await writer.handleResponse(.object(message))
             return
         }
-        guard message["jsonrpc"]?.stringValue == "2.0",
-              let method = message["method"]?.stringValue else {
+        guard isJSONRPC, let method = message["method"]?.stringValue else {
+            // Without a method the id is the one of a request of the agent, not
+            // one the client waits an answer for.
             await writer.sendErrorIfRequest(
-                id: id,
+                id: message["method"] == nil ? id.map { _ in .null } : id,
                 code: -32600,
                 message: "Invalid JSON-RPC request."
             )
@@ -87,6 +107,10 @@ extension ZenCODEACPBridge {
                 try await deleteSession(id: id, params: params)
             case "session/list":
                 try await listSessions(id: id, params: params)
+            case "session/options":
+                try await sessionOptions(id: id, params: params)
+            case "session/set_title":
+                try await setSessionTitle(id: id, params: params)
             case "session/load":
                 try await loadSession(id: id, params: params)
             case "session/resume":

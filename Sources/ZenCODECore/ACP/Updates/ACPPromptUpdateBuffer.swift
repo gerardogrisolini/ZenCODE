@@ -42,14 +42,14 @@ public final class ACPPromptUpdateBuffer: Sendable {
             guard let object = update.objectValue else {
                 return Self.flushAll(now: instant, state: &state) + [update]
             }
-            switch object["sessionUpdate"]?.acpStringValue {
+            switch object["sessionUpdate"]?.stringValue {
             case "agent_message_chunk":
                 guard let content = object["content"]?.objectValue,
-                      let text = content["text"]?.acpStringValue,
+                      let text = content["text"]?.stringValue,
                       !text.isEmpty else {
                     return []
                 }
-                let messageID = object["messageId"]?.acpStringValue
+                let messageID = object["messageId"]?.stringValue
                 // Never merge two messages: the text pending for another one
                 // is written first, under its own id.
                 var updates: [JSONValue] = []

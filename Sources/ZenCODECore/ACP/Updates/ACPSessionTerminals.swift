@@ -86,6 +86,16 @@ struct ACPSessionTerminals: Sendable {
         terminals.filter { $0.isAnnounced && $0.agentID == agentID }.map { Self.terminalID(ofJob: $0.job.id) }
     }
 
+    /// The process the terminal `terminalID` shows in the root session, or in the
+    /// child session of the agent `agentID`, while the client can cancel it: it
+    /// was told of it, and the process has not ended, reported or not.
+    func cancellableJob(ofTerminal terminalID: String, agentID: String?) -> DirectExecJobRecord? {
+        terminals.first {
+            $0.isAnnounced && $0.agentID == agentID && $0.job.exit == nil
+                && Self.terminalID(ofJob: $0.job.id) == terminalID
+        }?.job
+    }
+
     /// The live processes the session's own agent started, by its tool call.
     var jobIDsByRootToolCallID: [String: String] {
         Dictionary(terminals.compactMap { terminal in
@@ -158,6 +168,7 @@ struct ACPSessionTerminals: Sendable {
             json: .object([
                 "sessionUpdate": .string("terminal_update"),
                 "terminalId": .string(Self.terminalID(ofJob: job.id)),
+                "capabilities": .object([:]),
                 "exitStatus": Self.exitStatus(exit),
             ]),
             agentID: agentID,
@@ -199,6 +210,8 @@ struct ACPSessionTerminals: Sendable {
             "terminalId": .string(terminalID(ofJob: job.id)),
             "command": .string(job.command),
             "cwd": .string(job.workingDirectory),
+            // Until it reports its end the client can cancel it.
+            "capabilities": .object(["cancel": .object([:])]),
         ]
         if let output {
             fields["output"] = .object(["data": .string(output.base64EncodedString())])

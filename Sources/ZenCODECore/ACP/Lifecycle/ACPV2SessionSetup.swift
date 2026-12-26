@@ -17,14 +17,17 @@ struct ACPSessionSetup {
     /// none (see ``ZenCODEACPBridge/clientSystemPrompt(from:)``).
     let clientSystemPrompt: String?
     let additionalDirectories: [URL]
-    /// The values an ACP v2 client gives the session's options as it opens it.
-    var initialValues: [ACPV2ConfigValue] = []
+    /// The values the client gives the session's options as it opens it.
+    var initialValues: [ACPConfigValue] = []
 
     /// Reads a v1 request, whose parameters are tolerant.
     init(v1 params: [String: Any]) throws {
         self.params = params
         clientSystemPrompt = try ZenCODEACPBridge.clientSystemPrompt(from: params)
         additionalDirectories = try ZenCODEACPBridge.additionalDirectories(from: params)
+        initialValues = try ACPConfigValue.initialValues(
+            from: params["configOptions"].map(JSONValue.init(jsonObject:)), version: .v1
+        )
     }
 
     /// Reads an ACP v2 `method`, whose parameters are strict: anything the
@@ -42,7 +45,7 @@ struct ACPSessionSetup {
         ]
         clientSystemPrompt = try ZenCODEACPBridge.clientSystemPrompt(from: params)
         additionalDirectories = try ZenCODEACPBridge.additionalDirectories(from: params)
-        initialValues = try ACPV2ConfigValue.initialValues(from: request["configOptions"])
+        initialValues = try ACPConfigValue.initialValues(from: request["configOptions"], version: .v2)
     }
 
     static func isAbsolutePath(_ path: String) -> Bool {
@@ -57,7 +60,7 @@ struct ACPV2ResumeRequest {
     let replaysHistory: Bool
 
     init(_ params: [String: Any]) throws {
-        guard let sessionID = (params["sessionId"] as? String)?.nilIfBlank else {
+        guard let sessionID = ZenCODEACPBridge.sessionIDV2(from: params) else {
             throw ACPError.invalidParams("session/resume requires params.sessionId.")
         }
         self.sessionID = sessionID
@@ -73,8 +76,9 @@ struct ACPV2ResumeRequest {
     }
 }
 
-/// A value an ACP v2 client gives a config option.
-struct ACPV2ConfigValue: Equatable, Sendable {
+/// A value the client gives a config option: with `session/set_config_option` on
+/// ACP v2, and as it opens a session on both versions.
+struct ACPConfigValue: Equatable, Sendable {
     enum Value: Equatable, Sendable {
         case id(String)
         case boolean(Bool)
@@ -88,7 +92,22 @@ struct ACPV2ConfigValue: Equatable, Sendable {
         self.value = value
     }
 
-    /// Reads the fields `session/set_config_option` and an initial value share.
+    /// Reads an initial value of ACP v1, where only a boolean has a `type`: any
+    /// other value is an id, whatever `type` it comes with.
+    init(v1 entry: JSONValue) throws {
+        guard entry.objectValue?["type"]?.stringValue != "boolean" else {
+            try self.init(entry)
+            return
+        }
+        guard let configID = entry.objectValue?["configId"]?.stringValue,
+              let id = entry.objectValue?["value"]?.stringValue else {
+            throw ACPError.invalidParams("A config option value requires a configId and a value.")
+        }
+        self.init(configID: configID, value: .id(id))
+    }
+
+    /// Reads the fields `session/set_config_option` and an initial value share on
+    /// ACP v2.
     init(_ entry: JSONValue) throws {
         guard let fields = entry.objectValue, let configID = fields["configId"]?.stringValue else {
             throw ACPError.invalidParams("A config option value requires a configId.")
@@ -111,7 +130,7 @@ struct ACPV2ConfigValue: Equatable, Sendable {
     /// The `configOptions` of a setup request, in order. A malformed entry, a
     /// type the bridge does not support, or an option named twice refuses the
     /// request, also for an option the session does not have.
-    static func initialValues(from value: JSONValue?) throws -> [ACPV2ConfigValue] {
+    static func initialValues(from value: JSONValue?, version: ACPProtocolVersion) throws -> [ACPConfigValue] {
         let entries: [JSONValue]
         switch value {
         case nil, .null:
@@ -121,7 +140,7 @@ struct ACPV2ConfigValue: Equatable, Sendable {
         default:
             throw ACPError.invalidParams("params.configOptions must be an array.")
         }
-        let values = try entries.map(ACPV2ConfigValue.init)
+        let values = try entries.map { version == .v1 ? try ACPConfigValue(v1: $0) : try ACPConfigValue($0) }
         guard Set(values.map(\.configID)).count == values.count else {
             throw ACPError.invalidParams("params.configOptions names an option twice.")
         }

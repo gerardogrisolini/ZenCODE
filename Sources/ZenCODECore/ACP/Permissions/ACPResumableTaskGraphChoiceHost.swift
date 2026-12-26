@@ -46,8 +46,8 @@ struct ACPResumableTaskGraphChoiceHost: ChatInteractionHost {
         }
         guard !Task.isCancelled,
               let response = result?.objectValue,
-              response["action"]?.acpStringValue == "accept",
-              let choice = response["content"]?.objectValue?["choice"]?.acpStringValue,
+              response["action"]?.stringValue == "accept",
+              let choice = response["content"]?.objectValue?["choice"]?.stringValue,
               items.contains(where: { $0.id == choice }) else { return nil }
         return choice
     }

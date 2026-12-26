@@ -22,7 +22,7 @@ extension ZenCODEACPBridge {
     func setConfigOptionV2(id: JSONValue?, params: [String: Any]) async throws {
         try ensureNotShutDown()
         let session = try activeSessionV2(from: params)
-        let option = try ACPV2ConfigValue(JSONValue(jsonObject: params))
+        let option = try ACPConfigValue(JSONValue(jsonObject: params))
         // A close that comes meanwhile waits for what this request writes.
         let handlerToken = enterPromptHandler(sessionID: session.id)
         defer { leavePromptHandler(sessionID: session.id, token: handlerToken) }
@@ -43,7 +43,7 @@ extension ZenCODEACPBridge {
         }
         let handlerToken = enterPromptHandler(sessionID: session.id)
         defer { leavePromptHandler(sessionID: session.id, token: handlerToken) }
-        _ = try await changeOption(ACPV2ConfigValue(configID: "model", value: .id(modelID)), of: session)
+        _ = try await changeOption(ACPConfigValue(configID: "model", value: .id(modelID)), of: session)
         await writer.sendResultIfRequest(id: id, result: .object([:]))
         await publishAvailableCommands(sessionID: session.id, epoch: session.epoch)
     }
@@ -53,7 +53,7 @@ extension ZenCODEACPBridge {
     /// tells the client the options that changed. Returns the configuration in
     /// effect once it was told.
     private func changeOption(
-        _ option: ACPV2ConfigValue,
+        _ option: ACPConfigValue,
         of session: SessionState
     ) async throws -> AgentCoreSessionConfiguration {
         let changed = try setOption(option, sessionID: session.id, epoch: session.epoch)
@@ -72,7 +72,7 @@ extension ZenCODEACPBridge {
     /// configuration, or `nil` when the option already had that value, so that
     /// the runtime keeps its session.
     private func setOption(
-        _ option: ACPV2ConfigValue,
+        _ option: ACPConfigValue,
         sessionID: String,
         epoch: UInt64
     ) throws -> AgentCoreSessionConfiguration? {
@@ -91,7 +91,7 @@ extension ZenCODEACPBridge {
     }
 
     private func setting(
-        _ option: ACPV2ConfigValue,
+        _ option: ACPConfigValue,
         in configuration: AgentCoreSessionConfiguration
     ) throws -> AgentCoreSessionConfiguration {
         // Every option of a session is a `select`, which takes an id.
@@ -108,7 +108,7 @@ extension ZenCODEACPBridge {
     /// value the session does not accept is ignored, and none is saved as a
     /// default: the client gives them for this session, at every setup.
     func applyingInitialValues(
-        _ values: [ACPV2ConfigValue],
+        _ values: [ACPConfigValue],
         to configuration: AgentCoreSessionConfiguration
     ) -> AgentCoreSessionConfiguration {
         values.reduce(configuration) { configuration, value in
@@ -117,7 +117,7 @@ extension ZenCODEACPBridge {
     }
 
     /// ``applyingInitialValues(_:to:)`` for a session that is already live.
-    func applyInitialValues(_ values: [ACPV2ConfigValue], sessionID: String, epoch: UInt64) {
+    func applyInitialValues(_ values: [ACPConfigValue], sessionID: String, epoch: UInt64) {
         for value in values {
             _ = try? setOption(value, sessionID: sessionID, epoch: epoch)
         }

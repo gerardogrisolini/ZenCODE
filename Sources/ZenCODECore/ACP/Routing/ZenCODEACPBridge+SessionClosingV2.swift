@@ -59,7 +59,7 @@ extension ZenCODEACPBridge {
         finally: @escaping @Sendable (_ sessionID: String) async throws -> Void
     ) async throws {
         try ensureNotShutDown()
-        guard let sessionID = Self.sessionID(from: params) else {
+        guard let sessionID = Self.sessionIDV2(from: params) else {
             throw ACPError.invalidParams("\(method) requires params.sessionId.")
         }
         let previous = sessionClosings[sessionID]

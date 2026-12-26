@@ -18,6 +18,9 @@ public struct ACPPromptAttachmentPlan: Sendable {
     /// The session's working directory: the only place beside the system
     /// temporary directories an attachment file may be read from.
     public var workingDirectory: String = ""
+    /// The media the request carries that the model does not receive, each with
+    /// the reason, in the order of the blocks.
+    var omissions: [String] = []
 }
 
 /// A file an ACP prompt points at, with the type the request declares for it.
@@ -83,8 +86,13 @@ extension ZenCODEACPBridge {
             }
             switch source {
             case let .data(data, contentType, originalFilename):
-                guard data.count <= maximumAttachmentBytes,
-                      let kind = attachmentKind(mimeType: contentType, filename: originalFilename) else {
+                let name = originalFilename ?? contentType ?? "attachment"
+                guard let kind = attachmentKind(mimeType: contentType, filename: originalFilename) else {
+                    plan.omissions.append("\(name) (not an image or a video)")
+                    return
+                }
+                guard data.count <= maximumAttachmentBytes else {
+                    plan.omissions.append("\(name) (larger than \(maximumAttachmentBytes / 1024 / 1024) MB)")
                     return
                 }
                 let attachment = AgentRuntimeAttachment(
@@ -143,6 +151,26 @@ extension ZenCODEACPBridge {
         ))
     }
 
+    /// Tells the client what its prompt carried and the model does not receive
+    /// (``ACPPromptAttachmentPlan/omissions``): with a notice when it reads them,
+    /// else with a message.
+    func presentOmittedAttachments(_ omissions: [String], sessionID: String) async {
+        guard !omissions.isEmpty else {
+            return
+        }
+        let text = "The model does not receive \(omissions.joined(separator: ", "))."
+        await writer.sendSessionUpdate(
+            sessionID: sessionID,
+            update: clientReadsNotices
+                ? Self.warningNotice(title: "Attachment not sent", description: text)
+                : Self.textChunkJSONUpdate(
+                    kind: "agent_message_chunk",
+                    text: "ZenCODE: \(text)\n\n",
+                    messageID: Self.newMessageID()
+                )
+        )
+    }
+
     /// What makes an inline attachment a repeat of another: its name and its
     /// bytes. The hash covers the name and the size only, so a prompt of large
     /// images is never hashed byte by byte; the bytes are compared, and only
@@ -184,6 +212,13 @@ extension ZenCODEACPBridge {
                 return nil
             }
             return mediaSource(from: resource, cwd: cwd)
+        case "audio":
+            // The model takes none: its type is all it takes to say so.
+            return .data(
+                Data(),
+                contentType: firstString(in: object, keys: ["mimeType"]) ?? "audio",
+                originalFilename: nil
+            )
         default:
             if let imageURL = object["image_url"] {
                 return urlSource(from: imageURL, cwd: cwd)

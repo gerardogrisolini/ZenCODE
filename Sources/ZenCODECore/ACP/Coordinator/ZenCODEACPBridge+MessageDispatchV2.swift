@@ -65,6 +65,10 @@ extension ZenCODEACPBridge {
             try await resumeSessionV2(id: id, params: params)
         case "session/list":
             try await listSessions(id: id, params: params)
+        case "session/options":
+            try await sessionOptions(id: id, params: params)
+        case "session/set_title":
+            try await setSessionTitle(id: id, params: params)
         case "session/close":
             try await closeV2(id: id, params: params)
         case "session/delete":
@@ -78,6 +82,8 @@ extension ZenCODEACPBridge {
             // answered.
             try await cancelV2(params: params)
             await writer.sendResultIfRequest(id: id, result: .object([:]))
+        case "terminal/cancel":
+            try await cancelTerminalV2(id: id, params: params)
         case "$/cancel_request":
             if let requestID = params["requestId"].map({ JSONValue(jsonObject: $0) }),
                Self.isV2RequestID(requestID) {

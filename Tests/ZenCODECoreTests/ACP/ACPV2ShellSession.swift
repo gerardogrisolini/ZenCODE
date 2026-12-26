@@ -158,6 +158,17 @@ struct ACPV2ShellSession {
 
     // MARK: - The client side
 
+    /// Cancels a terminal of the session, or of `sessionID`, and returns the code
+    /// of the error it is answered with; `nil` for an empty result.
+    func cancel(_ terminalID: String, id: Int, in sessionID: String? = nil) async throws -> Int? {
+        try await session.deliver("terminal/cancel", id: .number(Double(id)), params: [
+            "sessionId": .string(sessionID ?? session.sessionID), "terminalId": .string(terminalID),
+        ]).value
+        let response = try #require(session.transport.response(id: id))
+        #expect((response["result"] as? [String: Any])?.isEmpty ?? true)
+        return session.transport.errorCode(id: id)
+    }
+
     func terminals() -> [String: Terminal] {
         var terminals: [String: Terminal] = [:]
         for update in session.transport.sessionUpdates() {
@@ -211,13 +222,18 @@ struct ACPV2ShellSession {
 
     /// Checks what every trace keeps: a terminal is reported before the list
     /// that names it, stays in the list until its end is reported, is in it
-    /// once, and has nothing to say after its end.
+    /// once, can be cancelled until then, and has nothing to say after its end.
     func expectTerminalRules() async {
         var live: [String] = []
         var ended = Set<String>()
         for update in session.transport.sessionUpdates() {
             if let id = update["terminalId"] as? String {
                 #expect(!ended.contains(id), "\(id) ended")
+                if update["sessionUpdate"] as? String == "terminal_update" {
+                    let capabilities = update["capabilities"] as? [String: Any]
+                    #expect(capabilities != nil)
+                    #expect((capabilities?["cancel"] is [String: Any]) == (update["exitStatus"] == nil))
+                }
                 if update["exitStatus"] != nil {
                     ended.insert(id)
                 } else if !live.contains(id) {

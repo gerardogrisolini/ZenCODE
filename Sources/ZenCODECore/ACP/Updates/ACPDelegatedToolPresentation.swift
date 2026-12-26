@@ -228,7 +228,7 @@ extension ZenCODEACPBridge {
     private static func toolCallUpdate(_ update: [String: Any], id: String) -> JSONValue {
         var update = update
         update["toolCallId"] = id
-        return JSONValue.acpValue(from: update)
+        return JSONValue(jsonObject: update)
     }
 
     /// Adds `event` to the row of its agent and, when the call has a row of its
@@ -287,7 +287,7 @@ extension ZenCODEACPBridge {
                 protocolVersion: protocolVersion
             )
             update["toolCallId"] = id
-            sessions[sessionID]?.subAgentRows.enqueue(JSONValue.acpValue(from: update), agentID: event.agentID)
+            sessions[sessionID]?.subAgentRows.enqueue(JSONValue(jsonObject: update), agentID: event.agentID)
         }
     }
 
@@ -316,7 +316,7 @@ extension ZenCODEACPBridge {
             delegatedAgentName: agentName
         )
         update["toolCallId"] = id
-        return JSONValue.acpValue(from: update)
+        return JSONValue(jsonObject: update)
     }
 
     /// ``writeSessionPresentation(_:sessionID:epoch:)`` for the incarnation of

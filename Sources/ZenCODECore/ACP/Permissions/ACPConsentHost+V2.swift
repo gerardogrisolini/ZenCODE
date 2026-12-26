@@ -40,7 +40,7 @@ extension ACPConsentHost {
         do {
             result = try await writer.request(
                 method: "session/request_permission",
-                params: JSONValue.acpValue(from: Self.permissionParamsV2(
+                params: JSONValue(jsonObject: Self.permissionParamsV2(
                     for: request,
                     clientKnowsCall: clientKnowsCall,
                     target: target
@@ -116,11 +116,11 @@ extension ACPConsentHost {
         offered: [PermissionOptionV2]
     ) -> ChatConsentDecision? {
         let outcome = result?.objectValue?["outcome"]?.objectValue
-        switch outcome?["outcome"]?.acpStringValue {
+        switch outcome?["outcome"]?.stringValue {
         case "cancelled":
             return nil
         case "selected":
-            let optionID = outcome?["optionId"]?.acpStringValue
+            let optionID = outcome?["optionId"]?.stringValue
             return offered.first { $0.id == optionID }?.decision ?? .denyOnce
         default:
             return .denyOnce

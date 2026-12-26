@@ -138,7 +138,7 @@ public actor ACPWriter {
         // continuation suspended in `pendingRequests` with no message ever
         // written to the host.
         let payload = try JSONEncoder().encode(requestObject)
-        let sessionID = params.objectValue?["sessionId"]?.acpStringValue
+        let sessionID = params.objectValue?["sessionId"]?.stringValue
         let rootSessionID = sessionID.map(ACPChildSessionID.rootSessionID(of:))
         if let sessionID, let rootSessionID,
            endedSessionIDs.contains(rootSessionID) || silentSessionIDs.contains(sessionID) {
@@ -189,7 +189,7 @@ public actor ACPWriter {
         let continuation = request.continuation
 
         if let errorObject = object["error"]?.objectValue {
-            let message = errorObject["message"]?.acpStringValue ?? "ACP host request failed."
+            let message = errorObject["message"]?.stringValue ?? "ACP host request failed."
             // The code tells a caller what the host refused: a missing file is
             // not an empty one, and a denied path is not a missing file.
             let code = errorObject["code"]?.numberValue.flatMap { Int(exactly: $0) } ?? -32603
@@ -477,7 +477,7 @@ public actor ACPWriter {
                 "method": .string(method),
                 "params": params
             ]),
-            sessionID: params.objectValue?["sessionId"]?.acpStringValue
+            sessionID: params.objectValue?["sessionId"]?.stringValue
         )
     }
 

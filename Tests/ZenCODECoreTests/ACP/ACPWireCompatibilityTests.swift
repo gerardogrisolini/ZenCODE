@@ -86,10 +86,30 @@ extension ACPCompatibilityTests {
         let sessionCapabilities = try #require(agentCapabilities["sessionCapabilities"] as? [String: Any])
         let systemPromptCapability = try #require(sessionCapabilities["systemPrompt"] as? [String: Any])
         #expect(systemPromptCapability.isEmpty)
-        for existing in ["close", "delete", "list", "resume"] {
-            #expect(sessionCapabilities[existing] != nil)
+        for existing in ["close", "delete", "list", "options", "resume", "title"] {
+            #expect(sessionCapabilities[existing] is [String: Any])
         }
         #expect(agentCapabilities["_meta"] == nil)
+    }
+
+    /// The id of a message without a method is the one of a request of the
+    /// agent: an error with that id would answer a request the client never sent.
+    @Test
+    func malformedMessageIsAnsweredWithTheIDOfARequestOnly() async throws {
+        let transport = ACPWireRecordingTransport()
+        let bridge = try makeACPWireBridge(transport: transport)
+        await bridge.handleLine(#"{"id":1,"result":{}}"#)
+        await bridge.handleLine(#"{"id":2,"method":"session/list"}"#)
+        await bridge.handleLine(#"{"jsonrpc":"2.0","id":3,"method":5}"#)
+        // Nobody waits for these.
+        await bridge.handleLine(#"{"jsonrpc":"2.0","id":4,"result":{}}"#)
+        await bridge.handleLine(#"{"method":"session/cancel"}"#)
+
+        let messages = transport.decodedMessages
+        #expect(messages.count == 3)
+        #expect(messages.first?["id"] is NSNull)
+        #expect(messages.dropFirst().map { $0["id"] as? Int } == [2, 3])
+        #expect(messages.allSatisfy { ($0["error"] as? [String: Any])?["code"] as? Int == -32600 })
     }
 
     @Test

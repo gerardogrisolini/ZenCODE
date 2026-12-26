@@ -197,7 +197,7 @@ extension ZenCODEACPBridge {
         }
         updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
             children.willAskPermission(for: request.toolCallID, agentID: identity.agentID) { id in
-                JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(
+                JSONValue(jsonObject: ACPConsentHost.delegatedToolCallAnnouncement(
                     for: request,
                     target: ACPPermissionTarget(sessionID: childID, toolCallID: id, namesAgent: false)
                 ))
@@ -221,7 +221,7 @@ extension ZenCODEACPBridge {
               liveSession(id: sessionID, epoch: epoch) != nil,
               sessions[sessionID]?.delegatedToolCalls.open(id) == true else { return }
         sessions[sessionID]?.subAgentRows.enqueue(
-            JSONValue.acpValue(from: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
+            JSONValue(jsonObject: ACPConsentHost.delegatedToolCallAnnouncement(for: request)),
             agentID: identity.agentID
         )
         await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)

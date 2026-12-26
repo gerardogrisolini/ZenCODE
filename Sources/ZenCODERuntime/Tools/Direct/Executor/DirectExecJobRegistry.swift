@@ -187,6 +187,12 @@ package final class DirectExecJobRegistry: Sendable {
         }
     }
 
+    /// Asks `job` alone to stop, as ``stopJobs(ofRootSession:reason:)`` does, and
+    /// returns without waiting for its end. Nothing for a job that ended.
+    package func stop(_ job: DirectExecJobRecord, reason: String) async {
+        await job.runtime.terminate(jobID: job.jobID, reason: reason)
+    }
+
     // MARK: - Runtimes
 
     func add(_ job: DirectExecJobRecord) {

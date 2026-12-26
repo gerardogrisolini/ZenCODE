@@ -138,7 +138,9 @@ struct ACPV2ProtocolTests {
                 "mcp": ["stdio": empty, "http": empty],
                 "delete": empty,
                 "additionalDirectories": empty,
-                "systemPrompt": empty
+                "systemPrompt": empty,
+                "options": empty,
+                "title": empty
             ] as [String: Any]
         ] as NSDictionary)
 
@@ -265,7 +267,7 @@ struct ACPV2ProtocolTests {
         await bridge.initialize(1, capabilities: Self.terminalClient)
         let methods = [
             "authenticate", "logout", "session/load", "session/set_mode", "session/set_model",
-            "session/options", "session/set_title", "auth/status", "tool_call/cancel", "terminal/cancel",
+            "auth/status", "tool_call/cancel",
             "_example/unknown"
         ]
         for (index, method) in methods.enumerated() {
@@ -297,6 +299,46 @@ struct ACPV2ProtocolTests {
         #expect(transport.messageCount == 2)
         await bridge.call(3, "session/cancel", params: #"{"sessionId":"\#(id)"}"#)
         #expect(transport.result(id: 3)?.isEmpty == true)
+    }
+
+    /// v1 reads the id of a session by other names too; in v2 they mean nothing.
+    @Test(arguments: ["session_id", "id"])
+    func theSessionIDHasOneName(name: String) async throws {
+        let bridge = try makeV2Bridge(transport: transport)
+        await bridge.initialize(1)
+        let ids = ["none", "none#agent_00000000-0000-0000-0000-00000000000a"]
+        let methods = [
+            "session/close", "session/delete", "session/prompt", "session/set_config_option",
+            "_zencode/session/set_model",
+        ]
+        for (index, method) in methods.enumerated() {
+            for (offset, id) in ids.enumerated() {
+                let request = 10 * (index + 1) + offset
+                await bridge.call(request, method, params: #"{"\#(name)":"\#(id)"}"#)
+                #expect(transport.errorCode(id: request) == -32602, "\(method)")
+                let error = transport.response(id: request)?["error"] as? [String: Any]
+                #expect((error?["message"] as? String)?.contains("sessionId") == true, "\(method)")
+            }
+        }
+    }
+
+    /// The input loop: the lines enter the bridge in the order they arrive, and
+    /// their end shuts it down.
+    @Test(arguments: ACPProtocolVersion.allCases)
+    func theInputLoopServesTheLinesInOrder(version: ACPProtocolVersion) async throws {
+        let bridge = try makeV2Bridge(transport: transport)
+        await bridge.initialize(1, version: version.rawValue)
+        let (lines, input) = AsyncStream.makeStream(of: String.self)
+        async let served: Void = bridge.serve(lines)
+        input.yield("  ")
+        for id in 2...100 {
+            input.yield(#" {"jsonrpc":"2.0","id":\#(id),"method":"_example/unknown"} "#)
+        }
+        await transport.wait { transport.messageCount == 100 }
+        input.finish()
+        await served
+        #expect(transport.decodedMessages.compactMap { $0["id"] as? Int } == Array(1...100))
+        #expect(await bridge.isShutDown)
     }
 
     @Test(arguments: ["null", "1.5", "9007199254740992", "-9007199254740992", "true", "{}", "[1]"])

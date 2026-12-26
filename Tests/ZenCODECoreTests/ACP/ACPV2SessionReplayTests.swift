@@ -229,17 +229,24 @@ struct ACPV2SessionReplayTests {
             // The same prompt again: only the ids tell the two apart.
             let (turn, messageID, handler) = try await client.startPrompt("Hello", in: sessionID)
             await turn.emit(.thought("Let me see"))
+            await turn.emit(.contextCompacted(DirectAgentContextCompaction(
+                trigger: .automatic, originalEstimatedTokenCount: 900, estimatedTokenCount: 100,
+                contextWindowTokens: 1_000, summarizedMessageCount: 8, keptRecentMessageCount: 2
+            )))
             await turn.emit(.content("A"))
             await turn.emit(.content("B"))
+            let compactionID = try #require(client.updates("compaction_update").first?["compactionId"] as? String)
 
             var index = client.transport.messageCount
             _ = try client.result(await client.request("session/resume", client.setup(sessionID, Self.replay)))
             #expect(client.trace(from: index) == [
                 "user_message Hello", "agent_message Hi",
-                "user_message Hello", "agent_thought Let me see", "agent_message AB",
+                "user_message Hello", "agent_thought Let me see", "compaction_update", "agent_message AB",
                 "replay_complete", "session_info_update", "state running", "result"
             ])
             #expect(Self.messageIDs(client.updates("user_message", from: index)) == [firstID, messageID])
+            #expect(client.updates("compaction_update", from: index).map { $0["compactionId"] as? String }
+                == [compactionID])
             let replayedID = client.updates("agent_message", from: index).last?["messageId"] as? String
 
             index = client.transport.messageCount

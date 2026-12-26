@@ -67,6 +67,9 @@ extension ZenCODEACPBridge {
         case let .contextWindow(status):
             guard let update = Self.usageJSONUpdate(for: status) else { return }
             present(update, of: event, epoch: epoch)
+        case .contextCompacted:
+            guard clientReadsCompactions else { return }
+            present(Self.compactionUpdate(), of: event, epoch: epoch)
         case let .turnEnded(outcome):
             // An agent the operator wrote to can answer with its last text,
             // which nothing else reads from the room while no prompt runs.

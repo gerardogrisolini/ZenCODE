@@ -641,6 +641,8 @@ public struct DirectSubAgentStreamEvent: Sendable {
         /// A text delta, as the model streamed it.
         case content(String)
         case contextWindow(DirectAgentContextWindowStatus)
+        /// The runtime compacted the conversation of the agent.
+        case contextCompacted(DirectAgentContextCompaction)
         case turnEnded(Outcome)
     }
 

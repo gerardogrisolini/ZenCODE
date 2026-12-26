@@ -90,7 +90,7 @@ struct ACPConsentHost: ChatInteractionHost {
         do {
             result = try await writer.request(
                 method: "session/request_permission",
-                params: JSONValue.acpValue(from: Self.permissionParams(
+                params: JSONValue(jsonObject: Self.permissionParams(
                     for: request,
                     clientKnowsCall: clientKnowsCall,
                     target: target
@@ -358,7 +358,7 @@ struct ACPConsentHost: ChatInteractionHost {
     /// the request, the second is a reply the agent cannot trust.
     static func permissionOutcome(from result: JSONValue?) -> PermissionOutcome {
         guard let object = result?.objectValue else {
-            return result?.acpStringValue.map { .option($0) } ?? .unknown
+            return result?.stringValue.map { .option($0) } ?? .unknown
         }
         // Cancellation wins over contradictory legacy selection fields.
         let outcomes = [
@@ -366,7 +366,7 @@ struct ACPConsentHost: ChatInteractionHost {
             object["outcome"]?.objectValue?["outcome"],
             object["selected"]?.objectValue?["outcome"],
         ]
-        if outcomes.contains(where: { $0?.acpStringValue == "cancelled" }) {
+        if outcomes.contains(where: { $0?.stringValue == "cancelled" }) {
             return .cancelled
         }
         if let optionID = selectedOptionID(in: object)
@@ -378,10 +378,10 @@ struct ACPConsentHost: ChatInteractionHost {
     }
 
     private static func selectedOptionID(in object: [String: JSONValue]) -> String? {
-        object["optionId"]?.acpStringValue
-            ?? object["optionID"]?.acpStringValue
-            ?? object["option_id"]?.acpStringValue
-            ?? object["confirmKey"]?.acpStringValue
-            ?? object["confirm_key"]?.acpStringValue
+        object["optionId"]?.stringValue
+            ?? object["optionID"]?.stringValue
+            ?? object["option_id"]?.stringValue
+            ?? object["confirmKey"]?.stringValue
+            ?? object["confirm_key"]?.stringValue
     }
 }

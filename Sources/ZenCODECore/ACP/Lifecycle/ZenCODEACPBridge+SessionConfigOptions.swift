@@ -17,7 +17,7 @@ extension ZenCODEACPBridge {
     public func setMode(id: JSONValue?, params: [String: Any]) async throws {
         try ensureNotShutDown()
         guard let sessionID = Self.sessionID(from: params) else {
-            throw ACPError(code: -32602, message: "Missing sessionId.")
+            throw ACPError.invalidParams("Missing sessionId.")
         }
         guard sessions[sessionID] != nil else {
             throw ACPError(code: -32002, message: "Unknown session: \(sessionID)")
@@ -26,7 +26,7 @@ extension ZenCODEACPBridge {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedModeID = modeID.isEmpty ? "default" : modeID
         guard normalizedModeID == "default" || normalizedModeID == "chat" else {
-            throw ACPError(code: -32602, message: "Unsupported mode: \(normalizedModeID)")
+            throw ACPError.invalidParams("Unsupported mode: \(normalizedModeID)")
         }
         // `SetSessionModeResponse` has no field of its own (only the optional
         // `_meta`), so the result is an empty object.
@@ -36,61 +36,120 @@ extension ZenCODEACPBridge {
     public func setConfigOption(id: JSONValue?, params: [String: Any]) async throws {
         let operation = try registerLifecycleOperation()
         defer { finishLifecycleOperation(operation) }
+        let changed = try await changeOption(
+            of: params,
+            operation: operation,
+            busyMessage: "Cannot change session options while a prompt is running."
+        ) {
+            guard let configID = Self.configOptionID(from: params) else {
+                throw ACPError.invalidParams("Missing configId.")
+            }
+            guard let value = Self.configOptionValue(from: params) else {
+                throw ACPError.invalidParams("Missing config option value.")
+            }
+            return (configID, value)
+        }
+        await writer.sendResultIfRequest(
+            id: id,
+            result: JSONValue(jsonObject: [
+                "configOptions": configOptions(
+                    for: changed.configuration.modelID,
+                    thinkingSelection: changed.configuration.thinkingSelection
+                )
+            ])
+        )
+        await publishAvailableCommands(sessionID: changed.sessionID, epoch: changed.epoch)
+    }
 
+    /// Sets the option `option` reads from the request on the session `params`
+    /// name, as a reconfiguration of it, and saves it as the default of the next
+    /// sessions.
+    private func changeOption(
+        of params: [String: Any],
+        operation: UInt64,
+        busyMessage: String,
+        to option: () throws -> (configID: String, value: String)
+    ) async throws -> (sessionID: String, epoch: UInt64, configuration: AgentCoreSessionConfiguration) {
         guard let sessionID = Self.sessionID(from: params),
               let knownSession = sessions[sessionID] else {
             throw ACPError.invalidParams("Unknown or missing sessionId.")
         }
-        let (reservation, session) = try await reserveReconfiguration(
-            of: knownSession,
-            busyMessage: "Cannot change session options while a prompt is running."
-        )
-
-        guard let configID = Self.configOptionID(from: params) else {
-            try await failReconfiguration(reservation, ACPError.invalidParams("Missing configId."))
-        }
-        guard let value = Self.configOptionValue(from: params) else {
-            try await failReconfiguration(reservation, ACPError.invalidParams("Missing config option value."))
-        }
+        let (reservation, session) = try await reserveReconfiguration(of: knownSession, busyMessage: busyMessage)
+        let configID: String
         let updatedConfiguration: AgentCoreSessionConfiguration
         do {
-            updatedConfiguration = try settingOption(configID, to: value, in: session.configuration)
+            let option = try option()
+            configID = option.configID
+            updatedConfiguration = try settingOption(configID, to: option.value, in: session.configuration)
         } catch {
             try await failReconfiguration(reservation, error)
         }
-        let sessionEpoch = session.epoch
+        try await reconfigure(session, as: updatedConfiguration, reservation: reservation, operation: operation)
+        // Committed and still live: save before anything else suspends.
+        persistOption(configID, of: updatedConfiguration)
+        return (sessionID, session.epoch, updatedConfiguration)
+    }
+
+    /// Gives the live `session` the initial values of an ACP v1 `session/load` or
+    /// `session/resume`, as a reconfiguration of it. They are not saved as
+    /// defaults. The session keeps the options it cannot change, all of them while
+    /// a prompt runs: the answer of the request tells the ones it has.
+    func applyInitialValuesV1(
+        _ values: [ACPConfigValue],
+        to session: SessionState,
+        operation: UInt64
+    ) async throws {
+        guard let known = liveSession(id: session.id, epoch: session.epoch) else { return }
+        func changes(_ configuration: AgentCoreSessionConfiguration) -> AgentCoreSessionConfiguration? {
+            let changed = applyingInitialValues(values, to: configuration)
+            return changed.modelID == configuration.modelID
+                && changed.thinkingSelection == configuration.thinkingSelection ? nil : changed
+        }
+        guard changes(known.configuration) != nil else { return }
+        let reserved: (reservation: ChatReconfigurationReservation, session: SessionState)
+        do {
+            reserved = try await reserveReconfiguration(of: known, busyMessage: "")
+        } catch {
+            try ensureLifecycleOperationLive(operation)
+            return
+        }
+        guard let configuration = changes(reserved.session.configuration) else {
+            await host.releaseReconfiguration(reserved.reservation)
+            return
+        }
+        try await reconfigure(
+            reserved.session, as: configuration, reservation: reserved.reservation, operation: operation
+        )
+    }
+
+    /// Makes `configuration` the one of the reserved `session`, in the runner and
+    /// here, or leaves the session as it was and throws.
+    private func reconfigure(
+        _ session: SessionState,
+        as updatedConfiguration: AgentCoreSessionConfiguration,
+        reservation: ChatReconfigurationReservation,
+        operation: UInt64
+    ) async throws {
         // Bind before the runner call: a `session/close` for this incarnation
         // must invalidate this operation, otherwise the suspended
         // `createSession` below would re-create the session in the backend and
         // answer success for a session the host already closed.
-        bindLifecycleOperation(operation, sessionID: sessionID, epoch: sessionEpoch)
+        bindLifecycleOperation(operation, sessionID: session.id, epoch: session.epoch)
         do {
             try await sessionRunner.createSession(configuration: updatedConfiguration)
             try await ensureLifecycleOperationLiveAfterSessionWrite(
                 operation,
-                sessionID: sessionID
+                sessionID: session.id
             )
             try await commitReconfiguration(
                 reservation,
                 configuration: updatedConfiguration,
                 selectedAgent: session.selectedAgent
             )
-            // Committed and still live: save before anything else suspends.
-            persistOption(configID, of: updatedConfiguration)
         } catch {
             await rollbackReconfiguration(reservation, originalSession: session)
             throw error
         }
-        await writer.sendResultIfRequest(
-            id: id,
-            result: JSONValue.acpValue(from: [
-                "configOptions": configOptions(
-                    for: updatedConfiguration.modelID,
-                    thinkingSelection: updatedConfiguration.thinkingSelection
-                )
-            ])
-        )
-        await publishAvailableCommands(sessionID: sessionID, epoch: sessionEpoch)
     }
 
     /// `sessionConfiguration` with its option `configID` set to `value`. Setting
@@ -143,61 +202,29 @@ extension ZenCODEACPBridge {
         }
         let operation = try registerLifecycleOperation()
         defer { finishLifecycleOperation(operation) }
-
-        guard let sessionID = Self.sessionID(from: params),
-              let knownSession = sessions[sessionID] else {
-            throw ACPError.invalidParams("Unknown or missing sessionId.")
-        }
-        let (reservation, session) = try await reserveReconfiguration(
-            of: knownSession,
+        let changed = try await changeOption(
+            of: params,
+            operation: operation,
             busyMessage: "Cannot change session model while a prompt is running."
-        )
-        guard let modelID = Self.modelID(from: params) else {
-            try await failReconfiguration(reservation, ACPError.invalidParams("Missing modelId."))
-        }
-        guard modelCatalog.containsModel(withID: modelID) else {
-            try await failReconfiguration(reservation, ACPError.invalidParams("Unsupported model: \(modelID)"))
-        }
-
-        let updatedConfiguration = session.configuration
-            .withModelID(modelID)
-            .withThinkingSelection(modelCatalog.thinkingSelection(
-                session.configuration.thinkingSelection,
-                carriedTo: modelID
-            ))
-        let sessionEpoch = session.epoch
-        // Same close-invalidation contract as `setConfigOption`.
-        bindLifecycleOperation(operation, sessionID: sessionID, epoch: sessionEpoch)
-        do {
-            try await sessionRunner.createSession(configuration: updatedConfiguration)
-            try await ensureLifecycleOperationLiveAfterSessionWrite(
-                operation,
-                sessionID: sessionID
-            )
-            try await commitReconfiguration(
-                reservation,
-                configuration: updatedConfiguration,
-                selectedAgent: session.selectedAgent
-            )
-            // Same save point as `setConfigOption`.
-            persistModelSelection(of: updatedConfiguration)
-        } catch {
-            await rollbackReconfiguration(reservation, originalSession: session)
-            throw error
+        ) {
+            guard let modelID = Self.modelID(from: params) else {
+                throw ACPError.invalidParams("Missing modelId.")
+            }
+            return ("model", modelID)
         }
         await writer.sendResultIfRequest(id: id, result: .object([:]))
         // The model API does not return config options, so keep clients that
         // render `configOptions` (e.g. the thinking levels of the new model) in
         // sync with an agent-side `config_option_update`.
-        await publishConfigOptions(sessionID: sessionID, epoch: sessionEpoch)
-        await publishAvailableCommands(sessionID: sessionID, epoch: sessionEpoch)
+        await publishConfigOptions(sessionID: changed.sessionID, epoch: changed.epoch)
+        await publishAvailableCommands(sessionID: changed.sessionID, epoch: changed.epoch)
     }
 
     func publishConfigOptions(sessionID: String, epoch: UInt64) async {
         guard let session = liveSession(id: sessionID, epoch: epoch) else { return }
         await writer.sendSessionUpdate(
             sessionID: sessionID,
-            update: JSONValue.acpValue(from: [
+            update: JSONValue(jsonObject: [
                 "sessionUpdate": "config_option_update",
                 "configOptions": sessionConfigOptions(session.configuration)
             ])
@@ -211,15 +238,19 @@ extension ZenCODEACPBridge {
     /// reference, or no longer offers: the first is named by its id, the second
     /// is listed next to the others.
     func sessionConfigOptions(_ sessionConfiguration: AgentCoreSessionConfiguration) -> [[String: Any]] {
+        sessionConfigOptions(
+            modelID: sessionConfiguration.modelID,
+            thinkingSelection: sessionConfiguration.thinkingSelection
+        )
+    }
+
+    func sessionConfigOptions(modelID: String?, thinkingSelection: AgentThinkingSelection?) -> [[String: Any]] {
         guard protocolVersion == .v2 else {
-            return configOptions(
-                for: sessionConfiguration.modelID,
-                thinkingSelection: sessionConfiguration.thinkingSelection
-            )
+            return configOptions(for: modelID, thinkingSelection: thinkingSelection)
         }
         var options = configOptions(
-            for: modelManifest(for: sessionConfiguration.modelID)?.id ?? sessionConfiguration.modelID,
-            thinkingSelection: sessionConfiguration.thinkingSelection
+            for: modelManifest(for: modelID)?.id ?? modelID,
+            thinkingSelection: thinkingSelection
         )
         if let index = options.firstIndex(where: { $0["id"] as? String == "model" }),
            let current = options[index]["currentValue"] as? String,

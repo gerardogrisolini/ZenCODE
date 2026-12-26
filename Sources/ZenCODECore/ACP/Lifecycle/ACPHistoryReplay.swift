@@ -36,7 +36,10 @@ import ZenCODERuntime
 ///   ones the process already knows
 ///   (`DirectAgentToolCall.presented(withKnown:)`); a call without a known
 ///   descriptor has no presentation to take its ``ACPToolKind`` from. A call
-///   the history never completed stays as its `tool_call` announced it.
+///   the history never completed is `failed`, the status ACP v1 has for one that
+///   was stopped; of the turn that is running, it stays as its `tool_call`
+///   announced it, because it may still end
+///   (``interruptedToolCallIDs(in:isLastTurnRunning:)``).
 /// - System messages, the session context leading a history
 ///   (``AgentRuntimeDynamicContext``), and the text a turn appended to its
 ///   prompt (``AgentRuntimeMessage/turnAddition``) are never replayed.
@@ -162,10 +165,12 @@ enum ACPHistoryReplay {
     /// The `session/update` payload of `entry`. `workingDirectory` is the
     /// session's, against which a tool call's relative arguments resolve to
     /// the absolute `locations` ACP requires, as in a live turn, so a replayed
-    /// call looks like the live one.
+    /// call looks like the live one. `interruptedToolCallIDs` are the calls that
+    /// will never have a result.
     static func update(
         for entry: Entry,
-        workingDirectory: URL
+        workingDirectory: URL,
+        interruptedToolCallIDs: Set<String> = []
     ) -> JSONValue {
         switch entry {
         case let .userText(text, messageID):
@@ -190,7 +195,10 @@ enum ACPHistoryReplay {
                 workingDirectory: workingDirectory
             )
             update["toolCallId"] = toolCallID
-            return JSONValue.acpValue(from: update)
+            if interruptedToolCallIDs.contains(toolCallID) {
+                update["status"] = "failed"
+            }
+            return JSONValue(jsonObject: update)
         case let .toolCallCompletion(call, result, toolCallID):
             var update = ZenCODEACPBridge.toolCallCompletionUpdate(
                 for: call,
@@ -198,8 +206,17 @@ enum ACPHistoryReplay {
                 workingDirectory: workingDirectory
             )
             update["toolCallId"] = toolCallID
-            return JSONValue.acpValue(from: update)
+            return JSONValue(jsonObject: update)
         }
+    }
+
+    /// The ids of the calls of `entries` that have no result and will never have
+    /// one: v2 tells them `cancelled`, v1 `failed`. `isLastTurnRunning` as in
+    /// ``entities(of:isLastTurnRunning:)``.
+    static func interruptedToolCallIDs(in entries: [Entry], isLastTurnRunning: Bool) -> Set<String> {
+        Set(entities(of: entries, isLastTurnRunning: isLastTurnRunning).compactMap { entity in
+            if case let .toolCall(_, toolCallID, .cancelled) = entity { toolCallID } else { nil }
+        })
     }
 
     /// The text a replayed prompt shows: the prompt, or, for a blank prompt

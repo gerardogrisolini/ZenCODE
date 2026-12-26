@@ -121,6 +121,37 @@ struct ACPV2SessionTerminalTests {
         }
     }
 
+    /// The process the client names stops, and nothing else. The answer only says
+    /// that it was asked to: its end comes as any other.
+    @Test
+    func aTerminalIsCancelledAlone() async throws {
+        try await ACPV2ShellSession.run { shell in
+            let session = shell.session
+            let handler = try await session.prompt("Go", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            let first = try #require(shell.terminalID(of: try await shell.start("sleep 60", id: "one", in: turn)))
+            let second = try #require(shell.terminalID(of: try await shell.start("sleep 60", id: "two", in: turn)))
+            turn.finish("Started")
+            await handler.value
+            #expect(shell.states().last == "idle end_turn [\(first), \(second)]")
+
+            #expect(try await shell.cancel(first, id: 3) == nil)
+            await shell.waitForState("idle end_turn [\(second)]")
+            #expect(shell.terminals()[first]?.exitStatus as? [String: String] == ["signal": "SIGTERM"])
+            #expect(shell.terminals()[second]?.exitStatus == nil)
+
+            // It has ended, or never was, or nobody named it.
+            #expect(try await shell.cancel(first, id: 4) == -32602)
+            #expect(try await shell.cancel("acp:terminal:none", id: 5) == -32602)
+            #expect(try await shell.cancel("", id: 6) == -32602)
+            #expect(try await shell.cancel(second, id: 7, in: "none") == -32002)
+            #expect(shell.registry.runningJobs(ofRootSession: session.sessionID).count == 1)
+
+            #expect(try await shell.cancel(second, id: 8) == nil)
+            await shell.waitForState("idle end_turn")
+        }
+    }
+
     /// The end of every process of the session is on the wire before the
     /// answer, and nothing after it. Another session's process goes on.
     @Test
@@ -241,6 +272,42 @@ struct ACPV2SessionTerminalTests {
             await executor.shutdown()
             await shell.waitForState("idle end_turn")
             #expect(shell.states(of: child).last == end)
+        }
+    }
+
+    /// The terminal of a sub-agent is cancelled in the session that shows it, also
+    /// when the agent rests or is gone, and not in the one of its parent.
+    @Test(arguments: [false, true])
+    func aTerminalOfASubAgentIsCancelledInItsSession(isClosed: Bool) async throws {
+        try await ACPV2ShellSession.run { shell in
+            let session = shell.session
+            let handler = try await session.prompt("Go", id: 2)
+            let turn = try await session.played.nextRootTurn()
+            let agent = try await session.played.startAgent("Worker")
+            turn.finish("Done")
+            await handler.value
+            let child = session.childID(of: agent)
+            let agentID = try #require(agent.agentID)
+            let executor = shell.executor(agentID: agentID)
+            let call = shell.call("sleep 60")
+            await agent.emit(.toolCallStarted(call))
+            let result = try await shell.run(call, sessionID: "\(agentID)_session", on: executor)
+            await agent.emit(.toolCallCompleted(call, result))
+            let id = try #require(shell.terminalID(of: result))
+            if isClosed {
+                _ = try await session.played.runtime.closeAgent(id: agentID)
+            } else {
+                agent.finish("Built")
+            }
+            await shell.waitForState("idle end_turn [\(child)]")
+
+            #expect(try await shell.cancel(id, id: 3) == -32602)
+            #expect(try await shell.cancel(id, id: 4, in: "none#\(agentID)") == -32002)
+            #expect(try await shell.cancel(id, id: 5, in: child) == nil)
+            await shell.waitForState("idle end_turn")
+            #expect(shell.states(of: child).last == (isClosed ? "idle cancelled" : "idle end_turn"))
+            #expect(try await shell.cancel(id, id: 6, in: child) == -32602)
+            await executor.shutdown()
         }
     }
 

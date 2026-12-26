@@ -96,35 +96,7 @@ public enum AgentRuntimeLauncher {
             backendFactory: backendFactory,
             setupRequired: setupRequired
         )
-        let reader = StdioLineReader()
-        let lines = acpLineStream(reader: reader)
-
-        await withDiscardingTaskGroup { group in
-            for await line in lines {
-                let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmedLine.isEmpty else {
-                    continue
-                }
-                // A discarding group releases each child as soon as it finishes
-                // instead of retaining a result per handled line, so a long ACP
-                // session no longer grows an unbounded child list.
-                //
-                // addImmediateTask runs each child up to its first suspension
-                // point before the next line is dequeued, preserving the order
-                // in which ACP requests enter the bridge (e.g. a session/cancel
-                // read after session/prompt reaches the actor in that order).
-                group.addImmediateTask(name: "ZenCODE.ACP.handle-line") {
-                    await bridge.handleLine(trimmedLine)
-                }
-            }
-
-            // Input has ended (EOF or cancellation). Shut the bridge down while
-            // still inside the task group so handlers suspended on a host
-            // response (e.g. session/request_permission) are unblocked by
-            // writer.failAllPending() before the group's implicit barrier waits
-            // for its remaining children, which would otherwise hang.
-            await bridge.shutdown()
-        }
+        await bridge.serve(acpLineStream(reader: StdioLineReader()))
     }
 
     /// Produces ACP input lines without running the blocking stdin read on a

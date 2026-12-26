@@ -477,9 +477,9 @@ struct ACPSubAgentRowPresentation: Sendable {
     }
 
     private mutating func recordCall(of agentID: String, writtenAs update: JSONValue) {
-        guard let fields = update.objectValue, let id = fields["toolCallId"]?.acpStringValue else { return }
+        guard let fields = update.objectValue, let id = fields["toolCallId"]?.stringValue else { return }
         let index = openCalls.firstIndex { $0.id == id }
-        switch fields["status"]?.acpStringValue {
+        switch fields["status"]?.stringValue {
         case "completed", "failed", "cancelled":
             if let index {
                 openCalls.remove(at: index)

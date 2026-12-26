@@ -163,18 +163,27 @@ extension ZenCODEACPBridge {
         )
     }
 
-    /// Tells an ACP v2 client which of its MCP servers the session goes on
-    /// without. v1 has no such notice: only the log says it.
+    /// Tells a client that reads notices which of its MCP servers the session goes
+    /// on without. For any other only the log says it.
     func presentUnavailableMCPServers(_ names: [String], sessionID: String) async {
-        guard protocolVersion == .v2, !names.isEmpty, sessions[sessionID] != nil else {
+        guard clientReadsNotices, !names.isEmpty, sessions[sessionID] != nil else {
             return
         }
-        await writer.sendSessionUpdate(sessionID: sessionID, update: .object([
+        await writer.sendSessionUpdate(sessionID: sessionID, update: Self.warningNotice(
+            title: "MCP server unavailable",
+            description: "The session continues without \(names.joined(separator: ", "))."
+        ))
+    }
+
+    /// The `notice` of a problem the user should know of: live only, and only
+    /// for a client that reads it (``clientReadsNotices``).
+    static func warningNotice(title: String, description: String) -> JSONValue {
+        .object([
             "sessionUpdate": .string("notice"),
             "severity": .string("warning"),
-            "title": .string("MCP server unavailable"),
-            "description": .string("The session continues without \(names.joined(separator: ", ")).")
-        ]))
+            "title": .string(title),
+            "description": .string(description)
+        ])
     }
 
     /// Installs the MCP servers `params` provide and returns their tools: the

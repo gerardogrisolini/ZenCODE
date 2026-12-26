@@ -92,7 +92,12 @@ extension ZenCODEACPBridge {
         in session: SessionState,
         requiresMessaging: Bool = false
     ) -> Bool {
-        guard let allowedToolNames = session.allowedToolNames else { return true }
+        Self.subAgentsAreAvailable(to: session.allowedToolNames, requiresMessaging: requiresMessaging)
+    }
+
+    /// Whether a session with the grant `allowedToolNames` can delegate.
+    static func subAgentsAreAvailable(to allowedToolNames: Set<String>?, requiresMessaging: Bool = false) -> Bool {
+        guard let allowedToolNames else { return true }
         guard allowedToolNames.contains("agent.create"),
               allowedToolNames.contains("agent.wait") else {
             return false

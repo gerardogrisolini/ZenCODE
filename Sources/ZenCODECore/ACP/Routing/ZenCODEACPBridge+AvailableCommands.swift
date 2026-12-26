@@ -14,12 +14,20 @@ import ZenCODERuntime
 
 extension ZenCODEACPBridge {
     func availableCommandsUpdate(for session: SessionState) -> JSONValue {
+        .object([
+            "sessionUpdate": .string("available_commands_update"),
+            "availableCommands": Self.availableCommands(allowedToolNames: session.allowedToolNames)
+        ])
+    }
+
+    /// The commands of a session with the grant `allowedToolNames`.
+    static func availableCommands(allowedToolNames: Set<String>?) -> JSONValue {
         var commands: [JSONValue] = [.object([
             "name": .string("goal"),
             "description": .string("Work until the goal is complete or genuinely blocked"),
             "input": .object(["hint": .string("Goal to achieve")])
         ])]
-        if acpSubAgentsAreAvailable(in: session) {
+        if subAgentsAreAvailable(to: allowedToolNames) {
             commands.append(.object([
                 "name": .string("review"), "description": .string("Review with delegated agents"),
                 "input": .object(["hint": .string("Instructions or subcommand")])
@@ -28,7 +36,7 @@ extension ZenCODEACPBridge {
         // `/plan` starts a Planner discussion, which needs the messaging tools
         // as well: advertising it to a session that would refuse it only makes
         // the client offer a command that cannot run.
-        if acpSubAgentsAreAvailable(in: session, requiresMessaging: true) {
+        if subAgentsAreAvailable(to: allowedToolNames, requiresMessaging: true) {
             commands.append(.object([
                 "name": .string("plan"), "description": .string("Create or manage a plan"),
                 "input": .object(["hint": .string("Instructions or subcommand")])
@@ -57,14 +65,14 @@ extension ZenCODEACPBridge {
             "description": .string("List the installed prompt skills, and select them"),
             "input": .object(["hint": .string("all, none, a skill name or number, or install <url|path>")])
         ]))
-        if Self.isTelegramCommandVisible() {
+        if isTelegramCommandVisible() {
             commands.append(.object([
                 "name": .string("telegram"),
                 "description": .string("Telegram status, or turn it on/off for this session"),
                 "input": .object(["hint": .string("on or off")])
             ]))
         }
-        return .object(["sessionUpdate": .string("available_commands_update"), "availableCommands": .array(commands)])
+        return .array(commands)
     }
 
     func publishAvailableCommands(sessionID: String, epoch: UInt64) async {

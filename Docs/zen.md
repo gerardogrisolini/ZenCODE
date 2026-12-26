@@ -2664,7 +2664,20 @@ new model round or turn is a new message, and a block of thought is a message of
 its own. The answer of a command, the notices of the task-graph offer, and
 the file-change summary are each a message with an id of their own, never joined
 with the model's answer; their text is unchanged, trailing line breaks included,
-so a client that ignores `messageId` reads them as before.
+so a client that ignores `messageId` reads them as before. When a prompt carries
+data the model does not receive (audio, a binary `resource` that is not an image
+or a video, or anything larger than 20 MB), a message before the answer names it
+and says why, and the prompt goes on with the rest.
+
+A client reads two more things when it declares them, each as an object, in
+`clientCapabilities.session`. With `notices`, what the user should know of comes
+as a live `notice`: the data a prompt carried and the model does not receive,
+instead of the message above, and the MCP servers of `session/new`,
+`session/load`, or `session/resume` that could not be started, after the
+response. Without it only the log names those servers. With `compaction`, a
+`compaction_update` with the status `completed` marks each point of a turn where
+ZenCODE compacted the conversation to fit the context window. It has no summary,
+and a replay does not repeat the ones of the turns that ended.
 
 The session title (`session_info_update`) is born once, as in codex-acp: there
 is no placeholder (not the folder's name), the first prompt of the conversation
@@ -2672,6 +2685,32 @@ gives it (its first line, at most 80 characters), and the prompts after it never
 change it. A restored session that already has a title announces it once, after
 the reply of `session/load` or `session/resume`: the name it was saved under
 (the one `session/list` shows) or, without one, the title its first prompt gives.
+
+The client renames a session with `session/set_title` (`sessionId`, `title`), also
+while a prompt runs, and also one it did not open, when ACP saved it by itself.
+The response has the title as it was stored: on one line, without repeated
+spaces, cut to 80 characters (fewer when they take many bytes), and with ` (2)`,
+` (3)`, … when another session of the project has it. It is the name of the saved
+session, so `session/list` and `/sessions` show it, it is there after a restart,
+and no prompt changes it. The time of the last save stays. A session without
+turns has no file yet, and takes the title for its first save. An open session
+also gets a `session_info_update`. A blank title answers `-32602`; a session that
+does not exist, or that only you saved with `/sessions`, answers `-32002` with the
+id in `data.sessionId`; and one that a `session/load` or `session/resume` is
+opening answers `-32602`: retry after it.
+
+`session/options` tells the options of a session before the client opens it, and
+opens, starts, and saves nothing. With `cwd`, an absolute path, the response has
+the `configOptions` and the `modes` that `session/new` with the same parameters
+would answer; with a `sessionId` too, the ones of `session/load` or
+`session/resume`, and `-32002` for a session they would not find. The client then
+gives its choices in `configOptions` of `session/new`, `session/load`, or
+`session/resume`, an array of `{ "configId": …, "value": … }` applied in order: the
+model first, because it decides the thinking levels. They are for that session
+and are not saved as defaults, unlike the ones of `session/set_config_option`. A
+value the session cannot have is ignored, and so are all of them for an open
+session while a prompt runs: the `configOptions` of the response say what the
+session has. A malformed entry, or an option named twice, answers `-32602`.
 
 A request the agent still owes an answer to when a `session/close` ends the
 session it acts on — `_zencode/session/set_model`, `session/set_config_option`,
@@ -2829,7 +2868,8 @@ agent.
   `agent_message_chunk`; every tool call as the `tool_call` a live turn writes
   and its result as the completing `tool_call_update`, with the call's id,
   title, content, `rawInput`, and locations and the result's output and error
-  flag (a call the history never completed stays as announced). Each entry is a
+  flag (a call the history never completed is `failed`; one of the turn that is
+  running stays as announced, because it may still end). Each entry is a
   message with a deterministic `messageId` made of the session id and the
   position of the entry, so replaying the same history again gives the same
   ids and the same tool-call ids; `session/resume` replays nothing. In both
@@ -2855,7 +2895,8 @@ agent.
   slot, or MCP server is created, and no file is written. A session that the
   process still holds is replayed from memory.
 - **Listing.** `initialize` declares `additionalDirectories`, `close`, `delete`,
-  `list`, `resume`, and `systemPrompt` in `sessionCapabilities`. `session/list`
+  `list`, `options`, `resume`, `systemPrompt`, and `title` in
+  `sessionCapabilities`. `session/list`
   lists the sessions that ACP saved by itself, the ones `session/delete` deletes:
   one entry per session id, from
   the most recent of its saved sessions, with its `sessionId`, its `cwd` (the
@@ -2931,16 +2972,17 @@ or no model configured), the interactive setup does not start inside the ACP
 stream, and stdout still contains only JSON-RPC messages:
 
 - `initialize` responds normally with `authMethods` and an empty model list.
-- `session/new`, `session/load`, `session/resume`, `session/prompt`, and
-  `_zencode/model/preload` respond with the ACP error `auth_required` (code
+- `session/new`, `session/load`, `session/resume`, `session/options`,
+  `session/prompt`, and `_zencode/model/preload` respond with the ACP error `auth_required` (code
   `-32000`) and this message:
 
   ```text
   Authentication required: ZenCODE is not configured. Use the "Set up ZenCODE" terminal authentication method, or run `zen --setup` in a terminal.
   ```
 
-- `session/list` and `session/delete` respond as usual: they only read and
-  delete the saved sessions (see [Session History](#session-history)).
+- `session/list`, `session/set_title`, and `session/delete` respond as usual: they
+  only read, rename, and delete the saved sessions (see
+  [Session History](#session-history)).
 
 The configuration is not reloaded while the agent runs. After setup, the client
 must restart the agent; the `zencode-setup` flow does this by itself. If setup
@@ -3010,20 +3052,20 @@ differs as follows.
 - **Advertised.** `initialize` answers `protocolVersion: 2`, `info`,
   `authMethods`, `_meta.models`, and `capabilities.session`: `prompt` (`image`
   and `embeddedContext`), `mcp` (`stdio` and `http`), `delete`,
-  `additionalDirectories`, and `systemPrompt`.
+  `additionalDirectories`, `systemPrompt`, `options`, and `title`.
 - **Methods.** `initialize`, `auth/login`, `auth/logout`, `session/new`,
-  `session/resume`, `session/list`, `session/close`, `session/delete`,
-  `session/prompt`, `session/cancel`, `session/set_config_option`,
-  `$/cancel_request`, and the `_zencode/*` extensions. Any other method,
+  `session/resume`, `session/options`, `session/list`, `session/set_title`,
+  `session/close`, `session/delete`, `session/prompt`, `session/cancel`,
+  `session/set_config_option`, `terminal/cancel`, `$/cancel_request`, and the
+  `_zencode/*` extensions. Any other method,
   `session/load` and `session/set_mode` included, answers `-32601`. A
   `session/prompt` or `session/set_config_option` for a session that is not open
   on the connection, and a `session/resume` for one ZenCODE does not have,
   answer `-32002`; `session/cancel` ignores such a session. For the child session
-  of a sub-agent only `session/cancel` is accepted: any other request answers
-  `-32602`.
-- **Not offered.** There is no cancellation of a single tool call or terminal, no
-  `session/options`, `session/set_title`, or `auth/status`. There is no client
-  file system: ZenCODE reads and writes files on disk, and does not see what the
+  of a sub-agent only `session/cancel`, and `terminal/cancel` for a terminal it
+  shows, are accepted: any other request answers `-32602`.
+- **Not offered.** There is no cancellation of a single tool call, and no
+  `auth/status`. There is no client file system: ZenCODE reads and writes files on disk, and does not see what the
   editor has not saved. Audio prompts are refused.
 - **Sub-agents.** Each sub-agent is a child session, which a `subagent_update` of
   its parent announces with its name, its profile and task, and its directory.
@@ -3046,8 +3088,10 @@ differs as follows.
   `user_message` with the blocks as the client sent them and a `running` state.
   A prompt that cannot be prepared, such as one with content other than `text`,
   `resource_link`, `image`, or `resource`, answers a JSON-RPC error and adds no
-  message. After the answer, a turn never ends with a JSON-RPC error: it ends
-  with an `idle` state. Only a message to the live chat does not wait.
+  message. Data the model does not receive, a binary `resource` that is not an
+  image or a video or anything larger than 20 MB, is named in a `notice`. After
+  the answer, a turn never ends with a JSON-RPC error: it ends with an `idle`
+  state. Only a message to the live chat does not wait.
 - **Messages to the live chat.** A prompt that starts with `@` and a participant
   goes to the [live chat](#live-agent-chat) at once, as in the terminal and the
   app, also while a turn runs, which goes on undisturbed, and while Telegram
@@ -3099,14 +3143,20 @@ differs as follows.
   of the processes its agent left running. The list of a delegated coordinator
   names the sub-agents that one created.
 - **Background processes.** A process that `local.exec` starts with
-  `background: true` is a terminal the client only displays, in the session of the
-  agent that started it: that of a sub-agent is in its child session. The tool call that started it is `completed` and shows the terminal
-  in its `content`. A `terminal_update` gives the `command` and the `cwd`,
+  `background: true` is a terminal the client shows and can stop, in the session
+  of the agent that started it: that of a sub-agent is in its child session. The
+  tool call that started it is `completed` and shows the terminal in its
+  `content`. A `terminal_update` gives the `command` and the `cwd`,
   `terminal_output_chunk` the output as the process writes it, and a last
   `terminal_update` the `exitStatus`: the exit code, or the name of the signal.
   The process never waits for the client: when it writes faster than the output
   can be sent, a `terminal_update` replaces what the client holds with the last
-  256 KB. The sessions of a connection share one backend, and opening a session
+  256 KB. Until the process ends its `capabilities` have `cancel`, and
+  `terminal/cancel` (`sessionId`, `terminalId`) stops that process alone, also when
+  the sub-agent that started it rests or is closed. The empty response says that
+  the process was asked to stop, and the `exitStatus` that it did; a process that
+  ignores it is killed after a while. A terminal that has ended, or that the
+  session does not show, answers `-32602`. The sessions of a connection share one backend, and opening a session
   or running a turn with another model, agent, or working directory than the
   last one replaces it: that stops every process and every sub-agent that runs,
   whichever session started it, and their end is reported: a sub-agent is `idle`
@@ -3135,9 +3185,17 @@ differs as follows.
   its working directory. `mcpServers` and `additionalDirectories` are the
   complete lists: leaving one out asks for none. Each MCP server needs a `type`
   (`stdio` or `http`), a unique `name`, and for `stdio` an absolute `command`.
-  `configOptions` can give initial values: they are not saved as defaults, and
-  a value the session does not accept is ignored. A malformed parameter answers
-  `-32602`. An MCP server that cannot be started is reported with a `notice`.
+  `configOptions` can give initial values, `{ "configId": …, "type": "id", "value":
+  … }`: they are not saved as defaults, and a value the session does not accept is
+  ignored. `session/options` tells them before the session is open, as over v1,
+  with its `availableCommands` instead of the modes; the commands can change once
+  the MCP servers of the session run. A malformed parameter answers
+  `-32602`. An MCP server that cannot be started is reported with a `notice`. A
+  request cannot choose the agent, the tools, or the history: `agentId`,
+  `modelId`, `history`, and the other parameters that ACP does not define, which
+  v1 accepts, are ignored. A new session has the agent of `--agent` or
+  `ZENCODE_AGENT_NAME`, else the project's default, and a resumed one its own; the
+  model is a `configOptions` value. Every parameter has only its ACP name.
 - **Resume.** `session/resume` opens a saved session or synchronizes an open
   one; there is no `session/load`. Only `replayFrom: {"type": "start"}` replays
   the history: each message and tool call whole (`user_message`,

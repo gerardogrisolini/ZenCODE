@@ -26,6 +26,8 @@ struct ACPPromptTurn: Sendable {
 /// The request of a prompt turn, parsed.
 private struct ACPPreparedPrompt {
     let attachments: [AgentRuntimeAttachment]
+    /// See ``ACPPromptAttachmentPlan/omissions``.
+    var omittedAttachments: [String] = []
     /// The operator's own line, when the prompt has one.
     let operatorLine: String?
     /// The rendered prompt for an ordinary turn, with all of its context.
@@ -145,7 +147,7 @@ extension ZenCODEACPBridge {
 
     func sendStopReason(id: JSONValue?, _ reason: String) async {
         guard !isShutDown else { return }
-        await writer.sendResultIfRequest(id: id, result: JSONValue.acpValue(from: ["stopReason": reason]))
+        await writer.sendResultIfRequest(id: id, result: JSONValue(jsonObject: ["stopReason": reason]))
     }
 
     /// Runs one `session/prompt` turn that holds its reservation, in phases:
@@ -235,6 +237,7 @@ extension ZenCODEACPBridge {
         case let .finished(stopReason):
             return .stopped(stopReason: stopReason)
         case let .generate(prompt, purpose, routedSession):
+            await presentOmittedAttachments(prepared.omittedAttachments, sessionID: turn.sessionID)
             return try await executePromptTurn(
                 turn,
                 prompt: prompt,
@@ -305,6 +308,7 @@ extension ZenCODEACPBridge {
             : displayedSource
         return ACPPreparedPrompt(
             attachments: attachments,
+            omittedAttachments: attachmentPlan.omissions,
             operatorLine: operatorLine,
             normalPrompt: rawPromptText,
             visiblePromptText: visiblePromptText,

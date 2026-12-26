@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 24/12/26.
 //
 //  Reports the background processes of a session on ACP v2: each is a terminal
-//  the client only displays, listed in the `background` of the session's state
-//  while it runs. Nothing here runs on a v1 connection.
+//  the client displays and can cancel, listed in the `background` of the
+//  session's state while it runs. Nothing here runs on a v1 connection.
 //
 //  The processes belong to the runner, not to a turn or to a backend, so an
 //  observer of the session's incarnation follows them (``ACPSessionTerminals``):
@@ -113,6 +113,26 @@ extension ZenCODEACPBridge {
             children.setBackgroundTerminalIDs(liveIDs, agentID: agentID)
         }
         await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
+    }
+
+    /// `terminal/cancel`: stops the process of one terminal, of the session or of
+    /// a child session, and nothing else. The answer says that it was asked to:
+    /// its end is reported as any other, by the observer.
+    func cancelTerminalV2(id: JSONValue?, params: [String: Any]) async throws {
+        try ensureNotShutDown()
+        guard let sessionID = Self.sessionIDV2(from: params),
+              let terminalID = (params["terminalId"] as? String)?.nilIfBlank else {
+            throw ACPError.invalidParams("terminal/cancel requires params.sessionId and params.terminalId.")
+        }
+        let child = ACPChildSessionID.parse(sessionID)
+        guard let session = activeSessionV2(id: child?.rootSessionID ?? sessionID) else {
+            throw ACPError.sessionNotFound(sessionID)
+        }
+        guard let job = session.terminals.cancellableJob(ofTerminal: terminalID, agentID: child?.agentID) else {
+            throw ACPError.invalidParams("Terminal \(terminalID) does not run in session \(sessionID).")
+        }
+        await sessionRunner.execJobRegistry.stop(job, reason: "stopped by the user")
+        await writer.sendResultIfRequest(id: id, result: .object([:]))
     }
 
     /// Stops the background processes of the live incarnation `epoch` of

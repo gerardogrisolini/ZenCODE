@@ -206,6 +206,10 @@ struct ACPV2ChildReplayTests {
             let turn = try await session.played.nextAgentTurn()
             await turn.emit(.thought("Hm"))
             await turn.emit(.content(String(repeating: "a", count: 2_000)))
+            await turn.emit(.contextCompacted(DirectAgentContextCompaction(
+                trigger: .automatic, originalEstimatedTokenCount: 900, estimatedTokenCount: 100,
+                contextWindowTokens: 1_000, summarizedMessageCount: 8, keptRecentMessageCount: 2
+            )))
             await turn.run(Session.toolCall("done"), result: Session.toolResult)
             await turn.emit(.toolCallStarted(Session.toolCall("open")))
             // Unless the machine is slow, this text is not on the wire yet.
@@ -215,8 +219,8 @@ struct ACPV2ChildReplayTests {
             try await Self.resume(session, id: 4)
             let trace = session.trace(of: child, from: start)
             #expect(trace.first?.hasPrefix("message ") == true && trace.first?.hasSuffix("Go on") == true)
-            #expect(trace.dropFirst().filter { $0 != "whole text bb" }.prefix(6) == [
-                "whole thought Hm", "whole text \(String(repeating: "a", count: 2_000))",
+            #expect(trace.dropFirst().filter { $0 != "whole text bb" }.prefix(7) == [
+                "whole thought Hm", "whole text \(String(repeating: "a", count: 2_000))", "compaction completed",
                 "tool done completed", "tool open pending", "replay_complete", Self.notice,
             ])
             let tree = session.tree(from: start)

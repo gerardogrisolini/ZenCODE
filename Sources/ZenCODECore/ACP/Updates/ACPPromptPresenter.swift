@@ -103,6 +103,9 @@ struct ACPPromptPresenter: ChatSessionPresenter {
     /// The ACP version of the connection: a completion carries its diffs in
     /// that version's shape.
     let protocolVersion: ACPProtocolVersion
+    /// Whether the client is told of a compaction
+    /// (``ZenCODEACPBridge/clientReadsCompactions``).
+    let presentsCompactions: Bool
 
     init(
         sessionID: String,
@@ -114,7 +117,8 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         presentSharedChatMessages: @escaping @Sendable () async -> Void,
         presentedToolCalls: ACPPresentedToolCalls = ACPPresentedToolCalls(),
         toolCallDidChange: @escaping @Sendable (DirectAgentToolCall, Bool) async -> Void = { _, _ in },
-        protocolVersion: ACPProtocolVersion = .v1
+        protocolVersion: ACPProtocolVersion = .v1,
+        presentsCompactions: Bool = false
     ) {
         self.sessionID = sessionID
         self.workspaceURL = workspaceURL
@@ -126,6 +130,7 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         self.presentedToolCalls = presentedToolCalls
         self.toolCallDidChange = toolCallDidChange
         self.protocolVersion = protocolVersion
+        self.presentsCompactions = presentsCompactions
     }
 
     /// Writes `update`, and calls `onWritten` once it is written: never when
@@ -246,6 +251,12 @@ struct ACPPromptPresenter: ChatSessionPresenter {
         await presentSharedChatMessages()
     }
 
+    /// The runtime compacted the conversation: the client marks the point.
+    func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async {
+        guard presentsCompactions else { return }
+        await send(ZenCODEACPBridge.compactionUpdate())
+    }
+
     func presentTurnEnded(_ outcome: DirectAgentTurnOutcome) async {
         await finishThought()
     }
@@ -302,6 +313,17 @@ struct ACPSilentPresenter: ChatSessionPresenter {
 }
 
 extension ZenCODEACPBridge {
+    /// The `compaction_update` of a compaction that is over: the runtime tells of
+    /// it then, and it cannot fail. Without the summary, which is what the model
+    /// reads and no text for the user.
+    static func compactionUpdate() -> JSONValue {
+        .object([
+            "sessionUpdate": .string("compaction_update"),
+            "compactionId": .string(newMessageID()),
+            "status": .string("completed")
+        ])
+    }
+
     /// The `agent_message_chunk` of a `/goal` workflow notice: the text the
     /// terminal writes (``ChatSessionNoticeText/text(for:)``), as a message
     /// of its own. Clients may append it to the text before it, so it opens

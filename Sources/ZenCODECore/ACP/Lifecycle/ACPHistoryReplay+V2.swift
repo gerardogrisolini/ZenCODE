@@ -116,7 +116,7 @@ extension ACPHistoryReplay {
             }
             fields["sessionUpdate"] = "tool_call_update"
             fields["toolCallId"] = toolCallID
-            return JSONValue.acpValue(from: fields)
+            return JSONValue(jsonObject: fields)
         }
     }
 }

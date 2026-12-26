@@ -203,6 +203,7 @@ struct ACPV2SetupConnection: Sendable {
     init(
         workspace: URL,
         version: ACPProtocolVersion = .v2,
+        capabilities: [String: Any] = [:],
         configuration: AgentConfiguration? = nil
     ) async throws {
         self.workspace = workspace
@@ -219,6 +220,7 @@ struct ACPV2SetupConnection: Sendable {
         )
         await request("initialize", [
             "protocolVersion": version.rawValue,
+            version == .v1 ? "clientCapabilities" : "capabilities": capabilities,
             "info": ["name": "client", "version": "1"]
         ])
     }

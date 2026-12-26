@@ -232,6 +232,12 @@ public actor ZenCODEACPBridge {
     var didLogOut = false
     /// Explicit form elicitation support advertised by initialize.
     var clientSupportsFormElicitation = false
+    /// Whether the client shows a live `notice`: on ACP v2 always, and on v1 when
+    /// it declared `clientCapabilities.session.notices`.
+    var clientReadsNotices = false
+    /// Whether the client shows a `compaction_update`: on ACP v2 always, and on
+    /// v1 when it declared `clientCapabilities.session.compaction`.
+    var clientReadsCompactions = false
     /// The container every ACP session runs in: one slot per session, whose
     /// incarnation owns the controller, the epoch, and the prompt
     /// reservation (see ``ChatSessionHost``). The host also owns the runner,

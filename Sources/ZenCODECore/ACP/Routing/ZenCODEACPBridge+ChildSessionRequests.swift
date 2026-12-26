@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 25/12/26.
 //
 //  What a client that reads child sessions can send for the one of a delegated
-//  agent: a `session/cancel`, and nothing else. A child is the agent's own to run,
-//  and the client writes to it through the session
+//  agent: a `session/cancel`, on ACP v2 the `terminal/cancel` of a terminal it shows
+//  (`ZenCODEACPBridge+SessionTerminals.swift`), and nothing else. A child is the
+//  agent's own to run, and the client writes to it through the session
 //  (`ZenCODEACPBridge+SharedChatMention.swift`), on ACP v2. To any other client the
 //  form of the id means nothing.
 //
@@ -20,8 +21,14 @@ extension ZenCODEACPBridge {
     /// gone or never was: the form of the id is reserved (``ACPChildSessionID``),
     /// so no session to open can have it.
     func refuseChildSession(in params: [String: Any], of method: String) throws {
-        guard method != "session/cancel",
-              Self.sessionID(from: params).flatMap(ACPChildSessionID.parse) != nil else { return }
+        let sessionID: String?
+        if protocolVersion == .v2 {
+            guard method != "terminal/cancel" else { return }
+            sessionID = Self.sessionIDV2(from: params)
+        } else {
+            sessionID = Self.sessionID(from: params)
+        }
+        guard method != "session/cancel", sessionID.flatMap(ACPChildSessionID.parse) != nil else { return }
         throw ACPError.invalidParams("\(method) is not available for the session of a sub-agent.")
     }
 

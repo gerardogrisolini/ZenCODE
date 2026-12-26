@@ -346,7 +346,8 @@ extension ZenCODEACPBridge {
     /// each image the history holds, a block its `agent_thought_chunk` and
     /// `agent_message_chunk`, a tool call its `tool_call` and its result the
     /// completing `tool_call_update`; system messages and the session context
-    /// are not replayed.
+    /// are not replayed. A tool call without a result was interrupted, unless
+    /// `isLastTurnRunning` and it belongs to the last turn.
     ///
     /// Every replayed entry is a message of its own, with the deterministic
     /// `messageId` ``replayMessageID(sessionID:index:)``, derived from the
@@ -358,7 +359,10 @@ extension ZenCODEACPBridge {
     /// (`AgentCoreSessionRunner.knownToolDescriptorLookup(sessionID:)`), which
     /// never starts a tool discovery or a backend. The updates are built and
     /// written one at a time, so an image is encoded only when it is written.
-    public func replaySessionHistory(_ snapshot: AgentRuntimeSessionSnapshot) async {
+    public func replaySessionHistory(
+        _ snapshot: AgentRuntimeSessionSnapshot,
+        isLastTurnRunning: Bool = false
+    ) async {
         let session = sessions[snapshot.sessionID]
         // The workspace a live turn resolves tool locations against.
         let workingDirectory = URL(fileURLWithPath: session?.cwd ?? snapshot.workingDirectoryPath)
@@ -366,6 +370,10 @@ extension ZenCODEACPBridge {
             history: snapshot.history,
             sessionID: snapshot.sessionID,
             displayTexts: session?.promptDisplayTexts ?? [:]
+        )
+        let interruptedToolCallIDs = ACPHistoryReplay.interruptedToolCallIDs(
+            in: entries,
+            isLastTurnRunning: isLastTurnRunning
         )
         for entry in entries {
             // Looking up descriptors and writing each update can suspend. Never
@@ -375,7 +383,8 @@ extension ZenCODEACPBridge {
                 sessionID: snapshot.sessionID,
                 update: ACPHistoryReplay.update(
                     for: entry,
-                    workingDirectory: workingDirectory
+                    workingDirectory: workingDirectory,
+                    interruptedToolCallIDs: interruptedToolCallIDs
                 )
             )
         }
