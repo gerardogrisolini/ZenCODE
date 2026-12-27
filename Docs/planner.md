@@ -21,18 +21,23 @@ Each point states:
 - a separate line beginning `Dependencies:`, followed by prerequisite point numbers or `none`.
 
 The plan begins with `Specifiche concordate` and then its numbered
-`Implementation plan`. The plan avoids generic formulations, placeholders, repetition, alternatives,
+`Implementation plan`. The runtime reads this format strictly: both headings are
+written exactly like this, each alone on its line, not translated and not in
+bold (a leading `#` is accepted); lists inside a point use bullets, not numbers;
+and the `Dependencies:` line has no bullet or bold. A plan that breaks these
+rules loses its separate points, and without a recognized heading it is not
+taken for a plan (see [How Delegation Works](#how-delegation-works)).
+
+The plan avoids generic formulations, placeholders, repetition, alternatives,
 and decisions left to the implementer. It omits context summaries, generic
 background, non-pertinent sections, and detail that does not change
 implementation; it uses the fewest points and words that preserve implementation
 certainty. It resolves needed decisions from the workspace and conversation; when
 one is genuinely blocking, it asks one focused question rather than guessing. It
-includes risks, open questions, persistence, compatibility, security,
-concurrency, and other cross-cutting details only when they are pertinent to the
-requested work.
+includes non-goals, risks, persistence, compatibility, security, concurrency, and
+other cross-cutting details only when they are pertinent to the requested work.
 Dependencies form a minimum-safe-edge DAG; independent points remain parallel
-where that has a real latency or ownership benefit. The plan also indicates
-when to run `/review` after implementation.
+where that has a real latency or ownership benefit.
 
 When the work is too large for one coherent plan, the Planner decides on its own
 to author several plans to be executed in sequence. The final output is then one

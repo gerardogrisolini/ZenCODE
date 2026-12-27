@@ -29,45 +29,29 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
     /// The canonical policy for selecting a delegated agent and one of its
     /// authorized model bindings, when configured, from task complexity.
     public static let agentSelectionPolicy =
-        "Determine the task type and required tools before comparing capability. "
-        + "Exclude profiles whose stated role or constraints are incompatible, and do not "
-        + "delegate when the effective tool grant cannot perform the work. For a compatible "
-        + "profile with configured bindings, choose only one of its authorized model bindings: "
-        + "use the lowest-capability binding that is greater than or equal to task complexity. If none meets the "
-        + "complexity, use that profile's highest-capability binding and explicitly report the "
-        + "capability gap. For a profile without bindings, omit model in agent.create to inherit "
-        + "the main session model and provider; do not invent a binding or capability rating. "
-        + "Never select a profile or model binding by capability alone."
+        "Exclude the profiles whose role, constraints, or tools do not fit the task. Within a "
+        + "compatible profile, use the binding with the lowest capability that is at least the "
+        + "task complexity; if none reaches it, use the highest one and report the gap."
 
     /// The canonical policy that treats configured model bindings as a cost
     /// signal when deciding between direct execution and delegation. It applies
     /// to every direct-versus-delegate decision, inside or outside a task graph.
     public static let delegationCostPolicy =
-        "Configured bindings are also a cost ladder: a lower capability is a cheaper model, "
-        + "and direct work spends the main session model, normally the top of that ladder. "
-        + "When a role/tool-compatible profile exposes a binding whose capability is lower than "
-        + "the main session model and still meets the task complexity, delegate the task to the "
-        + "cheapest sufficient binding even when direct execution would be faster; keep "
-        + "coordination (including live steering through the shared chat), a precise brief "
-        + "(files, constraints, acceptance criteria), and validation of the result for yourself. Only complexity-1 work whose context is already "
-        + "in hand stays direct. When no compatible profile has bindings, delegation saves nothing: "
-        + "work directly unless real parallelism, separate ownership, or a different tool grant "
-        + "justifies a sub-agent."
+        "Bindings are a cost ladder, and direct work spends the main session model, normally the "
+        + "most expensive: when a cheaper binding is sufficient, delegate to it even if direct "
+        + "work would be faster, and keep the brief (files, constraints, acceptance criteria), "
+        + "coordination, and validation for yourself. Only complexity-1 work whose context is "
+        + "already in hand stays direct. When no compatible profile has bindings, work directly "
+        + "unless real parallelism, separate ownership, or a different tool grant justifies a "
+        + "sub-agent."
 
-    /// The canonical coordinator policy for the shared chat (`agent.message`).
-    /// The chat is the standard coordination channel; the only technical limit
-    /// is that a closed attempt cannot resume implementation.
+    /// The canonical coordinator policy for the shared chat (`agent.message`),
+    /// beyond what the `agent.message` and `agent.wait` descriptions say.
     public static let collaborationPolicy =
-        "Collaboration policy: the shared chat (agent.message) is the standard channel to "
-        + "coordinate delegated agents; prefer it to guessing or waiting silently. Answer a "
-        + "sub-agent's question immediately and precisely, then call agent.wait again; it "
-        + "returns early when chat messages are waiting for you. Steer agents in chat while "
-        + "their work is in progress instead of waiting for it to finish, and forward to "
-        + "parallel agents the information that concerns them. Sub-agents stop and wait for "
-        + "your reply when they hit an ambiguity or a decision outside their brief, and they "
-        + "do not send progress reports. Use the chat to clarify, steer, and query agents, "
-        + "including standby ones, for example to learn what an agent did before deciding on a "
-        + "retry; a closed attempt cannot resume implementation."
+        "Collaboration policy: coordinate delegated agents through the shared chat "
+        + "(agent.message). A sub-agent that asks a question stops until you reply: answer at "
+        + "once, then call agent.wait again. Correct agents while they work instead of waiting "
+        + "for the end, and forward to parallel agents what concerns them."
 
     public let id: String
     public var title: String

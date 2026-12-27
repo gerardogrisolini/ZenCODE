@@ -10,6 +10,36 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- The rule that limits the tests an agent writes on its own is now in the
+  recommended instructions of the Developer profile, and the other agents no
+  longer receive it. An existing Developer profile keeps its instructions: to
+  get the rule, run `zen --setup` and choose `Use recommended instructions`.
+- The system prompt is shorter: the general *Tool rules* and *Coding workflow*
+  instructions are gone, because the tool descriptions, the agent profiles, and
+  the default `~/.zencode/AGENTS.md` already cover most of them. The rule to
+  preserve unrelated user changes stays in the prompt of every agent. The
+  sections about tasks, delegation, the shared chat, skills, the response
+  language, the working directory, missing tools, and memory keep their rules
+  but no longer repeat what the tool descriptions say.
+- The prompts of `/goal` are shorter too: they keep the completion contract and
+  the rules, also when a goal resumes, and refer to the delegation policy of the
+  session instead of repeating it.
+- The prompt of `/review` is shorter and no longer repeats its rules. It keeps
+  the ones about untrusted data, validation evidence, and what could not be
+  inspected. When a plan or a task graph is reviewed together with tracked
+  changes, it always asks for a separate Reviewer for each of the two.
+- The recommended instructions of the Planner profile are shorter and state the
+  exact format that ZenCODE reads: headings not translated and not in bold, no
+  numbered lists inside a point, and a plain `Dependencies:` line. A plan that
+  breaks it loses its separate tasks. An existing Planner profile keeps its
+  instructions: to get the new ones, run `zen --setup` and choose
+  `Use recommended instructions`.
+- An agent no longer reads two opposite rules about delegating to profiles
+  without model bindings: it works directly unless parallel work, separate
+  ownership, or a different set of tools justifies a sub-agent.
+
 ### Fixed
 
 - **Anthropic API (with a key):** requests now use Anthropic's prompt cache. The

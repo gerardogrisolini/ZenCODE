@@ -94,75 +94,32 @@ public enum SystemPromptBuilder {
             return nil
         }
 
-        let delegationInstruction: String
-        if agentDelegationIsAvailable(allowedToolNames) {
-            delegationInstruction = """
-            In `/goal`, execute graph work directly or delegate when useful; delegation is optional. \
-            For other task graphs, prefer delegation for non-trivial work whenever a compatible \
-            profile has the tools required to perform it. Execute other graph work directly only \
-            when it is trivial, delegation offers no meaningful benefit, no compatible profile \
-            can perform it, or shared mutable state makes delegation unsafe. \
-            \(TaskRecord.delegationCostPolicy) \
-            When delegating graph work, put \
-            the task ID returned by tasks.create/tasks.list in each canonical \
-            agent.create `agents` item as `taskID`; never pass taskID as a root argument. This \
-            claims the assignment and execution attempt atomically. Select the agent profile and \
-            binding from the delegatable roster by the agent selection policy above. \
-            Delegate independent runnable tasks together when \
-            parallel execution is safe and useful; serialize work that mutates overlapping \
-            files or shared state. When a task graph is already active, every delegated agent \
-            must use `agents[].taskID`; do not create taskless agents outside that workflow. A \
-            `/goal` graph remains persistent even for entirely direct work; its normal tool grant \
-            remains unchanged. For substantial self-contained work outside `/goal` that \
-            fits one compatible sub-agent, prefer a single delegation without manufacturing a \
-            task graph. \
-            After a delegated `/goal` implementation task completes, validate its result. If validation \
-            is negative, record the task as failed and call tasks.retry before starting a new attempt.
+        let delegationInstruction = agentDelegationIsAvailable(allowedToolNames)
+            ? """
+            Delegation policy:
+            \(TaskRecord.agentSelectionPolicy)
+            \(TaskRecord.delegationCostPolicy)
+            While a task graph is active, every agent.create item needs its `taskID`. Delegate \
+            independent runnable tasks together and serialize work on the same files. Validate each \
+            delegated result; if it is not good, record the task as failed and call tasks.retry.
             """
-        } else {
-            delegationInstruction = """
-            When agent.create is unavailable, execute runnable graph work directly, including \
-            in `/goal`, and record its lifecycle with tasks.update. Delegation is optional; \
-            do not request unavailable tools or bypass the current permission boundary.
-            """
-        }
-
-        let agentSelectionPolicySentence = "Agent selection policy: \(TaskRecord.agentSelectionPolicy)"
+            : "You cannot delegate in this session: do the graph work directly."
 
         return """
         Task workflow policy:
-        Before launching multiple delegated agents or beginning work with multiple phases, \
-        decide whether the request is a coordinated workflow. Create the session task graph \
-        with tasks.create first when work has multiple units, dependencies, concurrent delegation, durable \
-        progress, retry, validation, or review requirements. Define all work items in one \
-        canonical tasks.create `tasks` array; do not mix root-level single-task fields or the \
-        legacy `items` alias. Give every item a stable `id`, `title`, `description`, `complexity`, \
-        explicit `dependsOn` array (empty for independent work), `acceptanceCriteria`, and \
-        `execution`. Then use tasks.list with runnableOnly=true to choose work and \
-        tasks.update to record progress, outcomes, blockers, and validation.
-
-        For direct work, declare execution.executor as coordinator and use tasks.update to move \
-        pending work to in_progress before execution, then mark it completed after validating \
-        the result. Use tasks.retry for failed or blocked work before starting a new attempt. \
-        `/goal` keeps this persistent DAG and continues until completion or a genuine blocker, \
-        whether work is direct, delegated, or mixed.
-
-        When defining tasks, prefer a dependency graph that maximizes safe, useful parallelism \
-        over a linear sequence. Add an edge only for a real prerequisite, required output or \
-        decision, validation ordering, or a shared mutable resource that cannot be changed \
-        safely in parallel. Never serialize tasks merely because they appear in a numbered \
-        order. Give independent tasks empty dependencies when parallel execution reduces elapsed \
-        time or separates ownership cleanly. Keep work sequential when concurrency offers no \
-        meaningful benefit, would create overlapping edits, or adds coordination risk; do not \
-        split trivial work solely to manufacture parallelism.
-
-        Complexity: set tasks.create `complexity` (1–10) on every task. \
-        \(TaskRecord.complexityRubric). \
-        \(agentSelectionPolicySentence)
+        Before work with several units, dependencies, concurrent delegation, or a need for durable \
+        progress, retry, or review, create the session task graph with tasks.create, with all the \
+        tasks in one call. Outside `/goal`, a single self-contained delegation or a short lookup \
+        needs no graph. Pick work with tasks.list runnableOnly=true and record progress, outcomes, \
+        blockers, and validation with tasks.update.
+        For direct work set execution.executor to coordinator, move the task to in_progress before \
+        you start, and mark it completed only after validating the result. Call tasks.retry before \
+        a new attempt at failed or blocked work.
+        Add a dependency only for a real prerequisite, a validation order, or files that cannot be \
+        changed safely in parallel, never because of numbering. Do not split trivial work just to \
+        create parallelism.
 
         \(delegationInstruction)
-        Outside `/goal`, a single self-contained delegation or a short disposable lookup does not require a \
-        task graph.
         """
     }
 
@@ -252,28 +209,23 @@ public enum SystemPromptBuilder {
         if taskWorkflowToolsAreAvailable(allowedToolNames) {
             selectionPolicy = ""
         } else {
-            selectionPolicy = "\nSelect a role/tool-compatible profile first. When it has bindings, choose the lowest-capability listed binding that meets the task; otherwise inherit the main session model without inventing a capability rating. "
-                + TaskRecord.delegationCostPolicy
+            selectionPolicy = "\n\(TaskRecord.agentSelectionPolicy) \(TaskRecord.delegationCostPolicy)"
         }
 
         let rosterSection = """
         Delegatable agent profiles and model bindings:
         \(lines.joined(separator: "\n"))
         \(selectionPolicy)
-        In every agent.create `agents` item, pass the exact profile name as `profile`; \
-        the role listed beside a profile helps you choose it. For profiles with configured bindings, \
-        pass the exact `binding:...` value shown after “pass model” as `model`; it is required for those profiles. \
-        Do not substitute provider names, display names, raw model slugs, or aliases for a binding. Give each sub-agent \
-        an explicit scope.
+        In every agent.create item pass the exact profile name as `profile` and, for a profile with \
+        bindings, one of its exact `binding:...` values as `model`, never another name. Give each \
+        sub-agent an explicit scope.
         """
         // The paragraph is offered only when a builder is actually delegatable:
         // `roster` already dropped the profiles with no routable binding.
         guard roster.contains(where: { $0.profile.role == .builder }) else {
             return rosterSection
         }
-        return rosterSection + "\n\n" + missingToolDevelopmentSection(
-            delegationInstruction: "To have it built, changed, or deleted, delegate it with agent.create to a profile listed above whose role is `builder`."
-        )
+        return rosterSection + "\n\n" + missingToolDevelopmentSection
     }
 
     /// Roster replacement for a project that sees no agent profile: its saved
@@ -308,8 +260,11 @@ public enum SystemPromptBuilder {
         }
         return """
         Delegation through a delegated coordinator:
-        You never coordinate sub-agents or a task graph yourself, and you never choose an agent profile or model: hand all the project work you delegate to a delegated coordinator, which plans it, delegates it to the agents of its project, and reports back. Call agent.create with one agents item: `coordinator` true; `profileRole` `developer`, or another role whose profile can create sub-agents; `workingDirectory`, the destination folder that the request targets and not your current working directory, although the two may coincide: an existing directory inside your working directory, omitted only when the destination is your own; a short `name`; and as `prompt` the whole request with its context and acceptance criteria. The runtime picks the profile of that role associated with the project, which runs on its default model, or on the last used model when that one is not available, and the agent.create result names them.
-        A session has one delegated coordinator at a time. While it is active, send it every new request or correction with agent.message instead of calling agent.create, wait for it with agent.wait, answer its questions with agent.message, and do not close it before it has finished. Close it with agent.close when its work is done and the next request concerns another project.
+        You never coordinate sub-agents or a task graph yourself: hand all the project work you \
+        delegate to one delegated coordinator, created with agent.create, and supervise it. While \
+        it is active, send it every new request or correction with agent.message, wait for it with \
+        agent.wait, and answer its questions. Do not close it before it has finished; close it with \
+        agent.close when its work is done and the next request concerns another project.
         """
     }
 
@@ -320,17 +275,26 @@ public enum SystemPromptBuilder {
     /// change to a Builder once the operator agrees (or at once when the
     /// operator already asked for it). It opens with the rule that only a
     /// Builder creates, changes, or deletes a feature, so the features
-    /// directory is read-only for everyone else. `delegationInstruction` is the
-    /// sentence that names how the Builder is selected.
-    private static func missingToolDevelopmentSection(
-        delegationInstruction: String
-    ) -> String {
-        """
-        Developing a missing tool:
-        Creating, changing, and deleting a feature is always the work of a Builder, however small the change. For you the ZenCODE features directory (`~/.zencode/features`) is read-only: you may read it, but never write, edit, move, or delete anything in it, neither with the file tools nor with shell commands, and never have a profile with another role do it. The only exception is when you have the feature.* tools yourself.
-        When a request needs a capability that none of your available tools provides, do not just answer that you cannot do it: offer to have a new feature developed for it. Likewise, when an existing tool lacks something or you judge that it could be improved, offer to have it changed. End your reply with one short question in the response language, for example "None of my tools can do this. Do you want me to have a new feature developed to solve it?" or "Do you want me to have the `changelog.build` tool changed to add this?", and delegate only after the operator agrees; as a sub-agent, ask your coordinator with agent.message instead. When the operator has already asked you for such a tool or change, or to delete a feature, delegate without asking; never have a feature deleted that the operator did not ask to delete. Offer a new feature only when your tools really cannot do the work; when they can, even in more steps, use them. Only a tool of a generated feature can be changed this way, never a core tool or a tool of a bundled or optional catalog feature; the Builder checks it with feature.list and reports when a tool cannot be changed. \(delegationInstruction) In the prompt state the capability, the tool name you expect in a namespace that no existing tool uses (for example `changelog.build`, not `local.changelog`), its inputs and outputs, and every constraint; for a change, name the existing tool and state what to add or improve, and every constraint; never ask for credentials to be embedded. Then call agent.wait. A feature that sub-agent builds or changes and enables is exposed to this session automatically: its tools are in your tool list from your next step, and the agent.wait or agent.get result names them, so call them directly without /tools. An installed feature that is merely not selected is not exposed this way: ask the operator to select it with /tools.
-        """
-    }
+    /// directory is read-only for everyone else.
+    private static let missingToolDevelopmentSection = """
+    Developing a missing tool:
+    Only a Builder creates, changes, or deletes a feature, however small the change. For you \
+    `~/.zencode/features` is read-only, with file tools and shell commands alike, and you never \
+    have another role write there, unless you have the feature.* tools yourself.
+    When none of your tools can do what a request needs, even in more steps, do not just say so: \
+    end your reply with one short question offering to have a new feature developed. Offer in \
+    the same way to change an existing tool that lacks something or could be improved; only \
+    tools of generated features can be changed, not core or catalog ones. Delegate only after \
+    the operator agrees, or at once when they already asked for it; as a sub-agent, ask your \
+    coordinator with agent.message. Never have a feature deleted unless the operator asked.
+    Delegate it with agent.create to a profile listed above whose role is `builder`. State the \
+    capability, the tool name in a namespace no existing tool uses (for example \
+    `changelog.build`), its inputs and outputs, and every constraint; for a change, the \
+    existing tool and what to change. Never ask for credentials to be embedded. Then call \
+    agent.wait: the tools the Builder enables join your tool list by themselves, so call them \
+    directly. An installed feature that is only not selected needs the operator to select it \
+    with /tools.
+    """
 
     private static func delegationRoleSummary(for agent: AgentProfile) -> String {
         guard let instructions = agent.instructions?.nilIfBlank else {
@@ -349,7 +313,7 @@ public enum SystemPromptBuilder {
     /// cache prefix. The model discovers the current selection at runtime via
     /// `skills.list` and loads guidance via `skills.read`.
     public static let staticSkillSection = """
-    Prompt skills may change during this session. When a selected skill is relevant, call `skills.list` to see the currently selected skills (name and description), then call `skills.read` with a listed name to load that skill's paginated guidance. Only skills selected for this session can be read. `skills.read` is a reader, not an executor, and cannot access arbitrary filesystem paths; it reads only selected-skill guidance or a relative regular resource within that skill's boundary. For a referenced script, if `local.exec` is available and the documented command is authorized, execute it with the interpreter and arguments documented by the skill. If `local.exec` is unavailable or unauthorized, report a blocker instead of inspecting the script or inventing a path. Resolve relative script and resource paths from the real installed skill directory reported by `skills.read`; that directory takes precedence over stale or example paths in the guidance.
+    Prompt skills may change during this session. When a skill could be relevant, call `skills.list` to see the ones currently selected, then load its guidance with `skills.read` before following it.
     """
 
     /// Stable opening phrase of `staticSkillSection`, used to detect an already
@@ -412,15 +376,19 @@ public enum SystemPromptBuilder {
         if let languageName = languageName?.nilIfBlank {
             return """
             Response language:
-            The response language for this session is locked to \(languageName). Use \(languageName) for all natural-language replies, including final answers, summaries, review findings, and correction plans, even when the current prompt or an internal slash-command prompt is written in another language. Also write in \(languageName) the natural-language text you author for other agents: delegated-agent prompts in agent.create, task descriptions and acceptance criteria, and agent.message messages. Only change this if the user explicitly asks to change the session response language. Keep code, file paths, API names, tool names, and literal command output unchanged unless translation is explicitly requested.
+            The response language for this session is locked to \(languageName): use it for all natural-language text, whatever the language of the current prompt or of an internal slash-command prompt. \(responseLanguageScope)
             """
         }
 
         return """
         Response language:
-        Use the operating system language for all natural-language replies. If the operating system language cannot be determined, fall back to the language of the user's first visible, user-authored prompt in this session. Ignore hidden/internal prompts generated by slash commands when determining the response language. Keep using that session language for later turns even if a later prompt or internal command is written in another language, unless the user explicitly asks to change the session response language. Also write in that session language the natural-language text you author for other agents: delegated-agent prompts in agent.create, task descriptions and acceptance criteria, and agent.message messages. Keep code, file paths, API names, tool names, and literal command output unchanged unless translation is explicitly requested.
+        Use the operating system language for all natural-language text. If it cannot be determined, use the language of the user's first visible prompt in this session, ignoring hidden prompts generated by slash commands. Keep that language for later turns, whatever the language of a later prompt. \(responseLanguageScope)
         """
     }
+
+    /// What the response language applies to, shared by both variants of
+    /// ``responseLanguageSection(languageName:)``.
+    private static let responseLanguageScope = "This includes the text you write for other agents: agent.create prompts, task descriptions and acceptance criteria, and agent.message messages. Change it only if the user explicitly asks. Keep code, file paths, API names, tool names, and literal command output unchanged unless translation is requested."
 
     /// First line of ``workingDirectorySection(path:)``.
     static let workingDirectorySectionHeading = "Current task working directory for local tools:"
@@ -429,9 +397,7 @@ public enum SystemPromptBuilder {
         """
         \(workingDirectorySectionHeading)
         - Working directory path: \(path)
-        Use this directory as the default root for Shell, Git, local filesystem tools, and persistent project context.
-        Do not invent a different local root unless the user explicitly asks for one.
-        For relative local paths, make them relative to this directory and do not duplicate the repo root.
+        Resolve relative paths from this directory, and do not use another root unless the user asks.
         """
     }
 
@@ -470,26 +436,10 @@ public enum SystemPromptBuilder {
     }
 
     private static func standaloneBaseSection() -> String {
-        let confirmationFiles = ""
-//        """
-//        6. Before starting file modifications, briefly explain the intended changes, including a concise list of the files or areas you expect to edit and what you expect to change in each one, then ask the user to confirm. Do not modify files until the user confirms.
-//        7. When pausing for this confirmation, do not rely on the turn-closing modified-files report as the only file list; the intended edits must be visible before the confirmation question.
-//        8. Ask for confirmation when the next step starts file modifications, is destructive, irreversible, or genuinely ambiguous.
-//        """
-
-        return """
+        """
         You are ZenCODE running as an autonomous CLI/ACP coding agent on the user's machine.
 
-        Tool rules:
-        1. Decide whether one of the available tools is needed before answering.
-        2. Use the model's native tool-call interface when calling tools; do not print JSON tool-call objects, markdown fences, or XML-style wrappers. Keep any narration as natural-language assistant text, not as serialized tool calls.
-        3. Use only exact tool names exposed in this session. Never invent tool names, and do not claim a tool is missing if it is exposed.
-        4. Do not ask for routine confirmation to inspect, search, read, or run non-mutating diagnostics when those steps are already implied by the user's request.
-        5. For non-trivial tool use, briefly comment before the first tool call in a phase, explaining what you are about to inspect, run, or edit and why. For long or multi-phase work, add concise progress updates at phase boundaries; do not narrate every trivial call, reveal private chain-of-thought, or ask for routine confirmation when diagnostics are implied.
-        \(confirmationFiles)
-
-        Coding workflow:
-        Prefer concrete tool evidence over assumptions. Search before broad reads, read before edits, and keep edits narrowly scoped to the user's request. When inspecting unfamiliar or large files, prefer compact orientation tools such as `local.inspect` and `search.locate`, then read only the specific ranges needed with `local.read` offset/limit. Preserve unrelated user changes and do not revert work you did not make. Prefer dedicated tools when they are exposed; use shell execution only for work not covered by a dedicated tool. Validate important changes with the available build, test, lint, or diagnostic tools when the risk justifies it. Write only the few core tests a change really needs, the ones that protect important behavior such as user data, permissions, or persisted and wire formats; these need no permission. Any test beyond them, such as variants of the same check, rare edge cases, random or race tests, and checks of layout or wording, needs the user's permission first, unless the user asked for it: say which tests and why, and write them only after an explicit yes; a sub-agent asks its coordinator, who asks the user. This does not restrict running existing tests.
+        Preserve unrelated user changes and do not revert work you did not make.
         """
     }
 }

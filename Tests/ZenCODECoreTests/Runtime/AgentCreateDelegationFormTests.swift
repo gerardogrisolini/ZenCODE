@@ -409,7 +409,6 @@ struct AgentCreateDelegationFormTests {
             promptFiles: Self.emptyPromptFiles
         ).dynamicContext
         #expect(assistant.contains("Delegation through a delegated coordinator:"))
-        #expect(assistant.contains("runs on its default model, or on the last used model"))
         #expect(!assistant.contains("`complexity`"))
         #expect(!assistant.contains("Task workflow policy:"))
         #expect(!assistant.contains("Delegatable agent profiles"))

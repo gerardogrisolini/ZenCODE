@@ -29,33 +29,40 @@ public final class MemoryService: @unchecked Sendable {
     }
 
     /// Memory-tool guidance for the session's tool surface: a read-only surface
-    /// gets guidance that does not suggest unavailable mutations.
+    /// gets guidance that does not suggest unavailable mutations. How each tool
+    /// works stays in its own description.
     static func toolUsagePromptSection(readOnly: Bool) -> String {
+        let reading = """
+            Durable memory is a graph whose contents are not preloaded here. Before each turn ZenCODE \
+            adds the entries it finds most relevant as a `<project-memory>` block; when there is no \
+            such block, call `memory.search` before concluding that no prior context exists. Check \
+            entries against files, Git, builds, tests, or the current conversation before relying on \
+            them: fresh evidence wins.
+            """
         if readOnly {
             return """
             Memory tools (read-only):
-            Treat durable project memory as first-class context, but remember that its contents are not preloaded into this prompt.
-            Project memory is a graph. Before each turn ZenCODE automatically recalls entries it deems relevant and injects them as a labelled `<project-memory>` block. When no such block is present, either nothing relevant was found or recall was unavailable for this turn: call `memory.search` before concluding that no prior context exists. Use `memory.search` for a focused lookup, `memory.get` for one entry by id, or `memory.read` with `detail: "index"` for a compact overview when more context is needed.
-            Without a configured embedding endpoint, retrieval and recall use BM25 keyword matching.
-            Always verify retrieved entries against Git, files, builds, tests, releases, or current user messages before acting; fresh evidence wins when it conflicts with memory.
-            This tool surface is read-only: do not claim to create, update, archive, or publish durable memory. Preserve durable facts or release evidence in your response so it can be recorded by an appropriate writer.
+            \(reading)
+            You cannot change memory in this session: put durable facts and release evidence in your \
+            reply, so that an agent with write access can record them.
             """
         }
         return """
         Memory tools:
-        Treat durable project memory as first-class context, but remember that its contents are not preloaded into this prompt.
-        Project memory is a graph. Before each turn ZenCODE automatically recalls the entries it deems most relevant to the current prompt and injects them as a labelled `<project-memory>` block in the outgoing message. When no such block is present, either nothing relevant was found or recall was unavailable for this turn: call `memory.search` before concluding that no prior context exists. When you need more, use `memory.search`, `memory.get` for one entry by id, or `memory.read` with `detail: "index"` for a compact overview of the full store.
-        Without a configured embedding endpoint, retrieval and recall are pure BM25 keyword matching.
-        Always verify the entries you retrieve against Git, files, tools, builds, tests, or current user messages before acting; fresh evidence wins when it conflicts with memory.
-        Journal a durable fact when substantial work reaches a verified handoff; architecture, compatibility, dependencies, or persisted formats change; a durable decision, blocker, or caveat affects future work; prior recorded state becomes obsolete; or a release, version, or publication is completed. For a release, record the version or identifier, what was published, and concrete evidence such as its tag, artifact, build, test, or deployment result; a version or changelog edit alone is not evidence that it was published.
-        Before writing, search for an active entry about the same durable project fact. Use `memory.update` when that entry should be brought current instead of appending a duplicate; if nothing materially changed, do not write. `memory.write` reports similar active entries: if one covers the same fact, consolidate with `memory.update` and archive the other.
-        Do not write user preferences or operating rules to memory; keep entries scoped to durable project facts.
-        Do not record whether changes are committed or uncommitted in State or Next: Git shows it, and the operator may commit outside the session.
-        Saved-session pointers are maintained programmatically in the sessions index when a session is saved; do not duplicate them with memory tools.
-        At the end of a substantial project turn, before the final answer, decide whether project memory should be created, updated, archived, or left unchanged. When a trigger above produced a completed, verified durable fact and mutation tools are available, perform the appropriate mutation before finishing; do not record intentions, unimplemented plans, or unverified results.
-        A project journal entry should be concise and structured with `Summary` (the durable milestone or change), `State` (the current verified state and relevant caveats), and `Next` (the next useful open step, or `None currently`).
-        Add `tags` when writing so related entries stay linked in the graph and can be filtered with the `tags` argument of `memory.read` and `memory.search`.
-        Do not write every command or tool call, raw outputs, detailed logs, large diffs, temporary task state, guesses, speculative plans, transient chatter, or facts already obvious from current files.
+        \(reading)
+        Before the final answer of a substantial turn, record the verified facts that later work \
+        needs: a completed handoff; a change to architecture, compatibility, dependencies, or \
+        persisted formats; a decision, blocker, or caveat; recorded state that is now obsolete; a \
+        published release, with its evidence (tag, artifact, build, test, or deployment result, not \
+        just a version or changelog edit).
+        Search first: bring the entry that already covers the fact up to date with `memory.update` \
+        instead of adding a duplicate, and archive an entry that became redundant. If nothing \
+        materially changed, do not write.
+        Keep an entry concise: `Summary`, `State` (verified state and caveats), `Next` (the next open \
+        step, or `None currently`), and `tags`.
+        Do not record user preferences or operating rules, whether changes are committed (Git shows \
+        it), saved-session pointers, intentions, plans, unverified results, logs, diffs, temporary \
+        state, or facts obvious from current files.
         """
     }
 
