@@ -17,7 +17,7 @@ struct LocalApplyPatchTool: LocalMutatingTool {
 
     static let name = "local.applyPatch"
     static let description = "Applies a unified diff that may span multiple files. All hunks are validated before commit; writes use same-directory staging and rollback is attempted on every failure."
-    static let inputSchema = buildInputSchema([.string("patch"), .string("diff")], required: ["patch"])
+    static let inputSchema = buildInputSchema([.string("patch")], required: ["patch"])
 
     private struct PlannedPatchChange {
         let url: URL

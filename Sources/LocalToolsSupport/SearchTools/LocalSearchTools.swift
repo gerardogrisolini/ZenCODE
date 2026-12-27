@@ -14,6 +14,7 @@ let searchExcludedDirectories = [".git", ".build", ".swiftpm", "node_modules", "
 private func runGrep(
     pattern: String,
     path: URL,
+    fileNameGlob: String? = nil,
     maximumMatches: Int?,
     options: [String],
     stdoutLineLimit: Int,
@@ -21,6 +22,9 @@ private func runGrep(
 ) async throws -> FeatureProcessResult {
     var arguments = ["-E", "-R", "-n", "-I"]
     arguments.append(contentsOf: searchExcludedDirectories.map { "--exclude-dir=\($0)" })
+    if let fileNameGlob {
+        arguments.append("--include=\(fileNameGlob)")
+    }
     arguments.append(contentsOf: options)
     if let maximumMatches {
         arguments.append(contentsOf: ["-m", "\(maximumMatches)"])
@@ -43,14 +47,34 @@ private func runGrep(
         let output = GrepOutput(
             grepResultInterpretingLineLimit(result),
             listsFilesOnly: listsFilesOnly,
-            protectedFiles: LocalProtectedFiles.current
+            protectedFiles: LocalProtectedFiles.current,
+            fileNameGlob: fileNameGlob
         )
-        // The lines of a protected file must not take the place of the others.
+        // The lines of a hidden file must not take the place of the others.
         guard output.hidesLines, output.lineCount < stdoutLineLimit, wasStoppedByLineLimit(result) else {
             return output.result
         }
         lineLimit *= 2
     }
+}
+
+/// The file name glob in `glob`, where a leading `**/` adds nothing. grep's
+/// `--include` knows neither folders nor `{a,b}` nor `!`: it would find nothing
+/// without saying why.
+private func fileNameGlob(_ glob: String?) throws -> String? {
+    guard var name = glob?.nilIfBlank else {
+        return nil
+    }
+    while name.hasPrefix("**/") {
+        name.removeFirst(3)
+    }
+    guard !name.isEmpty, !name.hasPrefix("!"), !name.contains("/"), !name.contains("{") else {
+        throw LocalToolsFeatureError.invalidArgument(
+            "glob matches file names only, such as *.swift; folders, {a,b}, and ! are not supported. "
+                + "Use path to search one folder, and one call for each file name glob."
+        )
+    }
+    return name
 }
 
 /// Whether grep was stopped because it had written the lines asked for, and not
@@ -112,6 +136,7 @@ struct SearchGrepTool: FeatureTool {
     struct Input: Decodable, Sendable {
         let pattern: String?
         let path: String?
+        let glob: String?
         let maxResults: Int?
         let max_results: Int?
         let context: Int?
@@ -122,9 +147,10 @@ struct SearchGrepTool: FeatureTool {
     static let name = "search.grep"
     static let description = "Searches text with grep from a local path. Use context for surrounding lines and filesOnly to list only matching file paths. VCS and build directories (.git, .build, .swiftpm, node_modules, DerivedData) are skipped. The search stops once maxResults is reached, so errors in files not yet searched are not reported."
     static let inputSchema = buildInputSchema(
-        [.string("pattern"), .string("path"), .string("glob")]
+        [.string("pattern"), .string("path"),
+         .string("glob", description: "Search only the files whose name matches, for example *.swift.")]
             + CommonSchemaProperties.limit
-            + [.number("context"), .boolean("filesOnly"), .boolean("files_only")],
+            + [.number("context"), .boolean("filesOnly")],
         required: ["pattern"]
     )
 
@@ -143,6 +169,7 @@ struct SearchGrepTool: FeatureTool {
         }
         let result = try await runGrep(
             pattern: pattern, path: path,
+            fileNameGlob: try fileNameGlob(input.glob),
             maximumMatches: maxResults < 10000 ? maxResults : nil,
             options: options,
             // The cut below keeps `maxResults` rendered lines, headers included;

@@ -7,6 +7,11 @@
 
 import FeatureKit
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// The output of `grep --null`, where a zero byte ends the path of every line,
 /// written as grep writes it without the option and without the lines of the
@@ -15,13 +20,28 @@ import Foundation
 /// grep can exclude a file by name only, which would also skip the `settings.json`
 /// of a project. Nothing of what is left tells that a protected file matched:
 /// neither a `--` between groups nor the exit status.
+///
+/// The files whose name does not match `fileNameGlob` are hidden the same way: the
+/// `--include` of BSD grep also compares the whole path, where `*Tests*.swift`
+/// matches every Swift file under a `Tests` folder.
 struct GrepOutput {
     let result: FeatureProcessResult
     let lineCount: Int
     let hidesLines: Bool
 
     /// `listsFilesOnly` is for the output of `-l`: a path per line, and no zero byte.
-    init(_ result: FeatureProcessResult, listsFilesOnly: Bool, protectedFiles: LocalProtectedFiles?) {
+    init(
+        _ result: FeatureProcessResult,
+        listsFilesOnly: Bool,
+        protectedFiles: LocalProtectedFiles?,
+        fileNameGlob: String? = nil
+    ) {
+        func isExcluded(_ path: String) -> Bool {
+            if let fileNameGlob, fnmatch(fileNameGlob, URL(fileURLWithPath: path).lastPathComponent, 0) != 0 {
+                return true
+            }
+            return protectedFiles?.covers(path) == true
+        }
         var lines = result.stdoutData.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
         if lines.last?.isEmpty == true {
             lines.removeLast()
@@ -37,9 +57,9 @@ struct GrepOutput {
                 continue
             }
             let pathEnd = listsFilesOnly ? line.endIndex : line.firstIndex(of: 0)
-            if let protectedFiles, let pathEnd {
+            if let pathEnd {
                 let path = Data(line[..<pathEnd])
-                let hides = isHidden[path] ?? protectedFiles.covers(String(decoding: path, as: UTF8.self))
+                let hides = isHidden[path] ?? isExcluded(String(decoding: path, as: UTF8.self))
                 isHidden[path] = hides
                 if hides {
                     hidesLines = true
@@ -66,7 +86,7 @@ struct GrepOutput {
         }
         self.lineCount = lineCount
         self.hidesLines = hidesLines
-        // Only protected files matched: the status is the one of no match.
+        // Only hidden files matched: the status is the one of no match.
         let exitCode = hidesLines && output.isEmpty && result.exitCode == 0
             ? (result.stderrData.isEmpty ? 1 : 2)
             : result.exitCode

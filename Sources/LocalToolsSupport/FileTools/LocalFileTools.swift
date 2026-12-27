@@ -77,7 +77,7 @@ struct LocalReadFilesTool: FeatureTool {
     static let name = "local.multiRead"
     static let description = "Reads multiple UTF-8 text files in one call. Each file is returned with a header and line numbers. Use offset and limit for focused reads applied to every file."
     static let inputSchema = buildInputSchema(
-        [.array("paths"), .array("file_paths")] + CommonSchemaProperties.offsetLimit,
+        [.array("paths")] + CommonSchemaProperties.offsetLimit,
         required: ["paths"]
     )
 

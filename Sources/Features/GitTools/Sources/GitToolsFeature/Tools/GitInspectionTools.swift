@@ -36,7 +36,7 @@ struct GitDiffTool: GitArgumentTool {
     static let inputSchema = buildInputSchema(
         CommonSchemaProperties.workingDirectory
             + CommonSchemaProperties.staged
-            + [.string("file"), .string("file_path")]
+            + [.string("file")]
             + CommonSchemaProperties.baseRevision
     )
 
@@ -71,7 +71,7 @@ struct GitShowTool: GitArgumentTool {
     static let name = "git.show"
     static let description = "Runs git show for a revision or object."
     static let inputSchema = buildInputSchema(
-        [.string("revision"), .string("rev"), .string("commit")]
+        [.string("revision")]
             + CommonSchemaProperties.pathAliases
             + [.string("workingDirectory")]
     )
@@ -102,7 +102,7 @@ struct GitLogTool: FeatureTool {
     static let description = "Runs git log --oneline."
     static let inputSchema = buildInputSchema(
         CommonSchemaProperties.workingDirectory
-            + [.number("limit"), .number("n")]
+            + [.number("limit")]
     )
 
     func run(_ input: Input, context: FeatureContext) async throws -> String {
@@ -204,7 +204,7 @@ struct GitGrepTool: FeatureTool {
             + CommonSchemaProperties.workingDirectory
             + [.array("paths")]
             + CommonSchemaProperties.limit
-            + [.number("context"), .boolean("filesOnly"), .boolean("files_only")],
+            + [.number("context"), .boolean("filesOnly")],
         required: ["pattern"]
     )
 
@@ -266,7 +266,7 @@ struct GitBlameTool: GitArgumentTool {
     static let name = "git.blame"
     static let description = "Shows git blame for a file, optionally scoped to a line range."
     static let inputSchema = buildInputSchema(
-        [.string("file"), .string("path"), .string("file_path"),
+        [.string("file"),
          .string("workingDirectory"),
          .number("startLine"), .number("endLine")],
         required: ["file"]

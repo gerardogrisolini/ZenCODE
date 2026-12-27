@@ -36,13 +36,14 @@ public enum LocalFeatureTools {
 
 enum LocalToolsFeatureError: LocalizedError {
     case missingArgument(String)
+    case invalidArgument(String)
     case permissionDenied(String)
 
     var errorDescription: String? {
         switch self {
         case let .missingArgument(argument):
             return "Missing required argument: \(argument)"
-        case let .permissionDenied(message):
+        case let .invalidArgument(message), let .permissionDenied(message):
             return message
         }
     }

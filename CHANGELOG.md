@@ -39,6 +39,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - An agent no longer reads two opposite rules about delegating to profiles
   without model bindings: it works directly unless parallel work, separate
   ownership, or a different set of tools justifies a sub-agent.
+- The schemas of the local, git, and swift tools list one name per parameter.
+  The old aliases are still accepted. The `CommonSchemaProperties` groups of
+  FeatureKit now contain only the canonical name: a feature that uses them and
+  reads only an alias (for example `path` from the `workingDirectory` group)
+  must read the canonical name.
 
 ### Fixed
 
@@ -52,6 +57,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   cut off until the tool starts. In the terminal it appears in full as soon as
   the model starts writing the call, and in ACP clients the last part of the text
   no longer waits for the next update.
+- `search.grep` no longer ignores its `glob` parameter: it searches only the files
+  whose name matches, for example `*.swift`. A glob with folders, `{a,b}`, or `!`
+  is refused with an explanation.
 
 ## [12.0.0] - 2026-12-26
 

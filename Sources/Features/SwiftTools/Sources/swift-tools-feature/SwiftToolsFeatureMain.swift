@@ -69,7 +69,6 @@ struct SwiftTestTool: FeatureTool {
             + CommonSchemaProperties.configuration
             + [
                 .array("arguments", description: "Additional SwiftPM arguments passed as argv without shell interpretation, for example [\"--no-parallel\"]."),
-                .array("args", description: "Alias for arguments."),
             ]
             + CommonSchemaProperties.timeout
     )
@@ -111,9 +110,9 @@ struct SwiftRunTool: FeatureTool {
     static let description = "Builds if needed and runs an executable product of a SwiftPM package with `swift run`. Pass executable and optional arguments. Returns build diagnostics plus the program output."
     static let inputSchema = buildInputSchema(
         CommonSchemaProperties.workingDirectory
-            + [.string("executable"), .string("product")]
+            + [.string("executable")]
             + CommonSchemaProperties.configuration
-            + [.array("arguments"), .array("args")]
+            + [.array("arguments")]
             + CommonSchemaProperties.timeout
     )
 

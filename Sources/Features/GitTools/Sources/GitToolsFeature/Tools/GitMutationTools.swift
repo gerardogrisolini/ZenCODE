@@ -127,9 +127,8 @@ struct GitPushTool: GitArgumentTool {
     static let inputSchema = buildInputSchema(
         CommonSchemaProperties.workingDirectory
             + [.string("remote"), .string("branch"), .string("refspec"),
-               .boolean("setUpstream"), .boolean("set_upstream"),
-               .boolean("forceWithLease"), .boolean("force_with_lease"),
-               .boolean("tags"), .boolean("dryRun"), .boolean("dry_run")]
+               .boolean("setUpstream"), .boolean("forceWithLease"),
+               .boolean("tags"), .boolean("dryRun")]
     )
 
     /// A dry run changes nothing on the remote.
@@ -230,8 +229,8 @@ struct GitPullTool: GitArgumentTool {
     static let inputSchema = buildInputSchema(
         CommonSchemaProperties.workingDirectory
             + [.string("remote"), .string("branch"), .string("refspec"),
-               .boolean("rebase"), .boolean("ffOnly"), .boolean("ff_only"),
-               .boolean("allowUnrelatedHistories"), .boolean("allow_unrelated_histories")]
+               .boolean("rebase"), .boolean("ffOnly"),
+               .boolean("allowUnrelatedHistories")]
     )
 
     static func arguments(for input: Input) throws -> [String] {

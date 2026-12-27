@@ -167,45 +167,42 @@ private func escapeJSONString(_ value: String) -> String {
     return result
 }
 
-/// Common property groups used across many tools. Reusing these keeps the
-/// advertised alias set consistent everywhere and makes adding tools faster.
+/// Common property groups used across many tools. Each parameter is advertised
+/// once, under its canonical name; a tool's `Input` type may still decode
+/// aliases of it.
 public enum CommonSchemaProperties {
-    /// `path`, `workingDirectory` — filesystem / shell / git tools.
-    public static let workingDirectory: [SchemaProperty] = [.string("path"), .string("workingDirectory")]
+    /// `workingDirectory` — filesystem / shell / git tools.
+    public static let workingDirectory: [SchemaProperty] = [.string("workingDirectory")]
 
-    /// `path`, `file_path` — the common two-alias file target.
-    public static let pathAliases: [SchemaProperty] = [.string("path"), .string("file_path")]
+    /// `path` — the file target.
+    public static let pathAliases: [SchemaProperty] = [.string("path")]
 
-    /// `timeoutSeconds`, `timeout` — long-running tools.
-    public static let timeout: [SchemaProperty] = [.number("timeoutSeconds"), .number("timeout")]
+    /// `timeoutSeconds` — long-running tools.
+    public static let timeout: [SchemaProperty] = [.number("timeoutSeconds")]
 
-    /// `maxResults`, `max_results` — search / listing tools.
-    public static let limit: [SchemaProperty] = [.number("maxResults"), .number("max_results")]
+    /// `maxResults` — search / listing tools.
+    public static let limit: [SchemaProperty] = [.number("maxResults")]
 
     /// `offset`, `limit` — paged file reads.
     public static let offsetLimit: [SchemaProperty] = [.number("offset"), .number("limit")]
 
-    /// `maxSymbols`, `max_symbols` — outline / inspection tools.
-    public static let symbolLimit: [SchemaProperty] = [.number("maxSymbols"), .number("max_symbols")]
+    /// `maxSymbols` — outline / inspection tools.
+    public static let symbolLimit: [SchemaProperty] = [.number("maxSymbols")]
 
     /// `configuration` — SwiftPM tools.
     public static let configuration: [SchemaProperty] = [.string("configuration")]
 
-    /// `baseRevision`, `base_revision`, `base` — git diff tools.
-    public static let baseRevision: [SchemaProperty] = [
-        .string("baseRevision"),
-        .string("base_revision"),
-        .string("base"),
-    ]
+    /// `baseRevision` — git diff tools.
+    public static let baseRevision: [SchemaProperty] = [.string("baseRevision")]
 
-    /// `staged`, `cached` — git diff flags.
-    public static let staged: [SchemaProperty] = [.boolean("staged"), .boolean("cached")]
+    /// `staged` — git diff flag.
+    public static let staged: [SchemaProperty] = [.boolean("staged")]
 
     /// `target`, `product` — SwiftPM build targets.
     public static let buildTarget: [SchemaProperty] = [.string("target"), .string("product")]
 
-    /// `filter`, `target` — test / search filter.
-    public static let filter: [SchemaProperty] = [.string("filter"), .string("target")]
+    /// `filter` — test / search filter.
+    public static let filter: [SchemaProperty] = [.string("filter")]
 
     /// Canonical `old` / `new` pair used by token-efficient edit tools.
     public static let edit: [SchemaProperty] = [.string("old"), .string("new")]
