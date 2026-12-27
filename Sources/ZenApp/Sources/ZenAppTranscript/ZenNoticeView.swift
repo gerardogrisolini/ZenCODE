@@ -75,7 +75,7 @@ public struct ZenWorkflowNoticeView: View {
             Image(systemName: icon)
                 .foregroundStyle(iconColor)
             Text(AttributedString.zen(runs(for: text)))
-                .font(ZenFonts.mono)
+                .font(.callout)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

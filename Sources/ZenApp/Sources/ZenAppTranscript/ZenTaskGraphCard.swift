@@ -33,7 +33,7 @@ public struct ZenTaskGraphCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
-                    .font(ZenFonts.mono.bold())
+                    .font(.callout.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
                 ZenStateBadge(
@@ -53,7 +53,7 @@ public struct ZenTaskGraphCard: View {
 
             if tasks.isEmpty {
                 Text("No tasks.")
-                    .font(ZenFonts.mono)
+                    .font(.callout)
                     .foregroundStyle(palette.textMuted)
             } else {
                 ZenSeparator()
@@ -91,11 +91,11 @@ struct ZenTaskRow: View {
                     ZenTextRun(text: "  ", color: palette.textPrimary),
                     ZenTextRun(text: ZenTranscriptText.inline(task.title) ?? "", color: palette.textPrimary)
                 ]))
-                .font(ZenFonts.mono)
+                .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !metadata.isEmpty {
                     Text(AttributedString.zen(metadata))
-                        .font(ZenFonts.monoSmall)
+                        .font(.subheadline)
                         .lineLimit(3)
                 }
             }

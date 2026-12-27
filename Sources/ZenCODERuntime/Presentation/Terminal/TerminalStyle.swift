@@ -165,16 +165,18 @@ package enum TerminalStyle {
         package static let bodyCode = TerminalStyle.foregroundCode(TerminalStyle.colors.thinking)
         package static let body = TerminalStyle.sequence(bodyCode)
 
-        /// Returns the desaturated xterm-256 accent used while rendering a
-        /// thinking stream, or `nil` when the body color should be used.
-        package static func mutedAccent(for color: Int) -> Int? {
+        /// The SGR parameters of the desaturated accent that replaces the
+        /// xterm-256 `color` while rendering a thinking stream, or `nil` when
+        /// the body color should be used. The macOS app makes the same choice
+        /// by role (`ZenPalette.thinkingTone`).
+        package static func mutedAccentCodes(for color: Int) -> [Int]? {
             switch color {
             case 81, 75, 111, 110, 109, 117:
-                return 109
+                return TerminalStyle.foregroundCodes(TerminalStyle.colors.thinkingAccent)
             case 180, 222, 144:
-                return 144
+                return TerminalStyle.foregroundCodes(TerminalStyle.colors.thinkingCode)
             case 108:
-                return 108
+                return TerminalStyle.foregroundCodes(TerminalStyle.colors.markdownQuoteBar)
             default:
                 return nil
             }

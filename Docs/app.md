@@ -260,14 +260,15 @@ launch and is not listed in the Window menu.
 
 ## Conversation
 
-The conversation is set in one monospaced font, as in the terminal: 12 points
-for the text (prompts, answers, reasoning, code, cards, the chat reader, and
-the composer) and 11 for what accompanies it (hints, labels, counters, badges,
-and the status line). Of its text, only the Markdown headings of levels 1 to 3
-and the title of the welcome view are larger. The two fonts are `ZenFonts.mono`
-and `ZenFonts.monoSmall`. The sidebars, the choice popovers, and the dialogs use
-the same two sizes, mostly in the system font (`.callout` and `.subheadline`),
-which leaves more room for the names; their titles are larger.
+The conversation has two text sizes: 12 points for the text (prompts, answers,
+reasoning, code, cards, the chat reader, and the composer) and 11 for what
+accompanies it (hints, labels, counters, badges, and the status line). Of its
+text, only the Markdown headings of levels 1 to 3 and the title of the welcome
+view are larger. It is set in the system font (`.callout` and `.subheadline`);
+code, tool calls and their output, file paths, the status line, and the shared
+chat are monospaced (`ZenFonts.mono` and `ZenFonts.monoSmall`). The sidebars,
+the choice popovers, and the dialogs use the same two sizes; their titles are
+larger.
 
 The transcript shows what the terminal shows:
 
@@ -296,7 +297,9 @@ The transcript shows what the terminal shows:
 - The model's reasoning, as a `Thinking` block that is open while it streams
   and stays open when the reasoning ends, until a later block opens: the next
   one the model streams, or one you click. Its Markdown emphasis, including
-  bold, remains styled in the terminal's muted thinking tone. The shared
+  bold, remains styled in the terminal's muted thinking tone, with the
+  terminal's muted colors for inline code, headings, and links (darker ones in
+  the light appearance). The shared
   `ThinkingMarkdownSource` prepares it for both renderers; as text streams,
   adjacent bold ChatGPT titles (`**First****Second**`) are separated without
   showing their joined `****` markers. The same presentation applies to

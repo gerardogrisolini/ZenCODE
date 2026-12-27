@@ -85,6 +85,11 @@ public struct XTermPalette: Equatable, Sendable {
     // MARK: - Thinking
 
     public internal(set) var thinking: XTermColor = .indexed(8)
+    /// The headings, links, table headers, and code accents of a reasoning
+    /// block: their blue, desaturated to stay quiet beside ``thinking``.
+    public internal(set) var thinkingAccent: XTermColor = .indexed(109)
+    /// The inline code of a reasoning block, desaturated in the same way.
+    public internal(set) var thinkingCode: XTermColor = .indexed(144)
 
     // MARK: - Markdown
 

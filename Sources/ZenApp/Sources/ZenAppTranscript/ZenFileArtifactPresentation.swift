@@ -108,7 +108,7 @@ struct ZenFileArtifactDetails: View {
         VStack(alignment: .leading, spacing: 4) {
             if let explanation {
                 Text(ZenTranscriptText.bounded(explanation, limit: 4_000))
-                    .font(ZenFonts.mono)
+                    .font(.callout)
                     .foregroundStyle(palette.textSecondary)
                     .textSelection(.enabled)
             }
@@ -125,7 +125,7 @@ struct ZenFileArtifactDetails: View {
                 ZenPatchLinesView(lines: lines, language: language)
             case nil:
                 Text(ZenFileArtifactPresentation.diffUnavailableMessage(for: artifact))
-                    .font(ZenFonts.mono)
+                    .font(.callout)
                     .foregroundStyle(palette.textMuted)
             }
         }
@@ -157,7 +157,7 @@ struct ZenFileArtifactDetails: View {
             updateReadWholeFile()
         } label: {
             Label(title, systemImage: showsWholeFile ? "text.alignleft" : "doc.text")
-                .font(ZenFonts.monoSmall.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)

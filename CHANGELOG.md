@@ -23,10 +23,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - **macOS app:** the text has one size across the app, the one of the file-change
   summary, and hints, labels, and counters are one point smaller (they were two
-  or three). The conversation is also set in one font, the monospaced one of
-  that summary: prompts, answers, reasoning, cards, the shared chat reader, and
-  the composer. The sidebars, menus of choices, and dialogs keep the system
-  font. Markdown headings are smaller, in proportion to the text.
+  or three). Markdown headings are smaller, in proportion to the text.
+- **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
+  terminal for inline code, headings, links, and code blocks, instead of one
+  gray, and is no longer in italics, here and in the sub-agent card.
 
 ## [12.1.0] - 2026-12-27
 

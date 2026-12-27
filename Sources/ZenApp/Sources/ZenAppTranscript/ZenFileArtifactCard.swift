@@ -73,7 +73,7 @@ public struct ZenFileArtifactCard: View {
                     ZenTextRun(text: "agent: ", color: palette.textMuted),
                     ZenTextRun(text: agent, color: palette.inlineCodeForeground),
                 ]))
-                .font(ZenFonts.monoSmall)
+                .font(.subheadline)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.leading, Self.detailIndent)
@@ -134,7 +134,7 @@ public struct ZenFileArtifactCard: View {
             }
             if artifact.isBinary {
                 Text("binary")
-                    .font(ZenFonts.monoSmall)
+                    .font(.subheadline)
                     .foregroundStyle(palette.fileMetadata)
                     .fixedSize()
             }

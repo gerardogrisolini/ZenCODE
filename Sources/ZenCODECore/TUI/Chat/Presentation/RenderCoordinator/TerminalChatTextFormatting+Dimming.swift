@@ -33,7 +33,7 @@ extension TerminalChatTextFormatting {
         }
 
         var preservedCodes: [Int] = []
-        var mutedAccent: Int?
+        var mutedAccentCodes: [Int]?
         var index = 0
         while index < rawCodes.count {
             let code = rawCodes[index]
@@ -43,7 +43,7 @@ extension TerminalChatTextFormatting {
                 // Map renderer accent colors to a muted palette so headings,
                 // inline code, and links stay distinguishable inside the dimmed
                 // thinking stream instead of collapsing to flat gray.
-                mutedAccent = mutedThoughtAccent(for: rawCodes[index + 2])
+                mutedAccentCodes = TerminalStyle.Thinking.mutedAccentCodes(for: rawCodes[index + 2])
                 index += 3
                 continue
             }
@@ -59,18 +59,11 @@ extension TerminalChatTextFormatting {
             index += 1
         }
 
-        if let mutedAccent {
-            preservedCodes.append(contentsOf: [38, 5, mutedAccent])
+        if let mutedAccentCodes {
+            preservedCodes.append(contentsOf: mutedAccentCodes)
         } else {
             preservedCodes.append(TerminalStyle.Thinking.bodyCode)
         }
         return TerminalStyle.sequence(codes: preservedCodes)
-    }
-
-    /// Returns a desaturated 256-color index for a renderer accent so that
-    /// emphasis survives the thinking dim pass without overpowering the muted
-    /// gray body text. Returns nil for colors that should fall back to gray.
-    static func mutedThoughtAccent(for color: Int) -> Int? {
-        TerminalStyle.Thinking.mutedAccent(for: color)
     }
 }

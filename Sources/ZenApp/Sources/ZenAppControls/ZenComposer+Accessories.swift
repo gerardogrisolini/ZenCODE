@@ -71,7 +71,8 @@ extension ZenComposer {
             .help("Remove from the queue")
             .accessibilityLabel("Remove queued prompt")
         }
-        .font(ZenFonts.monoSmall)
+        .font(.subheadline)
+        .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .glassEffect(.regular.tint(palette.statusQueued.opacity(0.15)), in: .capsule)
     }

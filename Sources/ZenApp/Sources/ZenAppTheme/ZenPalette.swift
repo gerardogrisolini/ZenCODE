@@ -104,6 +104,8 @@ public struct ZenPalette: Sendable, Equatable {
 
     /// Mirrors `TerminalStyle.Thinking`.
     public internal(set) var thinking: Color
+    public internal(set) var thinkingAccent: Color
+    public internal(set) var thinkingCode: Color
 
     // MARK: - Markdown
 
@@ -198,6 +200,8 @@ public struct ZenPalette: Sendable, Equatable {
         permissionMetadata = color(roles.permissionMetadata)
 
         thinking = color(roles.thinking)
+        thinkingAccent = color(roles.thinkingAccent)
+        thinkingCode = color(roles.thinkingCode)
 
         markdownDim = color(roles.textMuted)
         markdownBullet = color(roles.markdownBullet)
@@ -274,6 +278,8 @@ public struct ZenPalette: Sendable, Equatable {
         palette.permissionChoice = palette.accentCount
         palette.permissionMetadata = palette.textMuted
         palette.thinking = palette.textMuted
+        palette.thinkingAccent = ZenXTerm256.color(24)  // 109
+        palette.thinkingCode = ZenXTerm256.color(94)  // 144
         palette.suggestion = palette.textMuted
         // `TerminalStyle` aliases these to `Text.subtle`, which is 238 here.
         palette.fileHint = palette.textSubtle

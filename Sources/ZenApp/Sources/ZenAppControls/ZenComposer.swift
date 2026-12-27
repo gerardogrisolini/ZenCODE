@@ -298,7 +298,7 @@ public struct ZenComposer<Footer: View>: View {
         )
         .labelsHidden()
         .textFieldStyle(.plain)
-        .font(ZenFonts.mono)
+        .font(.callout)
         .foregroundStyle(palette.textPrimary)
         .lineLimit(1...10)
         .padding(.vertical, 6)

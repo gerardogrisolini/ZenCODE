@@ -10,9 +10,10 @@
 import Foundation
 import SwiftUI
 
-/// The fonts of the conversation (transcript, cards, shared chat, composer)
-/// and of the other monospaced parts of the app: one size for the text and a
-/// slightly smaller one for what accompanies it.
+/// Fonts shared by the monospaced parts of the app (code, tool output, status
+/// line, shared chat), in the two sizes of the app: one for the text and a
+/// slightly smaller one for what accompanies it. The rest of the app uses the
+/// system font in the same sizes, `.callout` and `.subheadline`.
 public enum ZenFonts {
     /// The default text (12 points).
     public static let mono: Font = .system(.callout, design: .monospaced)

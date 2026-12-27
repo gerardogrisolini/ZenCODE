@@ -171,7 +171,7 @@ struct ZenMarkdownBlockView: View {
             .padding(.top, level <= 2 ? 4 : 2)
             .accessibilityAddTraits(.isHeader)
         case let .paragraph(content):
-            ZenMarkdownText(content, font: ZenFonts.mono)
+            ZenMarkdownText(content, font: .callout)
         case let .list(ordered, start, items):
             ZenMarkdownListView(ordered: ordered, start: start, items: items)
         case let .quote(blocks):
@@ -197,11 +197,11 @@ struct ZenMarkdownBlockView: View {
     /// Levels 1–3 are bold; sizes decrease with the level.
     static func headingFont(level: Int) -> Font {
         switch level {
-        case 1: .system(.title2, design: .monospaced).bold()
-        case 2: .system(.title3, design: .monospaced).bold()
-        case 3: .system(.body, design: .monospaced).bold()
-        case 4, 5: ZenFonts.mono
-        default: ZenFonts.monoSmall
+        case 1: .title2.bold()
+        case 2: .title3.bold()
+        case 3: .body.bold()
+        case 4, 5: .callout
+        default: .subheadline
         }
     }
 }
@@ -214,7 +214,6 @@ struct ZenMarkdownText: View {
     let color: Color?
     @Environment(\.zenPalette) private var palette
     @Environment(\.zenMarkdownDimmed) private var dimmed
-    @Environment(\.zenMarkdownTone) private var tone
 
     init(_ content: ZenMarkdownInline, font: Font, color: Color? = nil) {
         self.content = content
@@ -223,9 +222,8 @@ struct ZenMarkdownText: View {
     }
 
     var body: some View {
-        let appliedFont = tone == .thinking ? font.italic() : font
-        Text(ZenMarkdownInlineStyle.styled(content, font: appliedFont, palette: palette))
-            .font(appliedFont)
+        Text(ZenMarkdownInlineStyle.styled(content, font: font, palette: palette))
+            .font(font)
             .foregroundStyle(color ?? (dimmed ? palette.markdownDim : palette.textPrimary))
             .tint(palette.markdownLink)
             .fixedSize(horizontal: false, vertical: true)
@@ -266,7 +264,7 @@ struct ZenMarkdownListView: View {
             Text(widest).hidden()
             Text(text)
         }
-        .font(ZenFonts.mono)
+        .font(.callout.monospacedDigit())
         .foregroundStyle(palette.markdownBullet)
         .accessibilityHidden(!ordered)
     }
@@ -274,7 +272,7 @@ struct ZenMarkdownListView: View {
     private func checkboxView(_ checkbox: ZenMarkdownCheckbox) -> some View {
         let checked = checkbox == .checked
         return Image(systemName: checked ? "checkmark.square.fill" : "square")
-            .font(ZenFonts.mono)
+            .font(.callout)
             .foregroundStyle(checked ? palette.inlineCodeForeground : palette.markdownBullet)
             .accessibilityLabel(checked ? "Completed" : "Not completed")
     }

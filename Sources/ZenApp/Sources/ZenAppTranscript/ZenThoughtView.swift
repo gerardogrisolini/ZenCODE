@@ -12,14 +12,15 @@ import SwiftUI
 import ZenAppTheme
 import ZenCODECore
 
-/// A block of model reasoning in the terminal's thinking color, muted and
-/// italic, titled "Thinking". An open block shows its reasoning; a closed one
-/// shows a one-line preview.
+/// A block of model reasoning in the terminal's muted thinking color, titled
+/// "Thinking". An open block shows its reasoning; a closed one shows a one-line
+/// preview.
 ///
 /// The reasoning is Markdown, as the terminal renders it: its source goes
 /// through the shared ``ThinkingMarkdownSource`` (``ThinkingMarkdownSource/normalized(_:)``)
 /// and the installed ``ZenMarkdownRenderer`` draws it in the thinking tone
-/// with the same Markdown emphasis as a response.
+/// (``ZenPalette/thinkingTone``): the Markdown emphasis of a response, with
+/// muted colors for headings, links, and code.
 ///
 /// Which block is open is up to the caller: ``ZenThoughtExpansion`` keeps at
 /// most one open per transcript, so a block stays open when its reasoning
@@ -66,7 +67,6 @@ public struct ZenThoughtView: View {
 
             if isExpanded, !source.isEmpty {
                 renderer.render(source, isStreaming: isStreaming)
-                    .environment(\.zenMarkdownTone, .thinking)
                     .environment(\.zenPalette, palette.thinkingTone)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 18)
@@ -91,8 +91,7 @@ public struct ZenThoughtView: View {
                     .truncationMode(.tail)
             }
         }
-        .font(ZenFonts.mono)
-        .italic()
+        .font(.callout)
         .foregroundStyle(palette.thinking)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
