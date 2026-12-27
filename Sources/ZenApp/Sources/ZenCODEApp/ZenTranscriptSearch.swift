@@ -143,6 +143,41 @@ struct ZenTranscriptSearchBar: View {
     @Environment(\.zenPalette) private var palette
 
     var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                field
+                Button { state.move(by: -1) } label: {
+                    icon("chevron.up")
+                }
+                .help("Previous result")
+                .accessibilityLabel("Previous search result")
+                .disabled(state.matchIDs.isEmpty)
+                Button { state.move(by: 1) } label: {
+                    icon("chevron.down")
+                }
+                .help("Next result")
+                .accessibilityLabel("Next search result")
+                .disabled(state.matchIDs.isEmpty)
+                Button { state.dismiss() } label: {
+                    icon("xmark")
+                }
+                .help("Close transcript search")
+                .accessibilityLabel("Close transcript search")
+            }
+            .buttonStyle(.zenGlass)
+            .buttonBorderShape(.circle)
+        }
+        .padding(.horizontal, ZenConversationScreen.contentInset)
+        .padding(.vertical, 8)
+        .onKeyPress(.escape) {
+            state.dismiss()
+            return .handled
+        }
+        .onAppear { isFieldFocused = true }
+    }
+
+    /// The text to find and the count of its matches.
+    private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textMuted)
@@ -156,32 +191,15 @@ struct ZenTranscriptSearchBar: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.textMuted)
                 .fixedSize()
-            Button { state.move(by: -1) } label: {
-                Image(systemName: "chevron.up")
-            }
-            .help("Previous result")
-            .accessibilityLabel("Previous search result")
-            .disabled(state.matchIDs.isEmpty)
-            Button { state.move(by: 1) } label: {
-                Image(systemName: "chevron.down")
-            }
-            .help("Next result")
-            .accessibilityLabel("Next search result")
-            .disabled(state.matchIDs.isEmpty)
-            Button { state.dismiss() } label: {
-                Image(systemName: "xmark")
-            }
-            .help("Close transcript search")
-            .accessibilityLabel("Close transcript search")
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(palette.surface)
-        .onKeyPress(.escape) {
-            state.dismiss()
-            return .handled
-        }
-        .onAppear { isFieldFocused = true }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    /// The icon of a button as tall as the field.
+    private func icon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .frame(width: 20, height: 20)
     }
 }

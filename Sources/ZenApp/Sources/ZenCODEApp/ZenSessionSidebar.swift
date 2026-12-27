@@ -5,8 +5,7 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The sidebar of the window: one group per project, with its open and saved
-//  sessions, and New, Add Project and Save in the sidebar's part of the
-//  toolbar.
+//  sessions, and Add Project and Save in the sidebar's part of the toolbar.
 //
 
 import Foundation
@@ -65,22 +64,19 @@ struct ZenSessionSidebar: View {
                 expansion[session.workspace.standardizedFileURL.path] = true
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let selection, let project = projects.first(where: { $0.path == selection.path }) {
-                selectionBar(selection, in: project, visible: visibleNames[project.path] ?? [])
+        // A bar without a background: the rows fade as they scroll under its
+        // glass.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    if let selection, let project = projects.first(where: { $0.path == selection.path }) {
+                        selectionBar(selection, in: project, visible: visibleNames[project.path] ?? [])
+                    }
+                    filterField
+                }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(palette.textMuted)
-                    .accessibilityHidden(true)
-                TextField("Filter sessions...", text: $query)
-                    .textFieldStyle(.plain)
-            }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(palette.surface)
         }
         .toolbar {
             actions
@@ -102,6 +98,20 @@ struct ZenSessionSidebar: View {
         } message: { pending in
             Text(Self.deletionMessage(pending, in: projects.first { $0.path == pending.path }))
         }
+    }
+
+    /// Filters the saved sessions of every group.
+    private var filterField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(palette.textMuted)
+                .accessibilityHidden(true)
+            TextField("Filter sessions...", text: $query)
+                .textFieldStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
     }
 
     // MARK: - Projects
@@ -142,25 +152,12 @@ struct ZenSessionSidebar: View {
 
     // MARK: - Toolbar
 
-    /// New Session, Add Project and Save, as icons in the sidebar's part of
-    /// the toolbar: they hide with the sidebar, and the last ones move to the
-    /// overflow menu of a narrow one. New Session has a menu, with New Session
-    /// with Worktree, which its arrow opens.
+    /// Add Project and Save, as icons in the sidebar's part of the toolbar:
+    /// they hide with the sidebar, and the last one moves to the overflow menu
+    /// of a narrow one. New sessions open from the + of a project.
     @ToolbarContentBuilder
     private var actions: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Menu {
-                Button("New Session with Worktree") {
-                    window.requestWorktreeSession()
-                }
-            } label: {
-                Label("New Session", systemImage: "square.and.pencil")
-            } primaryAction: {
-                Task { await window.openNewSession() }
-            }
-            .accessibilityLabel("New Session")
-            .help("Start a new session in this window")
-            .disabled(window.isClosed || window.newSessionWorkspace == nil)
             Button {
                 ZenFolderPanel.addProject(to: window)
             } label: {
@@ -180,7 +177,7 @@ struct ZenSessionSidebar: View {
 
     // MARK: - Deletion
 
-    /// The bar of a selection, at the bottom of the sidebar. `visible` are the
+    /// The buttons of a selection, above the filter field. `visible` are the
     /// saved sessions the group of `project` shows. One row when it fits, else
     /// Select All on a row of its own above the others; no title truncates.
     private func selectionBar(
@@ -194,7 +191,6 @@ struct ZenSessionSidebar: View {
         let selectAll = Button(allSelected ? "Deselect All" : "Select All") {
             self.selection?.names = allSelected ? [] : visible
         }
-        .buttonStyle(.borderless)
         .fixedSize()
         let delete = ZenDeleteSelectedButton(
             selection: selection,
@@ -203,9 +199,9 @@ struct ZenSessionSidebar: View {
         )
         .fixedSize()
         return ViewThatFits(in: .horizontal) {
-            HStack {
+            HStack(spacing: 8) {
                 cancel
-                Spacer()
+                Spacer(minLength: 0)
                 if !visible.isEmpty {
                     selectAll
                 }
@@ -215,17 +211,15 @@ struct ZenSessionSidebar: View {
                 if !visible.isEmpty {
                     selectAll
                 }
-                HStack {
+                HStack(spacing: 8) {
                     cancel
-                    Spacer()
+                    Spacer(minLength: 0)
                     delete
                 }
             }
         }
+        .buttonStyle(.zenGlass)
         .controlSize(.small)
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .background(palette.surface)
     }
 
     /// Drops from the selection and the confirmation the names their group no

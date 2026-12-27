@@ -133,11 +133,12 @@ recognition.
 
 Open `ZenCODE.app` from the Finder, Launchpad, Spotlight, or the Dock, and it
 asks for no folder: its window shows your [projects](#projects) in the sidebar,
-with no session open. Click the **+** of a project, open its group and click a
-saved session, or click **Add Project**. The bundle also ignores a
-`--worktree` passed without `--working-directory`. Opened this way, the app
-reads the settings of `~/.zencode` and has the environment of the Finder instead
-of the terminal's (`local.exec` still runs the commands in a login shell).
+with no session open. Choose **New Session** from the **+** of a project, open
+its group and click a saved session, or click **Add Project**. The bundle also
+ignores a `--worktree` passed without `--working-directory`. Opened this way,
+the app reads the settings of `~/.zencode` and has the environment of the Finder
+instead of the terminal's (`local.exec` still runs the commands in a login
+shell).
 
 However you open `ZenCODE.app`, also with `zen --ui`, macOS asks the
 permissions for `ZenCODE`, not for your terminal: the microphone of live voice,
@@ -206,18 +207,17 @@ already open, `zen --ui --worktree NAME` opens the session in the worktree as
 **New Session with Worktree** does, with the same question at the end.
 
 **New Session with Worktree** asks for a worktree name and creates or reuses
-it. The item in the File menu and in the menu of the sidebar's **New Session**
-button uses the repository of the selected session; the one in the menu of the
-**+** of a project uses the repository of that folder. After a valid
-confirmation, the new session opens in the window, in the worktree's folder,
-which has its own group in the sidebar. Existing sessions remain in their own
-directories. Cancel or a blank name opens nothing, and preparation errors are
-shown in the prompt. When the last session using that worktree closes
-(including with the sidebar **×**), or the window closes, the app opens
-**Worktree** after those sessions stop. Other sessions stay open. Reopen the
-worktree after completing the decision; closing the dialog without choosing
-keeps it. Quitting directly without a pending decision does not merge or remove
-menu worktrees.
+it. The item in the File menu uses the repository of the selected session; the
+one in the menu of the **+** of a project uses the repository of that folder.
+After a valid confirmation, the new session opens in the window, in the
+worktree's folder, which has its own group in the sidebar. Existing sessions
+remain in their own directories. Cancel or a blank name opens nothing, and
+preparation errors are shown in the prompt. When the last session using that
+worktree closes (including with the sidebar **×**), or the window closes, the
+app opens **Worktree** after those sessions stop. Other sessions stay open.
+Reopen the worktree after completing the decision; closing the dialog without
+choosing keeps it. Quitting directly without a pending decision does not merge
+or remove menu worktrees.
 
 The project memory, saved sessions, task graphs, and project agents are those of
 the repository. When the app starts with `--worktree`, sessions that work in
@@ -873,9 +873,9 @@ group holds the sessions of the window in its folder (see
 folder, the newest first (sessions saved at the same time by name, as in the
 terminal: `session 2` before `session 10`), with the age, the number of
 messages, and the model. Its header has the folder's name, with the path when
-another folder has the same name, and a **+** that opens a new session there.
-The **+** is a double button: its menu, opened with the arrow, has
-**New Session with Worktree** (see [Worktrees](#worktrees)).
+another folder has the same name, and a **+** whose menu opens a new session
+there: **New Session**, or **New Session with Worktree** (see
+[Worktrees](#worktrees)).
 Folders with the same name share their saved sessions (see
 [Project Key](zen.md#project-key)). A group starts open when the window has a
 session in it. The search field filters the saved sessions of every group by
@@ -919,10 +919,8 @@ is not a line of the session: it adds and selects a session in the window,
 in the folder of the selected session, and it is enabled while a line runs or
 Telegram drives that session too (see [Parallel sessions](#parallel-sessions)).
 In an app opened from the Finder, with no session yet, **New Session** and
-**New Session with Worktree** of the File menu and the toolbar are disabled.
-The sidebar's part of the toolbar has **New Session**, **Add Project**, and
-**Save**. **New Session** is a double button too: a click adds a session, and
-its menu has **New Session with Worktree**.
+**New Session with Worktree** of the File menu are disabled.
+The sidebar's part of the toolbar has **Add Project** and **Save**.
 The rest of `/sessions` (`new`, a named snapshot, `compact`, `restore`) is
 typed in the composer. A typed `/sessions new` replaces only the selected
 session, and keeps the selection of the session it replaces: agent, model,

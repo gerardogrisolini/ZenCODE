@@ -396,7 +396,8 @@ struct ZenConversationList: View {
             }
             .animation(.easeOut(duration: 0.15), value: showsJumpToLatest)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // A bar: the rows fade as they scroll under its glass.
+        .safeAreaBar(edge: .top, spacing: 0) {
             if search.isPresented {
                 ZenTranscriptSearchBar(state: $search)
             }

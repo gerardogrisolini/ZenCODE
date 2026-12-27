@@ -44,7 +44,8 @@ struct ZenMemorySidebar: View {
 
     var body: some View {
         ZenMemorySidebarList(model: session.memorySidebar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            // The entries fade as they scroll under the glass of the field.
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 ZenMemorySearchField(model: session.memorySidebar)
             }
             .modifier(ZenMemorySidebarLifecycle(session: session))
@@ -168,8 +169,8 @@ private struct ZenMemorySidebarList: View {
 }
 
 /// The search field under the list of the memory sidebar: a magnifying glass
-/// and a plain text field on the surface color, in the style of the filter of
-/// the sessions sidebar, and the counter of the list on its trailing side
+/// and a text field in a glass capsule, in the style of the filter of the
+/// sessions sidebar, and the counter of the list on its trailing side
 /// (``ZenMemoryEntryText/counter(_:search:)``), in the style of the transcript
 /// search. Every change of its text goes to
 /// ``ZenMemorySidebarModel/setQuery(_:)``, which reads the list again after a
@@ -194,9 +195,11 @@ private struct ZenMemorySearchField: View {
                     .fixedSize()
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(palette.surface)
     }
 }
 
@@ -240,6 +243,7 @@ private struct ZenMemoryListFooter: View {
                 Button("Retry") {
                     model.retryNextPage()
                 }
+                .buttonStyle(.zenGlass)
                 .controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -406,6 +410,7 @@ private struct ZenMemoryEntryDetails: View {
                         .accessibilityLabel("Writing")
                 }
             }
+            .buttonStyle(.zenGlass)
             .controlSize(.small)
             .disabled(model.write != nil)
         }

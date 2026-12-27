@@ -71,9 +71,9 @@ struct ZenSidebarProjectGroup: View {
     // MARK: - Header
 
     /// The folder's name, with its path when another project shares the name,
-    /// and the button that opens a new session there, whose arrow offers New
+    /// and the + whose menu opens a new session there: New Session, or New
     /// Session with Worktree. For accessibility it is one element that reads
-    /// the folder, with both as named actions: the button is hidden there, so
+    /// the folder, with both as named actions: the + is hidden there, so
     /// pressing the header opens nothing.
     private var header: some View {
         let name = project.workspace.lastPathComponent
@@ -98,17 +98,23 @@ struct ZenSidebarProjectGroup: View {
             .help(path)
             Spacer(minLength: 4)
             Menu {
+                Button("New Session") {
+                    Task { await window.openNewSession(in: project.workspace) }
+                }
                 Button("New Session with Worktree") {
                     window.requestWorktreeSession(from: project.workspace)
                 }
             } label: {
                 Image(systemName: "plus")
-            } primaryAction: {
-                Task { await window.openNewSession(in: project.workspace) }
             }
             .menuStyle(.button)
-            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            // Not `.borderless`: AppKit draws that menu, and its + is black
+            // on the dark sidebar.
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
             .controlSize(.small)
+            .foregroundStyle(palette.textSecondary)
             .fixedSize()
             .help(newSession)
             .disabled(window.isClosed)
@@ -304,9 +310,11 @@ private struct ZenOpenSessionRow: View {
         return Button(action: close) {
             Image(systemName: "xmark")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(palette.textMuted)
+                .frame(width: 12, height: 12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.zenGlass(palette.textMuted))
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .accessibilityLabel("Close session")
         .disabled(refuses)
         .help(refuses

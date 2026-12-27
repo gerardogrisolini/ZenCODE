@@ -10,6 +10,7 @@
 import Foundation
 import SwiftUI
 import ZenAppSession
+import ZenAppTheme
 import ZenCODECore
 
 /// Asks the name of the worktree of ``ZenWorkspaceWindow/worktreeRequest``,
@@ -21,6 +22,7 @@ struct ZenWorktreeSessionSheet: View {
     @State private var blockedMessage: String?
     @State private var isSubmitting = false
     @FocusState private var nameIsFocused: Bool
+    @Environment(\.zenPalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -29,6 +31,10 @@ struct ZenWorktreeSessionSheet: View {
             Text(verbatim: "Enter the name of the worktree to create or reuse in \(request.repository.lastPathComponent).")
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Worktree name", text: $request.name)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .glassEffect(.regular, in: .rect(cornerRadius: 10))
                 .focused($nameIsFocused)
                 .disabled(isSubmitting)
                 .onSubmit { confirm() }
@@ -41,9 +47,12 @@ struct ZenWorktreeSessionSheet: View {
                 if isSubmitting { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Cancel") { window.worktreeRequest = nil }
+                    .buttonStyle(.glass)
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSubmitting)
                 Button("Create Session") { confirm() }
+                    .buttonStyle(.glassProminent)
+                    .tint(palette.accent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isSubmitting || isNameBlank)
             }

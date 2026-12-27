@@ -396,11 +396,11 @@ struct ZenSharedChatPanel: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
+                .frame(width: 14, height: 14)
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(palette.chatTitle)
+        .buttonStyle(.zenGlass(palette.chatTitle))
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .focusable(false)
         .disabled(!isEnabled)
         .help(help)
@@ -413,11 +413,11 @@ struct ZenSharedChatPanel: View {
         } label: {
             Image(systemName: "xmark")
                 .font(.caption2.weight(.bold))
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
+                .frame(width: 14, height: 14)
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(palette.textMuted)
+        .buttonStyle(.zenGlass(palette.textMuted))
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .focusable(false)
         .help("Close the chat reader (⌃Y)")
         .accessibilityLabel(Text("Close chat reader"))

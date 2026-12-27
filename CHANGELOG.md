@@ -14,11 +14,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - **macOS app:** the window works on several projects. The sidebar has a group
   for each project, with its open and saved sessions and a **+** for a new
-  session there, so it can hold sessions of different folders. The menu of the
-  **+** has **New Session with Worktree**, which makes the worktree from the
-  repository of that folder. The projects are the folders in which the app
-  opened a session or that you added, and those whose agents you chose with
-  `/agents`. See "Projects" and "Sessions" in `Docs/app.md`.
+  session there, so it can hold sessions of different folders. The **+** opens
+  a menu with **New Session** and **New Session with Worktree**, which makes the
+  worktree from the repository of that folder. The projects are the folders in
+  which the app opened a session or that you added, and those whose agents you
+  chose with `/agents`. See "Projects" and "Sessions" in `Docs/app.md`.
 - **macOS app:** the **Add Project** button adds a project folder to the window.
   It is in the sidebar's part of the toolbar and in a window with no session.
 
@@ -58,10 +58,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   ⌘-click or **Select for Deletion**, and with a session open in that folder.
   Folders with the same name share their saved sessions, so a deletion applies
   to all of them. The **Select** button of the sidebar is gone.
-- **macOS app:** **New Session** opens in the folder of the selected session. In
-  the sidebar's toolbar it is now a double button: a click opens a session, and
-  its menu has **New Session with Worktree**, which uses the repository of that
-  session.
+- **macOS app:** more controls are Liquid Glass: the filter field, the **Cancel**,
+  **Select All**, and **Delete (N)…** buttons, and the **×** of the sessions
+  sidebar; the search field and the buttons of the memory sidebar; the bar of
+  **Find in Transcript…**; the buttons of the chat reader; and the sheet of
+  **New Session with Worktree**.
+- **macOS app:** **File > New Session** (⇧⌘N) opens in the folder of the
+  selected session.
 - **macOS app:** **New Session with Worktree** opens the session in the same
   window, in a sidebar group of its own. With the app already open,
   `zen --ui --worktree NAME` does the same, and asks what to do with the
@@ -124,6 +127,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** **File > New Window…** (⌘N), the window tabs, and the separate
   window of **New Session with Worktree**: the app has one window, which works
   on several projects. The only other window is the **Worktree** dialog.
+- **macOS app:** the **New Session** button of the sidebar's part of the toolbar:
+  use the **+** of a project, or **File > New Session** (⇧⌘N).
 
 ### Fixed
 
