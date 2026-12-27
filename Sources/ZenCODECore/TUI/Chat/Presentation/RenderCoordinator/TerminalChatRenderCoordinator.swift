@@ -68,6 +68,9 @@ actor TerminalChatRenderCoordinator {
     let cursorTopology: CursorTopology
     let lineInset: String
     let capturesWrites: Bool
+    /// How long a streamed chunk may wait to be written with the following
+    /// ones, unless the initializer says otherwise.
+    static let defaultStreamingFlushDelay: Duration = .milliseconds(16)
     let streamingFlushDelay: Duration?
     /// Returns the current terminal column count. Overridable in tests to
     /// simulate a deterministic resize between tool start and completion.
@@ -170,7 +173,7 @@ actor TerminalChatRenderCoordinator {
         standardErrorIsTerminal: Bool = AgentOutput.standardErrorIsTerminal,
         cursorTopology: CursorTopology? = nil,
         capturesWrites: Bool = false,
-        streamingFlushDelay: Duration? = .milliseconds(32),
+        streamingFlushDelay: Duration? = TerminalChatRenderCoordinator.defaultStreamingFlushDelay,
         columnWidthProvider: (@Sendable () -> Int)? = nil
     ) {
         self.standardOutput = standardOutput

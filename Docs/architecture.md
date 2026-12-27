@@ -1850,6 +1850,22 @@ nor the durations reach saved sessions, session snapshots, checkpoint trees,
 or task checkpoints. A host that wants to show the conversation after the
 agent ends keeps its own last read.
 
+What the agent is writing is not in its history yet: the snapshots carry it, in
+memory only, as `AgentSnapshot.currentThought` (the reasoning of the phase) and
+`AgentSnapshot.currentMessage` (the message, raw, as it arrived so far). The
+backend records a message before the snapshot drops it, so a live view compares
+the two and never shows a text twice; the overviews do not read
+`currentMessage` and show a message only once it is complete. The `/subagent`
+detail (`TerminalSubAgentDetailController`) draws both at most every 33 ms. It
+reads the transcript when a snapshot says more than that a live text grew, and
+applies that snapshot and the transcript together, so no frame shows one without
+the other. A frame formats only what is new: `SubAgentTranscriptRowCache` keeps
+the rows of each entry, and `TerminalSubAgentLiveText` feeds the Markdown
+formatter only the text added, showing what the formatter still holds back
+through a finished copy of the block. Both cut rows with
+`TerminalPanelRowAccumulator`, so a recorded text is laid out as it was live,
+but for the typography the formatter can decide only on a whole line.
+
 Local operation evidence may also contain a complete compact unified patch and
 its counts instead of full old/new text. Compaction runs on the operation's
 captured regular-file preimage and committed text, never in the mapper or TUI.
@@ -3841,6 +3857,11 @@ During interactive chat, `TerminalPrimaryScreen` owns only the reserved tail
 `TerminalOutputSynchronization` serializes native transcript appends, owned-tail
 receipts and surface commits. A receipt is returned inside its write transaction;
 subsequent diagnostics or physical resize generations invalidate removal rights.
+An append scrolls inside the margins and cannot touch the tail, so it writes the
+footer and the modal again only when they differ from what the screen last drew
+(`shownSurfaces`); every other commit always draws them. The status spinner
+commits the footer every 120 ms during a turn, which also repairs a screen
+cleared from outside.
 
 The real cursor is parked at column one of the chrome start between writes.
 After physical reflow, only a successful CPR can authorize `J0` from that anchor.
@@ -3876,11 +3897,15 @@ column), so no CPR marks the chrome start any more. The alternate screen is
 entered only from an anchored main screen whose footer is hidden, so nothing
 lies below the parked cursor it saves. While it is up no query is issued,
 transcript appends are queued, a resize does not defer input, and a geometry
-commit draws the whole frame again. Ending the modal leaves the alternate
-screen: after a resize the main screen is anchored with one CPR before the
-queued output is written; otherwise its margins and surfaces are written again
-at once. Append-only fallback, stop, and signal restoration leave the alternate
-screen first.
+commit draws the whole frame again. Any other update writes only the rows that
+differ from those on the alternate screen, after scrolling into place, inside
+temporary margins, the ones that only moved
+(`TerminalPrimaryScreen+AlternateDiff.swift`): a terminal without synchronized
+output would flicker on rows erased and drawn again. Ending the modal leaves the
+alternate screen: after a resize the main screen is anchored with one CPR before
+the queued output is written; otherwise its margins and surfaces are written
+again at once. Append-only fallback, stop, and signal restoration leave the
+alternate screen first.
 
 Standalone menus retain their pre-existing alternate-screen lifecycle. The
 protocol and its remaining limits are recorded in

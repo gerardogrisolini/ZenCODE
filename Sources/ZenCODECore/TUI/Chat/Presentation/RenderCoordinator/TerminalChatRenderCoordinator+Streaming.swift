@@ -137,7 +137,7 @@ extension TerminalChatRenderCoordinator {
         guard let lastFlush = lastStreamingFlushInstant else {
             return true
         }
-        let idleWindow = streamingFlushDelay ?? .milliseconds(32)
+        let idleWindow = streamingFlushDelay ?? Self.defaultStreamingFlushDelay
         return now - lastFlush >= idleWindow
     }
 

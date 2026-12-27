@@ -44,6 +44,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
   FeatureKit now contain only the canonical name: a feature that uses them and
   reads only an alias (for example `path` from the `workingDirectory` group)
   must read the canonical name.
+- **Terminal:** the detail of a sub-agent (`/subagent`) follows its work live. The
+  response appears while the sub-agent writes it, below its reasoning, instead of
+  only when it is complete, and the panel updates up to about 30 times a second
+  instead of twice. Long transcripts no longer slow it down, or the keys that
+  scroll it: only the new text is formatted.
+- **Terminal:** the `/subagent`, `/artifacts`, `/tools logs`, and `/memory` panels
+  write only the rows that change and let the terminal scroll the others, instead
+  of erasing and drawing the whole screen at every update. That flickered in
+  terminals without synchronized output, such as Terminal.app, and was slow over
+  SSH.
+- **Terminal:** in the main chat the text of a response appears sooner, and the
+  input panel and the status bar are no longer redrawn with every piece of it.
+- **Embedders:** `DirectSubAgentRuntime.AgentSnapshot` has `currentMessage`, the
+  text of the message the sub-agent is writing.
 
 ### Fixed
 

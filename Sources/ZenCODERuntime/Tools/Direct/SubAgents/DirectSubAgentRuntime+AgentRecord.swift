@@ -199,6 +199,9 @@ extension DirectSubAgentRuntime {
         /// its LF may still arrive. `nil` once the phase ended (a message or a
         /// tool call started), so the next reasoning starts a new phase.
         var pendingThought: String? = nil
+        /// The text of the message being written, as it arrived so far. Only
+        /// the live detail of the agent shows it before the message is
+        /// complete; see ``AgentSnapshot/currentMessage``.
         var pendingContentBuffer: String? = nil
         public var currentToolName: String? = nil
         public var currentToolTarget: String? = nil
@@ -287,11 +290,10 @@ extension DirectSubAgentRuntime {
         }
 
         /// Clears every in-flight model-phase projection: the visible activity
-        /// and its kind plus the private thinking/content buffers and the tool
-        /// row. Lifecycle transitions call this so no partial paragraph,
-        /// buffered message, or open tool call can survive into the next turn
-        /// or into a closed agent. The measured durations of completed calls
-        /// are kept.
+        /// and its kind plus the thinking/content buffers and the tool row.
+        /// Lifecycle transitions call this so no partial paragraph, buffered
+        /// message, or open tool call can survive into the next turn or into a
+        /// closed agent. The measured durations of completed calls are kept.
         mutating func resetActivityState() {
             currentActivity = nil
             currentActivityKind = nil

@@ -9,7 +9,9 @@ import ZenCODERuntime
 /// scrolling; resize never clears or replays transcript/history. All state and
 /// terminal writes are serialized by TerminalOutputSynchronization. The one
 /// full-screen modal (``beginFullScreenModal()``) is drawn on the alternate
-/// screen, which hides the main screen and its tail until it ends.
+/// screen, which hides the main screen and its tail until it ends. What is
+/// already on screen is not written again where it can be told apart: an
+/// unchanged tail while appending, unchanged rows of the full-screen modal.
 final class TerminalPrimaryScreen: @unchecked Sendable {
     struct Geometry: Equatable, Sendable { var rows: Int; var columns: Int }
     struct Modal: Equatable, Sendable {
@@ -89,6 +91,12 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     /// A geometry was committed while the alternate screen was up: the main
     /// screen is anchored again when the full-screen modal ends.
     var alternateScreenSawNewGeometry = false
+    /// The rows on the alternate screen, from the first, with the geometry
+    /// they were drawn for; `nil` when they are not known.
+    var alternateRows: (geometry: Geometry, lines: [String])?
+    /// The ``surfaces()`` bytes on the main screen; `nil` when they are not
+    /// known to be there.
+    var shownSurfaces: String?
     var chromeTop: Int { max(2, min(geometry.rows, geometry.rows - reservedRows + 1)) }
     private var height: Int { chromeTop - 1 }
     var isAppendOnly: Bool { TerminalOutputSynchronization.withTransaction { disabled } }
@@ -123,6 +131,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             if installed || queryGeneration != nil || !queuedOutput.isEmpty { stop() }
             fullScreen = nil
             isAlternateScreenActive = false
+            alternateRows = nil
+            shownSurfaces = nil
             disabled = false
             installed = false
             queryGeneration = nil
@@ -370,7 +380,13 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                 case let .glyph(value): appendGlyph(value, sequence: &sequence)
                 }
             }
-            output(sequence + TerminalStyle.reset + "\u{1B}]8;;\u{1B}\\" + surfaces() + park())
+            // The text scrolls inside the margins and cannot touch the tail,
+            // so it is written again only when it changed. Without it the
+            // reset below and the autowrap its last write left on still hold.
+            let shown = shownSurfaces
+            var tail = surfaces()
+            if let shown, Self.sameBytes(shown, tail) { tail = "" }
+            output(sequence + TerminalStyle.reset + "\u{1B}]8;;\u{1B}\\" + tail + park())
             return usableAnchor
         }
     }
@@ -422,6 +438,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             queryGeneration = nil
             revision &+= 1
             reports.cancel()
+            alternateRows = nil
+            shownSurfaces = nil
             // The notice and the append-only input belong to the main screen.
             let leavesAlternateScreen = isAlternateScreenActive ? "\u{1B}[?1049l" : ""
             if isAlternateScreenActive {
@@ -469,6 +487,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                 output("\u{1B}[?1049l")
             }
             fullScreen = nil
+            alternateRows = nil
+            shownSurfaces = nil
             let hadQuery = queryGeneration != nil
             let stale = seenResize != resizeGeneration()
             // Disarm first so a synchronous cancel callback cannot render or
@@ -495,5 +515,11 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         parkedGap = max(1, chromeTop - cursorRow - max(0, end.row - position.row))
         return cup(chromeTop) + "\u{1B}[?25l"
     }
-    func surfaces() -> String { "\u{1B}[?7l" + footer + modalSequence() + "\u{1B}[0m\u{1B}[?7h" }
+    /// The footer and modal bytes, recorded as those on screen: every caller
+    /// writes them, but ``append(_:)`` when they are there already.
+    func surfaces() -> String {
+        let sequence = "\u{1B}[?7l" + footer + modalSequence() + "\u{1B}[0m\u{1B}[?7h"
+        shownSurfaces = sequence
+        return sequence
+    }
 }

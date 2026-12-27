@@ -12,7 +12,7 @@ import ZenCODERuntime
 extension TerminalChat {
     /// One conversation entry of a sub-agent transcript, as the detail view
     /// renders it. A tool call is a single entry for its whole lifecycle.
-    private enum SubAgentTranscriptEntry {
+    private enum SubAgentTranscriptEntry: Equatable {
         case prompt(String)
         case thought(String)
         case assistantText(String)
@@ -28,9 +28,9 @@ extension TerminalChat {
     ///   spaces on the next ones), padded with the band background to `width`,
     ///   after the rule between two turns when an earlier prompt has rows;
     /// - a reasoning block as the thinking title followed by its Markdown in
-    ///   the thinking style (``TerminalTranscriptTextBlock``);
+    ///   the thinking style (``TerminalPanelTextBlock``);
     /// - an assistant block as its Markdown opened by the 💬 mark
-    ///   (``TerminalTranscriptTextBlock``), without the line feeds around it, as
+    ///   (``TerminalPanelTextBlock``), without the line feeds around it, as
     ///   the main chat replays a restored response;
     /// - a tool call as its canonical compact rows, once: the row stays where
     ///   the call started and shows its result once it completed (as the
@@ -49,42 +49,83 @@ extension TerminalChat {
     /// every row is styled on its own: it re-opens the SGR style still active
     /// from the row before and resets a style it leaves open, so a caller can
     /// write each row independently. Without it the rows are plain text.
+    ///
+    /// A caller that renders the same transcript again as it grows keeps a
+    /// ``SubAgentTranscriptRowCache`` instead.
     nonisolated static func renderSubAgentTranscriptRows(
         _ kinds: [ChatTurnEntry.Kind],
         toolDurations: [String: Duration] = [:],
         width: Int,
         standardErrorIsTerminal: Bool
     ) -> [String] {
-        let width = max(1, width)
-        var rows: [String] = []
-        var hasRenderedPrompt = false
-        for entry in subAgentTranscriptEntries(kinds, toolDurations: toolDurations) {
-            var entryRows = subAgentTranscriptRows(
-                for: entry,
-                width: width,
-                standardErrorIsTerminal: standardErrorIsTerminal
-            )
-            guard !entryRows.isEmpty else { continue }
-            if case .prompt = entry {
-                // Every prompt after the first opens a new turn, as in the
-                // main chat.
-                if hasRenderedPrompt {
-                    entryRows.insert(
-                        TerminalTranscriptRendering.turnRule(
-                            width: width,
-                            isStyled: standardErrorIsTerminal
-                        ),
-                        at: 0
+        var cache = SubAgentTranscriptRowCache()
+        return cache.rows(
+            for: kinds,
+            toolDurations: toolDurations,
+            width: width,
+            standardErrorIsTerminal: standardErrorIsTerminal
+        )
+    }
+
+    /// The rows of a transcript kept entry by entry, so that rendering it
+    /// again at the same width formats only the entries that are new or
+    /// changed (a tool call that completed, a duration that arrived).
+    struct SubAgentTranscriptRowCache {
+        private var width = 0
+        private var standardErrorIsTerminal = false
+        /// The entries of the last transcript, by position, each with its own
+        /// rows: without the rule and the blank row before it, which depend on
+        /// the entries around it.
+        private var renderedEntries: [(entry: SubAgentTranscriptEntry, rows: [String])] = []
+
+        /// The rows of ``TerminalChat/renderSubAgentTranscriptRows(_:toolDurations:width:standardErrorIsTerminal:)``.
+        mutating func rows(
+            for kinds: [ChatTurnEntry.Kind],
+            toolDurations: [String: Duration],
+            width: Int,
+            standardErrorIsTerminal: Bool
+        ) -> [String] {
+            let width = max(1, width)
+            if width != self.width || standardErrorIsTerminal != self.standardErrorIsTerminal {
+                self.width = width
+                self.standardErrorIsTerminal = standardErrorIsTerminal
+                renderedEntries = []
+            }
+            let previousEntries = renderedEntries
+            renderedEntries = []
+
+            var rows: [String] = []
+            var hasRenderedPrompt = false
+            for (index, entry) in subAgentTranscriptEntries(kinds, toolDurations: toolDurations).enumerated() {
+                let entryRows = index < previousEntries.count && previousEntries[index].entry == entry
+                    ? previousEntries[index].rows
+                    : subAgentTranscriptRows(
+                        for: entry,
+                        width: width,
+                        standardErrorIsTerminal: standardErrorIsTerminal
                     )
+                renderedEntries.append((entry, entryRows))
+                guard !entryRows.isEmpty else { continue }
+                if !rows.isEmpty {
+                    rows.append("")
                 }
-                hasRenderedPrompt = true
+                if case .prompt = entry {
+                    // Every prompt after the first opens a new turn, as in the
+                    // main chat.
+                    if hasRenderedPrompt {
+                        rows.append(
+                            TerminalTranscriptRendering.turnRule(
+                                width: width,
+                                isStyled: standardErrorIsTerminal
+                            )
+                        )
+                    }
+                    hasRenderedPrompt = true
+                }
+                rows += entryRows
             }
-            if !rows.isEmpty {
-                rows.append("")
-            }
-            rows.append(contentsOf: entryRows)
+            return rows
         }
-        return rows
     }
 
     /// The rows heading the sub-agent detail view: the status header (status
@@ -112,80 +153,6 @@ extension TerminalChat {
             ),
             to: width
         )
-    }
-
-    /// The live activity shown after the transcript of a sub-agent in
-    /// progress, as the sub-agent tab of ZenApp shows it:
-    ///
-    /// - no row when the agent is not pending, or while it runs a tool
-    ///   (``DirectSubAgentRuntime/AgentSnapshot/currentToolIsRunning``): the
-    ///   transcript already has the row of that call. The runtime keeps the
-    ///   name of a completed call until the next model state, so the name
-    ///   alone does not mean a running tool. A tool without a terminal
-    ///   representation (``ToolRenderingPolicy/shouldSuppressToolRendering(for:)``, as
-    ///   `agent.message`) does not count as a running tool either;
-    /// - while it reasons with reasoning to show, the rows the transcript
-    ///   draws for a reasoning block: the thinking title followed by the
-    ///   whole reasoning of the phase in the thinking style
-    ///   (``DirectSubAgentRuntime/AgentSnapshot/currentThought``, growing
-    ///   with every paragraph), at the full `width`;
-    /// - in every other case (it reasons without reasoning to show yet, writes
-    ///   a message without reasoning before it, also right after a completed
-    ///   call, has no activity, or is queued) a single row with the thinking
-    ///   title alone (``TerminalTranscriptRendering/thinkingTitle``).
-    ///
-    /// No row exceeds `width` visible columns. With `standardErrorIsTerminal`
-    /// every row is styled on its own, as in
-    /// ``renderSubAgentTranscriptRows(_:toolDurations:width:standardErrorIsTerminal:)``;
-    /// without it the rows are plain text.
-    nonisolated static func subAgentLiveActivityRows(
-        _ snapshot: DirectSubAgentRuntime.AgentSnapshot,
-        width: Int,
-        standardErrorIsTerminal: Bool
-    ) -> [String] {
-        guard snapshot.pending else { return [] }
-        if snapshot.currentToolIsRunning,
-           let toolName = snapshot.currentToolName?.nilIfBlank,
-           !ToolRenderingPolicy.shouldSuppressToolRendering(for: toolName) {
-            return []
-        }
-        let width = max(1, width)
-        if snapshot.currentActivityKind == .thinking,
-           let thought = snapshot.currentThought?.nilIfBlank {
-            let rows = subAgentTranscriptRows(
-                for: .thought(thought),
-                width: width,
-                standardErrorIsTerminal: standardErrorIsTerminal
-            )
-            // A reasoning of control characters alone has no row: the title
-            // stands for it.
-            if !rows.isEmpty {
-                // The rows of the transcript fit `width` unless one glyph is
-                // wider than the view itself (a view of one column); only such
-                // a row is cut.
-                return rows.map { row in
-                    TerminalANSIText.visibleWidth(row) > width
-                        ? TerminalANSIText.truncate(row, to: width)
-                        : row
-                }
-            }
-        }
-        return [
-            TerminalANSIText.truncate(
-                subAgentThinkingTitle(standardErrorIsTerminal: standardErrorIsTerminal),
-                to: width
-            )
-        ]
-    }
-
-    /// The title of a reasoning block (``TerminalTranscriptRendering/thinkingTitle``),
-    /// in the thinking title style when `standardErrorIsTerminal`.
-    private nonisolated static func subAgentThinkingTitle(
-        standardErrorIsTerminal: Bool
-    ) -> String {
-        standardErrorIsTerminal
-            ? TerminalTranscriptRendering.styledThinkingTitle
-            : TerminalTranscriptRendering.thinkingTitle
     }
 
     /// The overview rows never narrow below the section's minimum content
@@ -254,7 +221,6 @@ extension TerminalChat {
         width: Int,
         standardErrorIsTerminal: Bool
     ) -> [String] {
-        let logicalRows: [String]
         switch entry {
         case let .prompt(text):
             // The band is padded inside its background rather than extended
@@ -266,48 +232,37 @@ extension TerminalChat {
                 standardErrorIsTerminal: standardErrorIsTerminal
             )
         case let .thought(text):
-            // Without visible reasoning the main chat draws no block, not even
-            // its title.
-            guard !TerminalTranscriptRendering.panelSafeText(text)
-                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return []
-            }
-            let title = subAgentThinkingTitle(standardErrorIsTerminal: standardErrorIsTerminal)
-            let body = TerminalTranscriptTextBlock.rendered(
-                text,
-                kind: .thought,
-                isTerminal: standardErrorIsTerminal,
-                surface: .panel(width: width)
+            var block = TerminalPanelTextBlock(
+                .thought,
+                width: width,
+                standardErrorIsTerminal: standardErrorIsTerminal
             )
-            logicalRows = [title] + subAgentTranscriptLogicalRows(body)
+            block.append(text)
+            return block.finishedRows()
         case let .assistantText(text):
             // As the main chat replays a restored response: without the line
-            // feeds around it, and nothing for a response without visible text.
-            let content = text.trimmingCharacters(in: .newlines)
-            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return []
-            }
-            logicalRows = subAgentTranscriptLogicalRows(
-                TerminalTranscriptTextBlock.rendered(
-                    content,
-                    kind: .assistant,
-                    isTerminal: standardErrorIsTerminal,
-                    surface: .panel(width: width)
-                )
+            // feeds around it.
+            var block = TerminalPanelTextBlock(
+                .assistant,
+                width: width,
+                standardErrorIsTerminal: standardErrorIsTerminal
             )
+            block.append(text.trimmingCharacters(in: .newlines))
+            return block.finishedRows()
         case let .toolCall(call, result, elapsed):
-            logicalRows = subAgentTranscriptToolRows(
+            var rows = TerminalPanelRowAccumulator(width: width, isStyled: standardErrorIsTerminal)
+            let toolRows = subAgentTranscriptToolRows(
                 call,
                 result: result,
                 elapsed: elapsed,
                 width: width,
                 standardErrorIsTerminal: standardErrorIsTerminal
             )
+            for row in toolRows {
+                rows.appendRow(row)
+            }
+            return rows.finishedRows()
         }
-        let rows = standardErrorIsTerminal
-            ? subAgentTranscriptSelfStyledRows(logicalRows)
-            : logicalRows
-        return rows.flatMap { TerminalANSIText.wrapPreservingWhitespace($0, width: width) }
     }
 
     /// Renders `markdown` as the physical rows of a detail panel `width`
@@ -328,11 +283,9 @@ extension TerminalChat {
             renderWidth: width,
             removesUnbalancedStrongMarkers: true
         )
-        let logicalRows = subAgentTranscriptLogicalRows(formatter.consume(markdown) + formatter.finish())
-        let rows = standardErrorIsTerminal
-            ? subAgentTranscriptSelfStyledRows(logicalRows)
-            : logicalRows
-        return rows.flatMap { TerminalANSIText.wrapPreservingWhitespace($0, width: width) }
+        var rows = TerminalPanelRowAccumulator(width: width, isStyled: standardErrorIsTerminal)
+        rows.append(formatter.consume(markdown) + formatter.finish())
+        return rows.finishedRows()
     }
 
     /// The submitted-prompt band of the main chat
@@ -402,38 +355,5 @@ extension TerminalChat {
                 : row.plainText
         }
         return compactRows + detailRows
-    }
-
-    /// The lines of rendered text, without the blank lines (blank once the
-    /// escape sequences are ignored) that open or close it: entries are
-    /// separated by exactly one blank row.
-    private nonisolated static func subAgentTranscriptLogicalRows(
-        _ rendered: String
-    ) -> [String] {
-        var rows = rendered.components(separatedBy: "\n")
-        func isBlank(_ row: String) -> Bool {
-            TerminalANSIText.stripANSI(row).trimmingCharacters(in: .whitespaces).isEmpty
-        }
-        while let first = rows.first, isBlank(first) {
-            rows.removeFirst()
-        }
-        while let last = rows.last, isBlank(last) {
-            rows.removeLast()
-        }
-        return rows
-    }
-
-    /// Makes every row carry its own styling: a row starts with the SGR style
-    /// still active at the end of the row before it, and resets the style it
-    /// leaves open. Rows dropped around a block cannot leak a style either.
-    private nonisolated static func subAgentTranscriptSelfStyledRows(
-        _ rows: [String]
-    ) -> [String] {
-        var activeStyle = ""
-        return rows.map { row in
-            let styledRow = activeStyle + row
-            activeStyle = TerminalANSIText.updatedActiveStyle(activeStyle, scanning: row)
-            return activeStyle.isEmpty ? styledRow : styledRow + TerminalStyle.reset
-        }
     }
 }

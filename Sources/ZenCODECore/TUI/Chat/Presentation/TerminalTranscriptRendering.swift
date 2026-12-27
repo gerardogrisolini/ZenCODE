@@ -49,6 +49,11 @@ enum TerminalTranscriptRendering {
     /// after it.
     static let styledThinkingTitle = "\(TerminalStyle.Thinking.title)\(thinkingTitle)\(TerminalStyle.reset)"
 
+    /// ``styledThinkingTitle`` when `isStyled`, ``thinkingTitle`` otherwise.
+    static func thinkingTitle(isStyled: Bool) -> String {
+        isStyled ? styledThinkingTitle : thinkingTitle
+    }
+
     /// The indentation of the lines of a prompt after the first, and of the
     /// rows a prompt line wraps onto.
     static let promptContinuationIndent = "  "
@@ -120,9 +125,9 @@ enum TerminalTranscriptRendering {
 /// One text block of a transcript, a response of the assistant or its
 /// reasoning, rendered as it streams. The main chat feeds it the deltas of
 /// the model (``TerminalChatRenderCoordinator``, also when it replays a
-/// restored session); the `/subagent` detail renders a whole block of the
-/// agent's transcript at once (``rendered(_:kind:isTerminal:surface:)``).
-/// Both therefore render a block the same way:
+/// restored session); the `/subagent` detail feeds it a whole block of the
+/// agent's transcript at once, and the text the agent is writing as it grows
+/// (``TerminalPanelTextBlock``). Both therefore render a block the same way:
 ///
 /// - the Markdown formatter of the block's kind, set up for the surface
 ///   (``TerminalTranscriptSurface``);
@@ -206,21 +211,6 @@ struct TerminalTranscriptTextBlock {
         let output = decorated(rendered)
         isMarkPending = true
         return output
-    }
-
-    /// The whole block `text`, rendered at once as the main chat renders it
-    /// streamed: begun, fed `text`, and finished.
-    static func rendered(
-        _ text: String,
-        kind: Kind,
-        isTerminal: Bool,
-        surface: TerminalTranscriptSurface
-    ) -> String {
-        var block = TerminalTranscriptTextBlock(kind, isTerminal: isTerminal, surface: surface)
-        block.isStreaming = true
-        let normalized = block.normalized(text)
-        let head = normalized.isEmpty ? "" : block.render(normalized)
-        return head + (block.finish() ?? "")
     }
 
     /// `rendered` on the block's surface and in its style: on a panel only

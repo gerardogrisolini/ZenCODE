@@ -71,7 +71,7 @@ extension TerminalSubAgentDetailController {
             sharedChatUnreadCount: @escaping @ChatSessionActor () -> Int = { 0 },
             modelTitleResolver: @escaping (String) -> String = { $0 },
             standardErrorIsTerminal: Bool,
-            updateInterval: Duration = .milliseconds(500),
+            updateInterval: Duration = .milliseconds(33),
             viewportPollInterval: Duration = .milliseconds(200),
             subscribeResize: @escaping (_ observer: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
                 = TerminalPanelViewportWatch.subscribeToTerminalResize

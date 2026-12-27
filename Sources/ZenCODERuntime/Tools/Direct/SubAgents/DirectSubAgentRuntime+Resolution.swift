@@ -273,6 +273,7 @@ extension DirectSubAgentRuntime {
             currentActivity: agent.currentActivity,
             currentActivityKind: agent.currentActivityKind,
             currentThought: agent.currentThought,
+            currentMessage: agent.pendingContentBuffer,
             currentActivityRevision: agent.currentActivityRevision,
             currentToolName: agent.currentToolName,
             currentToolTarget: agent.currentToolTarget,

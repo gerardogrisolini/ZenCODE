@@ -32,7 +32,7 @@ extension DirectSubAgentRuntime {
         // Nothing is recorded, and no lifecycle is forwarded, for an agent
         // that is gone or closed. `apply` reads nothing of the runtime, so the
         // record is mutated in place and the streamed buffers grow without
-        // being copied first.
+        // being copied first, unless a published snapshot still shares them.
         let recorded = mutateAgentInPlace(agentID, where: { $0.status != .closed }) { agent in
             (toolEvent: Self.apply(event, to: &agent), streamEvent: agent.streamEvent(for: event))
         }
@@ -96,9 +96,10 @@ extension DirectSubAgentRuntime {
             // The reasoning stays visible while the message streams, as the
             // paragraph does; a later thought delta starts a new phase.
             agent.pendingThought = nil
-            // Assistant content is also streamed as deltas. Buffer it without
-            // touching snapshot-visible fields; it becomes visible only when a
-            // tool boundary proves that the model's message is complete, or in
+            // Assistant content is also streamed as deltas. Only the live
+            // detail of the agent reads the buffer while it grows
+            // (`AgentSnapshot.currentMessage`); the overview shows the message
+            // only when a tool boundary proves that it is complete, or in
             // `recordCompletion` as the final response.
             if agent.pendingContentBuffer == nil {
                 agent.pendingContentBuffer = delta
@@ -389,7 +390,7 @@ extension DirectSubAgentRuntime {
             agent.endTurn()
             agent.latestError = nil
             agent.modelID = response.modelID.nilIfBlank ?? agent.modelID
-            // The turn is over: drop the visible activity together with the private
+            // The turn is over: drop the visible activity together with the
             // thinking/content buffers so no partial paragraph leaks into the next
             // turn.
             agent.resetActivityState()

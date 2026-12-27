@@ -68,6 +68,13 @@ extension DirectSubAgentRuntime {
         /// the reasoning, and the transcript shows it. Reasoning after a
         /// message starts a new phase. Kept in memory only.
         public let currentThought: String?
+        /// The text of the message the agent is writing, raw, as it arrived so
+        /// far, for the live detail of the agent; the overview shows a message
+        /// only once it is complete (`currentActivity`). `nil` while no text
+        /// has arrived, and again when a tool call starts or the turn ends: by
+        /// then the backend's history has the message, and the transcript
+        /// shows it. Kept in memory only.
+        public let currentMessage: String?
         public let currentActivityRevision: UInt64
         /// The name of the latest tool call of the turn: the one running now
         /// (``currentToolIsRunning``), or the last one completed, kept until
@@ -119,6 +126,7 @@ extension DirectSubAgentRuntime {
             currentActivity: String? = nil,
             currentActivityKind: ActivityKind? = nil,
             currentThought: String? = nil,
+            currentMessage: String? = nil,
             currentActivityRevision: UInt64 = 0,
             currentToolName: String? = nil,
             currentToolTarget: String? = nil,
@@ -156,6 +164,7 @@ extension DirectSubAgentRuntime {
             self.currentActivity = currentActivity
             self.currentActivityKind = currentActivityKind
             self.currentThought = currentThought
+            self.currentMessage = currentMessage
             self.currentActivityRevision = currentActivityRevision
             self.currentToolName = currentToolName
             self.currentToolTarget = currentToolTarget

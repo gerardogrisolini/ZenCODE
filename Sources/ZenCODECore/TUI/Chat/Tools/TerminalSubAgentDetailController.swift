@@ -28,18 +28,28 @@ import ZenCODERuntime
 ///   stream, which repeats it, reads nothing more.
 /// - At once on a change of the agent's lifecycle (its status, whether it is
 ///   pending, its execution revision) from the last snapshot applied.
-/// - Whenever an applied snapshot changes the reload key (the lifecycle, the
-///   completed execution, the tool and whether it still runs, the latest
-///   event, the latest update).
+/// - Whenever a snapshot changes the reload key (the lifecycle, the completed
+///   execution, the tool and whether it still runs, the latest event, the
+///   latest update), unless its only news is that the reasoning or the message
+///   the agent is writing grew: the transcript has neither yet, so the panel is
+///   only drawn again.
+///
+/// A snapshot that needs a read is applied together with the transcript, once
+/// the read ends: a frame drawn meanwhile (a key, a resize) still shows the
+/// pair before it, and the live text stays until the transcript has it.
 ///
 /// The updates other than the lifecycle changes, header and live activity
-/// included, are applied at most once per ``Environment/updateInterval``: a
-/// child task iterates the stream and keeps only the newest value while the
-/// controller waits (``TerminalSubAgentSnapshotMailbox``), so the latest value
-/// is never lost, and it ends the wait early for a lifecycle change. A stream
-/// that finishes is subscribed again after
+/// included, are applied at most once per ``Environment/updateInterval``, the
+/// time of a frame: a child task iterates the stream and keeps only the newest
+/// value while the controller waits (``TerminalSubAgentSnapshotMailbox``), so
+/// the latest value is never lost, and it ends the wait early for a lifecycle
+/// change. A stream that finishes is subscribed again after
 /// ``Environment/resubscribeInterval``; a `nil` stream (the session is gone)
 /// ends the following.
+///
+/// A frame formats only what is new: the entries of the transcript that changed
+/// (``TerminalChat/SubAgentTranscriptRowCache``) and the text the agent wrote
+/// since the last frame (``TerminalSubAgentLiveActivity``).
 ///
 /// Every frame is drawn for the viewport of the moment
 /// (``Environment/viewport``). The primary screen commits a new geometry, and
@@ -90,15 +100,16 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
     private(set) var returnsToList = false
     /// The agent shown; `nil` while the operator chooses one.
     private(set) var agentID: String?
-    /// The latest snapshot of the agent shown. It stays when the agent leaves
-    /// the snapshots.
+    /// The latest snapshot applied of the agent shown, the one drawn with the
+    /// transcript. It stays when the agent leaves the snapshots.
     private(set) var snapshot: DirectSubAgentRuntime.AgentSnapshot?
     /// ``stop()`` ran: the controller calls nothing from now on.
     private(set) var isStopped = false
 
     /// The snapshots the agent list opened with.
     private var choiceSnapshots: [DirectSubAgentRuntime.AgentSnapshot] = []
-    /// The latest applied snapshot of the agent, as the reads decide on it.
+    /// The latest snapshot of the agent an update delivered, as the reads
+    /// decide on it.
     private var reloadKey: TerminalSubAgentReloadKey?
     /// The kinds and the tool durations of the latest transcript applied, and
     /// their revision.
@@ -106,6 +117,10 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
     private var toolDurations: [String: Duration] = [:]
     private var kindsRevision: UInt64 = 0
     private var transcriptRows: TranscriptRows?
+    /// The rows of the transcript, entry by entry, and the live activity, both
+    /// kept from one frame to the next so each formats only what is new.
+    private var transcriptRowCache = TerminalChat.SubAgentTranscriptRowCache()
+    private var liveActivity = TerminalSubAgentLiveActivity()
     /// The reads started, and the one whose transcript is applied: a read
     /// that answers after a later one was applied is stale.
     private var startedReadCount: UInt64 = 0
@@ -213,6 +228,8 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
         kinds = nil
         toolDurations = [:]
         transcriptRows = nil
+        transcriptRowCache = TerminalChat.SubAgentTranscriptRowCache()
+        liveActivity = TerminalSubAgentLiveActivity()
         readAloudCursor = ChatSubAgentReadAloudCursor()
         let choices = Self.choiceEntries(choiceSnapshots, modelTitleResolver: environment.modelTitleResolver)
         panel = TerminalSubAgentDetailPanel(
@@ -234,6 +251,8 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
         kinds = nil
         toolDurations = [:]
         transcriptRows = nil
+        transcriptRowCache = TerminalChat.SubAgentTranscriptRowCache()
+        liveActivity = TerminalSubAgentLiveActivity()
         readAloudCursor = ChatSubAgentReadAloudCursor()
         panel = TerminalSubAgentDetailPanel(mode: .showing)
         render()
@@ -290,35 +309,43 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
         !isStopped && following == self.following
     }
 
-    /// Applies the snapshots of one update: the agent's snapshot, then a read
-    /// of the transcript when the reload key changed. An update without the
-    /// agent changes nothing.
+    /// Applies the snapshots of one update: the agent's snapshot, with a read
+    /// of the transcript when the reload key changed for more than the live
+    /// text (``TerminalSubAgentLiveActivity/isOnlyGrowth(from:to:)``). An
+    /// update without the agent changes nothing.
     private func apply(_ delivery: TerminalSubAgentSnapshotMailbox.Delivery, following: UInt64) async {
         guard isFollowing(following), let agentID,
               let agent = delivery.snapshots.first(where: { $0.id == agentID }) else { return }
-        snapshot = agent
         let key = TerminalSubAgentReloadKey(agent)
         let changesLifecycle = delivery.changesLifecycle || key.lifecycle != reloadKey?.lifecycle
-        guard changesLifecycle || key != reloadKey else {
+        let changesTranscript = key != reloadKey
+            && !(snapshot.map { TerminalSubAgentLiveActivity.isOnlyGrowth(from: $0, to: agent) } ?? false)
+        reloadKey = key
+        guard changesLifecycle || changesTranscript else {
+            snapshot = agent
             render()
             return
         }
-        reloadKey = key
-        await reloadTranscript(following: following)
+        await reloadTranscript(applying: agent, following: following)
     }
 
-    /// Reads the agent's transcript, applies it, and draws the panel. A read
-    /// without a transcript keeps the rows, and so does a read that answers
-    /// after a later one was applied. The rows are rendered again when the
-    /// kinds or the tool durations changed: the backend records a tool result
-    /// before the runtime records the call's duration, so a later read can add
-    /// only the duration of a call already shown completed.
+    /// Reads the agent's transcript, applies it together with `agent`, the
+    /// snapshot whose update asked for the read (`nil` for the read at the
+    /// opening), and draws the panel. A read without a transcript keeps the
+    /// rows, and so does a read that answers after a later one was applied.
+    /// The rows are rendered again when the kinds or the tool durations
+    /// changed: the backend records a tool result before the runtime records
+    /// the call's duration, so a later read can add only the duration of a call
+    /// already shown completed.
     ///
     /// After the frame, the answer blocks the applied read added
     /// (``readAloudCursor``) go to ``Environment/readAloud`` one at a time, in
     /// order, while the agent is still the one followed: a stale read, or one
     /// of an agent no longer shown, reads nothing.
-    private func reloadTranscript(following: UInt64) async {
+    private func reloadTranscript(
+        applying agent: DirectSubAgentRuntime.AgentSnapshot? = nil,
+        following: UInt64
+    ) async {
         guard isFollowing(following), let agentID else { return }
         startedReadCount &+= 1
         let read = startedReadCount
@@ -337,6 +364,9 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
             panel.availability = .available
         } else if panel.availability == .loading {
             panel.availability = .unavailable
+        }
+        if let agent {
+            snapshot = agent
         }
         render()
         for answer in answers {
@@ -390,9 +420,9 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
     }
 
     /// The transcript (or the unavailable row), then the live activity of a
-    /// pending agent (``TerminalChat/subAgentLiveActivityRows(_:width:standardErrorIsTerminal:)``:
-    /// the reasoning in progress or the thinking placeholder, nothing while
-    /// the agent runs a tool), one blank row apart when both have rows.
+    /// pending agent (``TerminalSubAgentLiveActivity``: the reasoning and the
+    /// message in progress or the thinking placeholder, nothing while the agent
+    /// runs a tool), one blank row apart when both have rows.
     private func body(width: Int) -> [String] {
         var rows: [String]
         switch panel.availability {
@@ -403,9 +433,10 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
         case .loading:
             rows = []
         }
-        if let snapshot, snapshot.pending {
-            let activity = TerminalChat.subAgentLiveActivityRows(
-                snapshot,
+        if let snapshot {
+            let activity = liveActivity.rows(
+                for: snapshot,
+                after: kinds ?? [],
                 width: width,
                 standardErrorIsTerminal: environment.standardErrorIsTerminal
             )
@@ -417,16 +448,16 @@ final class TerminalSubAgentDetailController: TerminalPanelController {
         return rows
     }
 
-    /// The rows of the applied transcript at `width`, rendered again only
+    /// The rows of the applied transcript at `width`, put together again only
     /// when the transcript (its kinds or its tool durations) or the width
-    /// changed.
+    /// changed; at the same width only the entries that changed are formatted.
     private func renderedTranscript(width: Int) -> [String] {
         guard let kinds else { return [] }
         if let transcriptRows, transcriptRows.revision == kindsRevision, transcriptRows.width == width {
             return transcriptRows.rows
         }
-        let rows = TerminalChat.renderSubAgentTranscriptRows(
-            kinds,
+        let rows = transcriptRowCache.rows(
+            for: kinds,
             toolDurations: toolDurations,
             width: width,
             standardErrorIsTerminal: environment.standardErrorIsTerminal

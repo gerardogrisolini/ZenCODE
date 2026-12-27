@@ -46,7 +46,7 @@ extension TerminalPrimaryScreen {
             fullScreen?.dialog = value
             guard !disabled else { return }
             if isAlternateScreenActive {
-                output(alternateFrame())
+                redrawAlternateScreen()
             } else {
                 enterAlternateScreenIfReady()
             }
@@ -105,9 +105,13 @@ extension TerminalPrimaryScreen {
         fullScreen = nil
         guard isAlternateScreenActive else { return }
         isAlternateScreenActive = false
+        alternateRows = nil
         TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(self))
         guard !disabled else { return }
         output("\u{1B}[?1049l")
+        // Its tail is drawn again below, or unknown until anchored: the
+        // terminal reflowed the restored main screen after a resize.
+        shownSurfaces = nil
         guard seenResize == resizeGeneration(), !alternateScreenSawNewGeometry else {
             reports.suspendInput()
             // Until the geometry of the last resize is committed, the next
@@ -123,16 +127,34 @@ extension TerminalPrimaryScreen {
 
     /// The whole alternate screen of the full-screen modal: every row drawn,
     /// those below its dialog cleared, with full-screen margins and without
-    /// autowrap. The cursor stays hidden.
+    /// autowrap. The cursor stays hidden. It is written on entering and for a
+    /// new geometry, and records its rows (``alternateRows``) so that later
+    /// updates write only what changed (``redrawAlternateScreen()``).
     func alternateFrame() -> String {
+        alternateRows = nil
         guard let dialog = fullScreen?.dialog else { return "" }
         let rows = max(1, geometry.rows)
         let lines = dialog.visibleLines(columns: geometry.columns, capacity: rows)
-        var sequence = "\u{1B}[?25l\u{1B}[r\u{1B}[?7l"
+        alternateRows = (geometry, lines)
+        var sequence = ""
         for row in 1...rows {
             sequence += cup(row) + "\u{1B}[0m\u{1B}[2K" + (row <= lines.count ? lines[row - 1] : "")
         }
-        return sequence + "\u{1B}[0m\u{1B}[?7h" + cup(1)
+        return Self.alternateDrawing(sequence)
+    }
+    /// Draws the new dialog over the alternate screen: only the differences
+    /// while its rows are known for the current geometry, the whole frame
+    /// otherwise, also between a physical resize and its commit.
+    private func redrawAlternateScreen() {
+        guard let dialog = fullScreen?.dialog, let shown = alternateRows, shown.geometry == geometry,
+              committedGeneration == resizeGeneration() else {
+            output(alternateFrame())
+            return
+        }
+        let lines = dialog.visibleLines(columns: geometry.columns, capacity: max(1, geometry.rows))
+        let sequence = Self.alternateDiff(from: shown.lines, to: lines, geometry: geometry)
+        alternateRows = (geometry, lines)
+        if !sequence.isEmpty { output(sequence) }
     }
     func resizeStandalone(_ size: Geometry) {
         TerminalOutputSynchronization.withTransaction {
