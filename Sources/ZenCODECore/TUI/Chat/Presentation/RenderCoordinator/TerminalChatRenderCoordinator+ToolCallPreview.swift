@@ -23,6 +23,8 @@ extension TerminalChatRenderCoordinator {
         maximumInPlaceRows: Int? = nil
     ) {
         switch preview {
+        case .callBegan:
+            finishTextBeforeToolCall()
         case let .toolStarted(name):
             // A new call ends the previous one even when it is not drawn.
             endToolCallPreview()
@@ -33,6 +35,7 @@ extension TerminalChatRenderCoordinator {
                 toolCallPreviewBlockDrawnCallCount = 0
             }
             guard TerminalToolCallPreviewFormatter.drawsTool(named: name) else {
+                finishTextBeforeToolCall()
                 return
             }
             toolCallPreviewBlockDrawnCallCount += 1
@@ -61,6 +64,13 @@ extension TerminalChatRenderCoordinator {
                 )
             )
         }
+    }
+
+    /// The reasoning or comment before the call is complete: writes the tail
+    /// the Markdown formatter still holds, as the start of the tool block does.
+    private func finishTextBeforeToolCall() {
+        finishThoughtOutputIfNeeded()
+        finishAssistantContentFormatting()
     }
 
     /// Closes the rows of an open preview before other output, leaving the

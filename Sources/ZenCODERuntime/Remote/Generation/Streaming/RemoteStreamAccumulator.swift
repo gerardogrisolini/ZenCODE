@@ -22,6 +22,7 @@ public struct RemoteStreamAccumulator {
     private var usage: RemoteGenerationUsage?
     private var contentNormalizer = ThinkingBoundarySpacingNormalizer()
     private var reasoningContentClosed = false
+    private var didAnnounceToolCall = false
     private var reasoningItems: [[String: Any]] = []
     private var reasoningItemIndexByID: [String: Int] = [:]
     /// Only a proper prefix of a closing marker can matter across two deltas.
@@ -61,9 +62,14 @@ public struct RemoteStreamAccumulator {
             await appendReasoning(delta, onEvent: onEvent)
         case let .toolCallDelta(rawToolCalls):
             markFirstDelta()
+            // Some servers send `tool_calls: []`: no call started there.
+            if !rawToolCalls.isEmpty {
+                await announceToolCall(onEvent: onEvent)
+            }
             toolCallAccumulator.ingestChatCompletionToolCalls(rawToolCalls)
         case let .responseToolCallItem(item, outputIndex):
             markFirstDelta()
+            await announceToolCall(onEvent: onEvent)
             toolCallAccumulator.ingestResponseToolCallItem(item, outputIndex: outputIndex)
         case let .responseReasoningItem(item):
             markFirstDelta()
@@ -128,6 +134,20 @@ public struct RemoteStreamAccumulator {
     }
 
     // MARK: - Content helpers
+
+    /// Tells, once per response, that the model started writing a tool call,
+    /// so the text before it is complete. What the normalizer holds back (a
+    /// possible marker prefix) goes out first.
+    private mutating func announceToolCall(
+        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
+    ) async {
+        guard !didAnnounceToolCall else {
+            return
+        }
+        didAnnounceToolCall = true
+        await finish(onEvent: onEvent)
+        await onEvent(.toolCallPreview(.callBegan))
+    }
 
     private mutating func appendContent(
         _ delta: String,

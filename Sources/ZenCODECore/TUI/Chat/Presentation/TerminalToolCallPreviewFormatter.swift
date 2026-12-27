@@ -270,6 +270,9 @@ struct TerminalToolCallPreviewFormatter: Sendable {
         columns: () -> Int
     ) -> String {
         switch preview {
+        case .callBegan:
+            // A call that is not previewed draws nothing.
+            return ""
         case let .toolStarted(name):
             let ended = finish(columns: columns)
             return ended.text + (begin(toolNamed: name) ?? "")

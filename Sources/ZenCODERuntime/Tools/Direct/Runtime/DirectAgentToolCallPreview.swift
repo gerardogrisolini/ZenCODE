@@ -11,9 +11,13 @@
 /// The fragments arrive in stream order while the call is generated, before
 /// its ``DirectAgentEvent/toolCallStarted(_:)``. They are never recorded in the
 /// transcript, the session history, or any wire or persisted format, and a
-/// consumer that does not render them ignores them. Only the in-process DS4
-/// engine emits them.
+/// consumer that does not render them ignores them. The in-process DS4 engine
+/// emits the fragments of a previewed call; the remote providers that stream
+/// their tool calls only emit ``callBegan``.
 public enum DirectAgentToolCallPreview: Sendable, Equatable {
+    /// The model started writing a tool call that is not previewed, so the
+    /// text before it is complete.
+    case callBegan
     /// The model named the tool of the call it started writing. A new
     /// `toolStarted` while a call is open means the previous call ended.
     case toolStarted(name: String)

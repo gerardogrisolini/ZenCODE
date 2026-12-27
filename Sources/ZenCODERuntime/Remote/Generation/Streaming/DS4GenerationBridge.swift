@@ -111,7 +111,7 @@ final class DS4GenerationBridge: Sendable {
                 state.previewOpen = true
             case .ended:
                 state.previewOpen = false
-            case .parameterStarted, .parameterText, .parameterEnded:
+            case .callBegan, .parameterStarted, .parameterText, .parameterEnded:
                 break
             }
             continuation.yield(.toolCallPreview(preview))

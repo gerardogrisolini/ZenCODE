@@ -16,6 +16,10 @@ import ZenCODERuntime
 /// one) are merged, and the merged chunk keeps that id. A chunk of another
 /// message first writes the text still pending for the previous one.
 public final class ACPPromptUpdateBuffer: Sendable {
+    /// How long text waits to be merged with more before it is written: by the
+    /// next update, or, when none arrives, by the pipeline's trailing flush.
+    static let contentFlushInterval: TimeInterval = 0.45
+
     private struct State {
         var pendingContent = ""
         /// The message the pending text belongs to.
@@ -84,6 +88,18 @@ public final class ACPPromptUpdateBuffer: Sendable {
         }
     }
 
+    /// Whether text is waiting to be written.
+    var hasPendingContent: Bool {
+        state.withLock { !$0.pendingContent.isEmpty }
+    }
+
+    /// The pending text alone: metadata keeps its own pace.
+    func flushContent() -> [JSONValue] {
+        state.withLock { state in
+            Self.flushContentIfNeeded(force: true, now: Date(), state: &state)
+        }
+    }
+
     private static func flushAll(now: Date, state: inout State) -> [JSONValue] {
         flushContentIfNeeded(force: true, now: now, state: &state)
             + flushMetadataIfNeeded(force: true, now: now, state: &state)
@@ -97,7 +113,7 @@ public final class ACPPromptUpdateBuffer: Sendable {
         let shouldFlush =
             force
             || state.pendingContent.count >= 1536
-            || now.timeIntervalSince(state.lastContentFlushAt) >= 0.45
+            || now.timeIntervalSince(state.lastContentFlushAt) >= contentFlushInterval
         guard shouldFlush else {
             return []
         }

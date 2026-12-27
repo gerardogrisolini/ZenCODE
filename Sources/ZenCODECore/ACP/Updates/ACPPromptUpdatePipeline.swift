@@ -17,6 +17,10 @@
 //  API changes: the bridge routes the same `consume`/`flush` calls through this
 //  single serialized point.
 //
+//  Text the buffer holds back does not wait for the next update, which can be
+//  seconds away (the arguments of a tool call still being written): a trailing
+//  flush, one more unit of the chain, writes it after the buffer's interval.
+//
 //  The pipeline also owns the `messageId` of what streams through it. A text
 //  chunk of the model (or a thought) is written by the presenter without one;
 //  the pipeline, which sees every update of the turn in wire order, gives it
@@ -50,6 +54,9 @@ final class ACPPromptUpdatePipeline: Sendable {
             case finishThought
             /// Flush the buffer, then write one custom notification after it.
             case flushThenNotify(method: String, params: JSONValue)
+            /// The buffered text waited long enough: write it, and only it.
+            /// Its message stays open.
+            case flushPendingContent
             /// A no-op unit used to establish a chain barrier for `drain()`.
             case barrier
         }
@@ -61,6 +68,8 @@ final class ACPPromptUpdatePipeline: Sendable {
 
     private struct State {
         var tail: Task<Void, Never>?
+        /// The timer of the trailing flush, while one is waiting.
+        var trailingFlush: Task<Void, Never>?
     }
 
     /// The streamed messages the turn has open: the ids the next chunk of
@@ -207,7 +216,42 @@ final class ACPPromptUpdatePipeline: Sendable {
         openMessages.withLock { $0.thought = nil }
     }
 
+    /// Arms the timer of the trailing flush while the buffer holds text back,
+    /// and stops it once that text is written. One timer at a time, outside the
+    /// chain: `drain()` never waits for it.
+    private func scheduleTrailingFlush() {
+        guard buffersUpdates else { return }
+        let hasPendingContent = buffer.hasPendingContent
+        state.withLock { state in
+            guard hasPendingContent else {
+                state.trailingFlush?.cancel()
+                state.trailingFlush = nil
+                return
+            }
+            guard state.trailingFlush == nil else { return }
+            state.trailingFlush = Task(name: "ZenCODEACP.prompt-update-trailing-flush") { [weak self] in
+                try? await Task.sleep(for: .seconds(ACPPromptUpdateBuffer.contentFlushInterval))
+                self?.enqueueTrailingFlush()
+            }
+        }
+    }
+
+    private func enqueueTrailingFlush() {
+        // The timer is cancelled under the same lock, so a stopped one neither
+        // flushes nor clears the one armed after it.
+        let isArmed = state.withLock { state in
+            guard !Task.isCancelled else { return false }
+            state.trailingFlush = nil
+            return true
+        }
+        if isArmed {
+            enqueue(.init(kind: .flushPendingContent))
+        }
+    }
+
     private func run(_ unit: Unit, onAccepted: (@Sendable () async -> Void)?) async {
+        // Whatever the unit did to the buffer, the trailing flush follows it.
+        defer { scheduleTrailingFlush() }
         switch unit.kind {
         case let .consume(update):
             // Fence admission, not delivery: close must flush accepted content.
@@ -265,6 +309,14 @@ final class ACPPromptUpdatePipeline: Sendable {
             }
             guard await isValid() else { return }
             await writer.sendCustomNotification(method: method, params: params)
+        case .flushPendingContent:
+            for bufferedUpdate in buffer.flushContent() {
+                guard await canDeliver() else { return }
+                await writer.sendSessionUpdate(
+                    sessionID: sessionID,
+                    update: bufferedUpdate
+                )
+            }
         case .barrier:
             break
         }

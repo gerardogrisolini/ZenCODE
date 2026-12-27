@@ -287,10 +287,20 @@ extension AnthropicSubscriptionGenerationClient {
                 toolAccumulator.ingestContentBlockStart(object)
                 thinkingAccumulator.ingestContentBlockStart(object)
                 let contentBlock = object["content_block"] as? [String: Any]
-                if let event = progressUpdates.blockStarted(
-                    type: Self.stringValue(contentBlock?["type"])?.lowercased()
-                ) {
+                let blockType = Self.stringValue(contentBlock?["type"])?.lowercased()
+                if let event = progressUpdates.blockStarted(type: blockType) {
                     await onEvent(event)
+                }
+                if blockType == "tool_use" {
+                    // The text before the call is complete: what the
+                    // normalizer holds back (a possible marker prefix) goes
+                    // out before the call is announced.
+                    let remainder = contentNormalizer.finish()
+                    if !remainder.isEmpty {
+                        accumulatedText.append(remainder)
+                        await onEvent(.content(remainder))
+                    }
+                    await onEvent(.toolCallPreview(.callBegan))
                 }
                 if let text = Self.contentBlockText(from: object), !text.isEmpty {
                     let normalizedDelta = contentNormalizer.append(text)

@@ -37,6 +37,8 @@ struct AnthropicMessagesStreamAccumulator {
                   let block = object["content_block"] as? [String: Any],
                   let blockType = RemoteGenerationClient.stringValue(block["type"])?.lowercased() else { return }
             if let event = progressUpdates.blockStarted(type: blockType) { await onEvent(event) }
+            // The text before the call, the update just released included, is complete.
+            if blockType == "tool_use" { await onEvent(.toolCallPreview(.callBegan)) }
             switch blockType {
             case "text":
                 let initial = RemoteGenerationClient.stringValue(block["text"]) ?? ""

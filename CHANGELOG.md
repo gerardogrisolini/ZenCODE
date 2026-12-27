@@ -48,6 +48,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   tools. The cache lasts 5 minutes from the last request, and what enters it for
   the first time costs 25% more than ordinary input. The Claude subscription
   already used the cache and does not change.
+- The comment or the reasoning a model writes before a tool call no longer stays
+  cut off until the tool starts. In the terminal it appears in full as soon as
+  the model starts writing the call, and in ACP clients the last part of the text
+  no longer waits for the next update.
 
 ## [12.0.0] - 2026-12-26
 
