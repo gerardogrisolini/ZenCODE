@@ -72,9 +72,9 @@ These models are not supported as live models:
 
 `/voice` works with every agent profile and is available while a prompt is
 running. It exists only in the interactive terminal and in the macOS app, where
-one live voice follows the active window (see [app.md](app.md#voice)): it is not
-a Telegram command, and `zen -p`, `--jsonl` and ACP do not have it. Outside the
-interactive terminal, `/voice on` says
+one live voice follows the session on screen (see [app.md](app.md#voice)): it is
+not a Telegram command, and `zen -p`, `--jsonl` and ACP do not have it. Outside
+the interactive terminal, `/voice on` says
 `ZenCODE: /voice is available only in the interactive terminal.` `Esc` stops the
 spoken answer.
 
@@ -614,7 +614,7 @@ normally absent).
 | `ZenCODE: text-to-speech needs espeak-ng or espeak. …` | Install `espeak-ng` or `espeak` with your Linux package manager, then run `/voice on`. |
 | `ZenCODE: voice mode is off. Run /voice on to start it.` | Run `/voice on`. |
 | `ZenCODE: /voice is available only in the interactive terminal.` | Run `/voice` from the `zen` terminal UI, or from the macOS app (see [app.md](app.md#voice)). |
-| `Microphone access is not granted for live voice.` | macOS: allow the terminal app under *Privacy & Security > Microphone*, then `/voice on`. |
+| `Microphone access is not granted for live voice.` | macOS: allow the terminal app, or `ZenCODE` for the macOS app, under *Privacy & Security > Microphone*, then `/voice on`. |
 | `live voice audio could not restart after the audio device changed` | macOS: run `/voice on` again once the audio device you want is connected. |
 | `The live voice answer is still running; send the prompt again when it ends.` | A prompt typed during a voice answer that lasted more than 30 seconds was not sent. Send it again once the answer has ended. |
 | Telegram: `Speech recognition permission was denied` | macOS: allow the app under *Privacy & Security > Speech Recognition*, then send the voice note again. |

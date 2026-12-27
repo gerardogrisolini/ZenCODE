@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  One window of the app: one slot of the session host, the observable state
-//  of its session, and the operator's actions on it.
+//  One session of the app's window: one slot of the session host, its
+//  observable state, and the operator's actions on it.
 //
 
 import Foundation
@@ -13,8 +13,10 @@ import Observation
 import ToolCore
 import ZenCODECore
 
-/// The session of one window: one slot of the app's `ChatSessionHost`, which
-/// runs one incarnation at a time (a new or loaded session replaces it).
+/// One session of the app's window (``ZenWorkspaceWindow``), which these notes
+/// call the window as if it had one of its own: one slot of the app's
+/// `ChatSessionHost`, which runs one incarnation at a time (a new or loaded
+/// session replaces it).
 ///
 /// The window renders the state of the current incarnation's reducer: the
 /// closed rows (``transcript``), the block still streaming (``liveThought``,
@@ -105,7 +107,7 @@ import ZenCODECore
 /// refusal itself, and its message, are unchanged.
 ///
 /// Live voice (`/voice`, ``ZenAppRuntime/voiceState``) is the app's, one for
-/// every window, and follows the active window
+/// every session, and follows the active one
 /// (``ZenAppRuntime/activeVoiceWindowID``); the window is its host there
 /// (``ZenWindowVoiceHost``). While it is the active one and its model is a
 /// live voice model, the provider hears the microphone and speaks its
@@ -141,10 +143,6 @@ public final class ZenWindowSession: Identifiable {
     /// the host's runner. The host owns it and shuts it down when the slot
     /// closes or the host shuts down.
     public nonisolated let runner: AgentCoreSessionRunner
-    /// Brings the session forward, when its window is attached: selects it
-    /// in the window that hosts it (``ZenWorkspaceWindow``) and brings that
-    /// window or native tab to the front.
-    @ObservationIgnored public var bringToFront: (@MainActor () -> Void)?
     /// Runs once when ``closeRequested`` becomes `true`: the window that
     /// hosts the session closes it (``ZenWorkspaceWindow/closeSession(_:)``).
     @ObservationIgnored var closeRequestHandler: (@MainActor (ZenWindowSession) -> Void)?
@@ -311,12 +309,6 @@ public final class ZenWindowSession: Identifiable {
     /// observed: a view observes the properties derived from it.
     @ObservationIgnored public internal(set) var snapshot: ChatSessionSnapshot?
 
-    /// The saved sessions of the workspace, most recently saved first, from
-    /// the shell of the runtime.
-    public var savedSessions: [ChatSavedSessionSummary] {
-        runtime?.shell.savedSessions[workspace.standardizedFileURL] ?? []
-    }
-
     /// Whether the sidebar's session operations are currently admitted.
     public var canManageSessions: Bool {
         !isClosed && !isLineRunningOrWaiting && !isDrivenFromTelegram
@@ -335,12 +327,12 @@ public final class ZenWindowSession: Identifiable {
     }
 
     /// What voice mode does now, app-wide (``ZenAppRuntime/voiceState``):
-    /// every window shows it, the active one or not.
+    /// every session shows it, the active one or not.
     public var voiceState: VoiceModeSessionState {
         runtime?.voiceState ?? .off
     }
 
-    /// Voice mode follows this window (``ZenAppRuntime/activeVoiceWindowID``).
+    /// Voice mode follows this session (``ZenAppRuntime/activeVoiceWindowID``).
     public var isVoiceWindow: Bool {
         runtime?.activeVoiceWindowID == id
     }

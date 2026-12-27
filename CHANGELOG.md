@@ -10,8 +10,68 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **macOS app:** the window works on several projects. The sidebar has a group
+  for each project, with its open and saved sessions and a **+** for a new
+  session there, so it can hold sessions of different folders. The menu of the
+  **+** has **New Session with Worktree**, which makes the worktree from the
+  repository of that folder. The projects are the folders in which the app
+  opened a session or that you added, and those whose agents you chose with
+  `/agents`. See "Projects" and "Sessions" in `Docs/app.md`.
+- **macOS app:** the **Add Project** button adds a project folder to the window.
+  It is in the sidebar's part of the toolbar and in a window with no session.
+
 ### Changed
 
+- **macOS app:** **macOS asks for the app's permissions again.** `zen --ui` now
+  opens `ZenCODE.app`, so macOS asks for the microphone, Calendar, Automation,
+  protected folders, and the other permissions for `ZenCODE`, no longer for your
+  terminal. The permissions you gave to the terminal do not count: grant them to
+  `ZenCODE`.
+- **macOS app:** the app is one instance with one window, which hosts the
+  sessions of every project. `zen --ui` opens `/Applications/ZenCODE.app`
+  through macOS instead of starting the executable of `~/.zencode/app/current`.
+  The app still gets the environment of the terminal.
+  **Quit an open app of an earlier version before your first `zen --ui`.**
+- **macOS app:** with the app already open, `zen --ui` hands it the folder. The
+  app comes to the front and selects or opens a session there, and `zen` prints
+  `The ZenCODE app is already open: opened <workspace> in it.` The open app
+  keeps its environment, agent, model, and skills.
+- **macOS app:** `zen --ui` adds or renews `/Applications/ZenCODE.app` whenever
+  it is missing or of another build, not only after a build. When it cannot use
+  the bundle (another `ZENCODE_SUPPORT_DIRECTORY`, `/Applications` not
+  writable, or an app there that is not ZenCODE's), it starts the installed
+  executable as before, and every command is an instance of its own.
+  `swift run` and Xcode do the same.
+- **macOS app:** the app writes its output to `~/.zencode/app/ZenCODE.log` also
+  when you open it from the Finder.
+- **macOS app:** `ZenCODE.app` opened from the Finder, Launchpad, Spotlight, or
+  the Dock no longer asks for a workspace folder: it shows your projects, with no
+  session open. `zen --ui` now prints
+  `Added /Applications/ZenCODE.app: open it to work on your projects.`
+- **macOS app:** a click on a saved session selects the session that already
+  shows it or is loading it, also one of a folder with the same name. Otherwise
+  it loads into the selected session, when that one is in the saved session's
+  folder, or else into a new session opened there.
+- **macOS app:** saved sessions are deleted one folder at a time, starting with
+  ⌘-click or **Select for Deletion**, and with a session open in that folder.
+  Folders with the same name share their saved sessions, so a deletion applies
+  to all of them. The **Select** button of the sidebar is gone.
+- **macOS app:** **New Session** opens in the folder of the selected session. In
+  the sidebar's toolbar it is now a double button: a click opens a session, and
+  its menu has **New Session with Worktree**, which uses the repository of that
+  session.
+- **macOS app:** **New Session with Worktree** opens the session in the same
+  window, in a sidebar group of its own. With the app already open,
+  `zen --ui --worktree NAME` does the same, and asks what to do with the
+  worktree when its last session closes.
+- **macOS app:** the app reads and writes
+  `<support>/projects/<project key>/project.json` again, which 9.0.0 had stopped
+  using. It records there the folder of each session it opens, except the
+  worktrees ZenCODE creates, temporary folders, and the support directory. The
+  files that earlier versions wrote, and that are still on disk, count again:
+  their folders show up as projects. See "Project Key" in `Docs/zen.md`.
 - The rule that limits the tests an agent writes on its own is now in the
   recommended instructions of the Developer profile, and the other agents no
   longer receive it. An existing Developer profile keeps its instructions: to
@@ -59,8 +119,17 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Embedders:** `DirectSubAgentRuntime.AgentSnapshot` has `currentMessage`, the
   text of the message the sub-agent is writing.
 
+### Removed
+
+- **macOS app:** **File > New Window…** (⌘N), the window tabs, and the separate
+  window of **New Session with Worktree**: the app has one window, which works
+  on several projects. The only other window is the **Worktree** dialog.
+
 ### Fixed
 
+- **macOS app:** the **Worktree** window asked what to do with a worktree only
+  the first times: after that a worktree could be kept without a question, and
+  the app no longer quit.
 - **Anthropic API (with a key):** requests now use Anthropic's prompt cache. The
   tools, the system prompt, and the conversation up to the previous request are
   read from the cache instead of being billed at full price at every round of

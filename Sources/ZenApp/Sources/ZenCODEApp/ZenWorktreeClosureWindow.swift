@@ -34,7 +34,7 @@ struct ZenWorktreeClosureWindow: View {
                 )
                 .id(ObjectIdentifier(closure))
             } else {
-                ZenWorktreeClosureUnrequestedView()
+                ZenWorktreeClosureUnrequestedView(launcher: launcher)
             }
         }
         .background {
@@ -55,13 +55,21 @@ struct ZenWorktreeClosureWindow: View {
 }
 
 /// The Worktree window when there is nothing to ask: it closes at once.
+///
+/// SwiftUI keeps the content of the closed window, so this view appears for a
+/// moment when the window opens again for another worktree: it reads again
+/// whether there is something to ask, since closing the window would keep that
+/// worktree without asking.
 private struct ZenWorktreeClosureUnrequestedView: View {
+    let launcher: ZenAppLauncher
+
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .task {
+                guard launcher.readyRuntime?.displayedWorktreeClosure == nil else { return }
                 dismissWindow(id: ZenWorktreeClosureWindow.id)
             }
     }
@@ -282,20 +290,24 @@ struct ZenWorktreeClosureView: View {
     }
 }
 
-/// Tells once when the NSWindow that hosts a view really closes
+/// Tells when the NSWindow that hosts a view really closes
 /// (`NSWindow.willCloseNotification`), not when SwiftUI only hides the
-/// content (a minimized or ordered-out window, a background tab).
+/// content (a minimized or ordered-out window).
+///
+/// SwiftUI keeps the NSWindow and the view when the window closes, and opens
+/// them again for another worktree without a call to ``attach(to:onClose:)``:
+/// a close does not end the observation, only ``stop()`` does.
 @MainActor
 final class ZenWindowCloseObserver {
     private weak var window: NSWindow?
     private var observer: (any NSObjectProtocol)?
     private var onClose: (@MainActor () -> Void)?
-    /// ``stop()`` ran, or the window closed: nothing is observed any more.
+    /// ``stop()`` ran: nothing is observed any more.
     private var isStopped = false
 
     init() {}
 
-    /// Observes the closing of `window`; `onClose` runs once when it closes.
+    /// Observes the closing of `window`; `onClose` runs each time it closes.
     /// A later call replaces `onClose`, and moves the observation when the
     /// window is another one. Nothing once stopped.
     func attach(to window: NSWindow, onClose: @escaping @MainActor () -> Void) {
@@ -309,9 +321,9 @@ final class ZenWindowCloseObserver {
             object: window,
             queue: .main
         ) { _ in
-            // Keep the observer alive through SwiftUI tearing down the view.
+            // Strong: the observer outlives the view that SwiftUI tears down.
             MainActor.assumeIsolated {
-                self.windowWillClose()
+                self.onClose?()
             }
         }
     }
@@ -321,12 +333,6 @@ final class ZenWindowCloseObserver {
         isStopped = true
         removeObserver()
         onClose = nil
-    }
-
-    private func windowWillClose() {
-        let onClose = onClose
-        stop()
-        onClose?()
     }
 
     private func removeObserver() {

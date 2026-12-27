@@ -12,20 +12,22 @@ import SwiftUI
 import ZenAppSession
 import ZenCODECore
 
+/// Asks the name of the worktree of ``ZenWorkspaceWindow/worktreeRequest``,
+/// prepares it, and opens a new session of the window in its folder.
 struct ZenWorktreeSessionSheet: View {
     let runtime: ZenAppRuntime
-    let source: ZenWorkspaceWindow
-    @State private var request = ZenWorktreeSessionRequest()
+    let window: ZenWorkspaceWindow
+    @Bindable var request: ZenWorktreeSessionRequest
     @State private var blockedMessage: String?
     @State private var isSubmitting = false
     @FocusState private var nameIsFocused: Bool
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("New Session with Worktree")
                 .font(.headline)
-            Text("Enter the name of the worktree to create or reuse.")
+            Text(verbatim: "Enter the name of the worktree to create or reuse in \(request.repository.lastPathComponent).")
+                .fixedSize(horizontal: false, vertical: true)
             TextField("Worktree name", text: $request.name)
                 .focused($nameIsFocused)
                 .disabled(isSubmitting)
@@ -38,12 +40,12 @@ struct ZenWorktreeSessionSheet: View {
             HStack {
                 if isSubmitting { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { source.isWorktreePromptPresented = false }
+                Button("Cancel") { window.worktreeRequest = nil }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSubmitting)
                 Button("Create Session") { confirm() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isSubmitting || request.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isSubmitting || isNameBlank)
             }
         }
         .padding(24)
@@ -52,30 +54,44 @@ struct ZenWorktreeSessionSheet: View {
         .onAppear { nameIsFocused = true }
     }
 
+    private var isNameBlank: Bool {
+        request.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The window still asks for this worktree.
+    private var isCurrent: Bool {
+        window.worktreeRequest === request && !window.isClosed && !window.closeRequested
+    }
+
     private func confirm() {
-        guard !isSubmitting, !request.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !isSubmitting, !isNameBlank else { return }
         isSubmitting = true
         Task { @MainActor in
             defer { isSubmitting = false }
-            guard source.isWorktreePromptPresented, !source.isClosed, !source.closeRequested else { return }
-            blockedMessage = nil
-            guard runtime.beginWorktreePreparation() else {
-                blockedMessage = "Wait for the current worktree operation to finish, then try again."
-                return
-            }
-            defer { runtime.endWorktreePreparation() }
-            let name = request.name
-            guard let workspace = await request.confirm(in: source.workspace),
-                  source.isWorktreePromptPresented, !source.isClosed, !source.closeRequested,
-                  !runtime.isShutDown else { return }
-            let opened = await runtime.openWorktreeSession(AgentWorktree(name: name, directory: workspace)) {
-                openWindow(value: $0)
-            }
-            if opened {
-                source.isWorktreePromptPresented = false
-            } else {
-                blockedMessage = "Finish the open Worktree dialog before opening this workspace."
-            }
+            guard let workspace = await prepareWorktree() else { return }
+            // The sheet closes first: the session may ask something as soon as
+            // it opens. The window shows a failure to open it.
+            window.worktreeRequest = nil
+            await window.openNewSession(in: workspace)
         }
+    }
+
+    /// Prepares the worktree and tracks it for its closing; returns its
+    /// folder, or `nil` when the sheet says why, or closed meanwhile.
+    private func prepareWorktree() async -> URL? {
+        guard isCurrent else { return nil }
+        blockedMessage = nil
+        guard runtime.beginWorktreePreparation() else {
+            blockedMessage = "Wait for the current worktree operation to finish, then try again."
+            return nil
+        }
+        defer { runtime.endWorktreePreparation() }
+        let name = request.name
+        guard let workspace = await request.confirm(), isCurrent, !runtime.isShutDown else { return nil }
+        guard runtime.trackMenuWorktree(AgentWorktree(name: name, directory: workspace)) else {
+            blockedMessage = "Finish the open Worktree dialog before opening this workspace."
+            return nil
+        }
+        return workspace
     }
 }

@@ -48,7 +48,6 @@ extension ZenWindowSession {
     @discardableResult
     private func closeAtOnce() -> Task<Void, Never>? {
         isClosed = true
-        bringToFront = nil
         queuedLines = []
         dismissStopQuestion()
         clearSavedSessionLoad()

@@ -4,25 +4,27 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  One system window of the app on a workspace: the sessions it hosts, each
-//  one a slot of its own that works in parallel with the others, and the one
-//  it shows.
+//  The window of the app: the sessions it hosts, of one or more project
+//  folders, each one a slot of its own that works in parallel with the
+//  others, and the one it shows.
 //
 
 import Foundation
 import Observation
 import ZenCODECore
 
-/// The sessions of one system window, all on ``workspace``, in the order they
-/// opened (``sessions``), and the one the window shows (``selectedSession``).
+/// The sessions of the app's window, in the order they opened (``sessions``),
+/// and the one the window shows (``selectedSession``). The sessions may be in
+/// different folders (projects, worktrees), and the window may start with no
+/// folder, hence with no session. The app has one window at a time; when it
+/// closes and opens again, the new one has a container of its own.
 ///
 /// Each session is a ``ZenWindowSession``: a slot of the host on a runner of
 /// its own, so its model, agent, and thinking level are its own, and it
 /// generates, waits for an answer, or is driven from Telegram while the
 /// operator works in another session of the window. New Session
-/// (``openNewSession()``) adds a session to this window, clean as the first
-/// one (never with the selection of another session), and selects it; it
-/// never opens another system window.
+/// (``openNewSession(in:)``) adds a session to the window, clean as the first
+/// one (never with the selection of another session), and selects it.
 ///
 /// `/exit` in a session closes that session alone (``closeSession(_:)``);
 /// once the last session closed, the window asks to close
@@ -31,32 +33,34 @@ import ZenCODECore
 @MainActor
 @Observable
 public final class ZenWorkspaceWindow {
-    /// The working directory of every session of the window.
-    public let workspace: URL
+    /// The folder of the first session of the window; `nil` when the window
+    /// starts with none.
+    public let workspace: URL?
     /// The open sessions of the window, in the order they opened.
     public private(set) var sessions: [ZenWindowSession] = []
     /// The session the window shows; `nil` before the first one opened, and
     /// once none is left.
     public private(set) var selectedSession: ZenWindowSession?
     /// A session of the window is opening (``openFirstSession()``,
-    /// ``openNewSession()``).
+    /// ``openNewSession(in:)``).
     public private(set) var isOpeningSession = false
-    /// Why the first session of the window could not open; `nil` otherwise.
-    /// A later session that cannot open shows its failure as a row of the
-    /// selected session instead.
+    /// Why a window with no session could not open one; `nil` otherwise, and
+    /// cleared by the next opening. A window with a session shows the failure
+    /// as a row of the selected session instead.
     public private(set) var openFailure: String?
+    /// The folder ``openFailure`` is about.
+    public private(set) var openFailureWorkspace: URL?
+    /// The last session of the window is closing: `true` from when
+    /// ``closeSession(_:)`` removes it until a session joins the window, so no
+    /// placeholder shows while the window is about to close.
+    public private(set) var isClosingLastSession = false
     /// The last session of the window closed (`/exit`, ``closeSession(_:)``):
     /// the shell closes the window. ``close()`` does not set it.
     public private(set) var closeRequested = false
-    /// The File menu requests the worktree name in this window.
-    public var isWorktreePromptPresented = false
-    /// A newly opened session to focus as soon as its native window attaches.
-    @ObservationIgnored public weak var pendingWorktreeFocus: ZenWindowSession?
+    /// The worktree the window asks the name of, for a new session in it
+    /// (``requestWorktreeSession(from:)``); `nil` when it asks none.
+    public var worktreeRequest: ZenWorktreeSessionRequest?
 
-    /// Runs when a session joins the window, before it is selected: the
-    /// shell gives it the focus action of the system window
-    /// (``ZenWindowSession/bringToFront``).
-    @ObservationIgnored public var sessionDidJoin: (@MainActor (ZenWindowSession) -> Void)?
     /// Runs when ``selectedSession`` changes, with the new selection: the
     /// shell tells the runtime when the window is the key one
     /// (``ZenAppRuntime/windowDidBecomeActive(_:)``).
@@ -64,31 +68,42 @@ public final class ZenWorkspaceWindow {
 
     @ObservationIgnored private let runtime: ZenAppRuntime
     /// ``openFirstSession()`` ran.
-    @ObservationIgnored private var didOpenFirstSession = false
-    var isAwaitingFirstSession: Bool { !didOpenFirstSession && !isClosingWindow }
+    private var didOpenFirstSession = false
+    /// ``openFirstSession()`` has a folder to open and did not run yet.
+    public var isAwaitingFirstSession: Bool {
+        workspace != nil && !didOpenFirstSession && !isClosingWindow
+    }
     /// The shell has observed the native window close; don't reuse it while
     /// the asynchronous teardown starts.
-    @ObservationIgnored public private(set) var isClosingWindow = false
+    public private(set) var isClosingWindow = false
     /// ``close()`` ran.
     @ObservationIgnored public private(set) var isClosed = false
     /// The sessions still opening.
     @ObservationIgnored private var openingCount = 0
     /// ``close()`` waits here for the sessions still opening.
     @ObservationIgnored private var openingsDidEnd: [CheckedContinuation<Void, Never>] = []
+    /// The saved sessions a new session is opening for.
+    @ObservationIgnored private var savedSessionOpenings: Set<SavedSessionOpening> = []
 
-    public init(runtime: ZenAppRuntime, workspace: URL) {
+    public init(runtime: ZenAppRuntime, workspace: URL?) {
         self.runtime = runtime
         self.workspace = workspace
     }
 
     // MARK: - Opening
 
+    /// The folder a new session opens in by default: that of the selected
+    /// session, else ``workspace``; `nil` when there is neither.
+    public var newSessionWorkspace: URL? {
+        selectedSession?.workspace ?? workspace
+    }
+
     /// Opens the first session of the window, clean as a first launch on
     /// ``workspace`` (``ZenAppRuntime/openWindow(workspace:)``), and
     /// selects it; a failure is kept in ``openFailure``. Only the first call
-    /// does anything.
+    /// does anything, and nothing in a window without a folder.
     public func openFirstSession() async {
-        guard !didOpenFirstSession, !isClosingWindow, !isClosed else { return }
+        guard let workspace, !didOpenFirstSession, !isClosingWindow, !isClosed else { return }
         didOpenFirstSession = true
         beginOpening()
         defer { endOpening() }
@@ -101,23 +116,27 @@ public final class ZenWorkspaceWindow {
             add(session, selecting: selectedSession == nil)
         } catch {
             guard !isClosed else { return }
+            openFailureWorkspace = workspace
             openFailure = Self.describe(error)
         }
     }
 
-    /// Opens a new session in this window, clean as the first one: from the
-    /// defaults of ``workspace``, never with the selection (agent, model,
+    /// Opens a new session of `workspace`, by default
+    /// ``newSessionWorkspace``, in this window, clean as the first one: from
+    /// the defaults of that folder, never with the selection (agent, model,
     /// thinking level, tools, skills) of another session
     /// (``ZenAppRuntime/openWindow(workspace:)``),
     /// adds it after the others, and selects it. It opens also while other
     /// sessions of the window generate or are driven from Telegram. On a
     /// failure the selected session shows it as an error row.
     ///
-    /// - Returns: The new session; `nil` when it could not open, or when the
-    ///   window closed meanwhile (the session is closed then).
+    /// - Returns: The new session; `nil` when there is no folder, when it could
+    ///   not open, or when the window closed meanwhile (the session is closed
+    ///   then).
     @discardableResult
-    public func openNewSession() async -> ZenWindowSession? {
-        guard !isClosed, !isClosingWindow, !closeRequested else { return nil }
+    public func openNewSession(in workspace: URL? = nil) async -> ZenWindowSession? {
+        guard !isClosed, !isClosingWindow, !closeRequested,
+              let workspace = workspace ?? newSessionWorkspace else { return nil }
         beginOpening()
         defer { endOpening() }
         do {
@@ -132,8 +151,17 @@ public final class ZenWorkspaceWindow {
             guard !isClosed else { return nil }
             let shown = selectedSession.flatMap { $0.isClosed ? nil : $0 } ?? sessions.last { !$0.isClosed }
             if let shown {
-                shown.appendLocalNow(.local(text: Self.newSessionFailureText(for: error), isFailure: true))
+                // The row names the folder when its session is of another one.
+                let path = workspace.standardizedFileURL.path
+                let folder = shown.workspace.standardizedFileURL.path == path
+                    ? nil
+                    : PathPresentation.abbreviatedHome(path)
+                shown.appendLocalNow(.local(
+                    text: Self.newSessionFailureText(for: error, in: folder),
+                    isFailure: true
+                ))
             } else {
+                openFailureWorkspace = workspace
                 openFailure = Self.describe(error)
             }
             return nil
@@ -148,16 +176,139 @@ public final class ZenWorkspaceWindow {
         setSelection(session)
     }
 
-    /// Shows the saved session `name`: selects the session of the window
-    /// that shows it already (``ZenWindowSession/currentSavedSessionName``),
-    /// else loads it into the selected session
-    /// (``ZenWindowSession/loadSavedSession(named:)``).
-    public func showSavedSession(named name: String) {
-        if let session = sessions.first(where: { !$0.isClosed && $0.currentSavedSessionName == name }) {
-            select(session)
-            return
+    // MARK: - Projects
+
+    /// The project folders of the app (``ZenProjectRegistry/projects``), then
+    /// the folders of the open sessions that are not among them, in the order
+    /// they opened. Folders are told apart by their standardized path.
+    public var projectWorkspaces: [URL] {
+        var workspaces = runtime.projects.projects
+        var paths = Set(workspaces.map(\.standardizedFileURL.path))
+        for session in sessions where paths.insert(session.workspace.standardizedFileURL.path).inserted {
+            workspaces.append(session.workspace.standardizedFileURL)
         }
-        selectedSession?.loadSavedSession(named: name)
+        return workspaces
+    }
+
+    /// Asks the name of a worktree of the repository of `folder`, by default
+    /// ``newSessionWorkspace``, for a new session in it (``worktreeRequest``).
+    /// Nothing when there is no folder, when the window closes, and while it
+    /// asks already.
+    public func requestWorktreeSession(from folder: URL? = nil) {
+        guard !isClosed, !isClosingWindow, !closeRequested, worktreeRequest == nil,
+              let folder = folder ?? newSessionWorkspace else { return }
+        worktreeRequest = ZenWorktreeSessionRequest(repository: folder)
+    }
+
+    /// The sessions of the window in `workspace`, in the order they opened.
+    public func sessions(in workspace: URL) -> [ZenWindowSession] {
+        let path = workspace.standardizedFileURL.path
+        return sessions.filter { $0.workspace.standardizedFileURL.path == path }
+    }
+
+    /// The saved sessions of `workspace` (``ZenAppRuntime/savedSessions(in:)``).
+    public func savedSessions(in workspace: URL) -> [ChatSavedSessionSummary] {
+        runtime.savedSessions(in: workspace)
+    }
+
+    /// Records `workspace` as a project of the app, then selects the first
+    /// session of the window there, opening one when there is none.
+    public func addProject(_ workspace: URL) async {
+        runtime.projects.record(workspace)
+        if let session = sessions(in: workspace).first(where: { !$0.isClosed }) {
+            select(session)
+        } else {
+            await openNewSession(in: workspace)
+        }
+    }
+
+    /// Shows a folder that macOS handed to the app, as ``addProject(_:)``
+    /// does. The folder of a ZenCODE worktree is tracked first, so the
+    /// operator is asked what to do with it once its last session closed.
+    public func openReceivedFolder(_ folder: URL) async {
+        if let worktree = ZenAppRuntime.worktree(at: folder) {
+            // While its closing is being decided the session does not open,
+            // and the window shows why.
+            runtime.trackMenuWorktree(worktree)
+        }
+        await addProject(folder)
+    }
+
+    // MARK: - Saved sessions
+
+    /// Whether ``showSavedSession(named:in:)`` is admitted now: `false` only
+    /// when it would load into the selected session and that one cannot manage
+    /// sessions (``ZenWindowSession/canManageSessions``).
+    public func canShowSavedSession(named name: String, in workspace: URL) -> Bool {
+        guard case let .load(session) = savedSessionRoute(named: name, in: workspace) else { return true }
+        return session.canManageSessions
+    }
+
+    /// Shows the saved session `name` of `workspace`. A session of the window,
+    /// of a folder with the same project name, that shows it or is loading it
+    /// comes first and is selected, one in that folder before the others. Else
+    /// it loads into the selected session when that one is of the folder
+    /// (``ZenWindowSession/loadSavedSession(named:)``), else into a new
+    /// session opened there. A new session busy with its startup offer refuses
+    /// the load, as any busy session does.
+    public func showSavedSession(named name: String, in workspace: URL) {
+        switch savedSessionRoute(named: name, in: workspace) {
+        case let .select(session):
+            select(session)
+        case let .load(session):
+            session.loadSavedSession(named: name)
+        case .open:
+            openSavedSession(named: name, in: workspace)
+        }
+    }
+
+    /// What ``showSavedSession(named:in:)`` does.
+    private enum SavedSessionRoute {
+        case select(ZenWindowSession)
+        case load(ZenWindowSession)
+        case open
+    }
+
+    /// A saved session a new session is opening for. Saved sessions are kept
+    /// by project name.
+    private struct SavedSessionOpening: Hashable {
+        let projectName: String
+        let name: String
+    }
+
+    private func savedSessionRoute(named name: String, in workspace: URL) -> SavedSessionRoute {
+        // The name first: few sessions pass it, so a row of the sidebar
+        // standardizes the folders of those alone.
+        func shows(_ session: ZenWindowSession) -> Bool {
+            !session.isClosed
+                && (session.loadingSavedSessionName ?? session.currentSavedSessionName) == name
+                && ProjectStorageKey.projectName(for: session.workspace)
+                    == ProjectStorageKey.projectName(for: workspace)
+        }
+        let path = workspace.standardizedFileURL.path
+        let showing = sessions.filter { shows($0) }
+        if let shown = showing.first(where: { $0.workspace.standardizedFileURL.path == path }) ?? showing.first {
+            return .select(shown)
+        }
+        if let selected = selectedSession, !selected.isClosed,
+           selected.workspace.standardizedFileURL.path == path {
+            return .load(selected)
+        }
+        return .open
+    }
+
+    /// Opens a new session of `workspace` and loads `name` into it; nothing
+    /// while one is already opening for that saved session.
+    private func openSavedSession(named name: String, in workspace: URL) {
+        let opening = SavedSessionOpening(
+            projectName: ProjectStorageKey.projectName(for: workspace),
+            name: name
+        )
+        guard savedSessionOpenings.insert(opening).inserted else { return }
+        Task { @MainActor in
+            await openNewSession(in: workspace)?.loadSavedSession(named: name)
+            savedSessionOpenings.remove(opening)
+        }
     }
 
     // MARK: - Closing
@@ -171,6 +322,9 @@ public final class ZenWorkspaceWindow {
         guard let index = sessions.firstIndex(where: { $0 === session }) else { return }
         session.closeRequestHandler = nil
         sessions.remove(at: index)
+        if sessions.isEmpty {
+            isClosingLastSession = true
+        }
         if selectedSession === session {
             let next = index < sessions.count ? sessions[index] : sessions.last
             setSelection(next)
@@ -186,7 +340,7 @@ public final class ZenWorkspaceWindow {
 
     package func beginSystemWindowClose() {
         isClosingWindow = true
-        isWorktreePromptPresented = false
+        worktreeRequest = nil
     }
 
     /// The system window closes: closes every session of the window, also
@@ -227,7 +381,9 @@ public final class ZenWorkspaceWindow {
             }
         }
         sessions.append(session)
-        sessionDidJoin?(session)
+        if isClosingLastSession {
+            isClosingLastSession = false
+        }
         if selecting {
             setSelection(session)
         }
@@ -243,6 +399,13 @@ public final class ZenWorkspaceWindow {
 
     private func beginOpening() {
         openingCount += 1
+        // The view shows the progress, not the failure of an earlier opening.
+        if openFailure != nil {
+            openFailure = nil
+        }
+        if openFailureWorkspace != nil {
+            openFailureWorkspace = nil
+        }
         if !isOpeningSession {
             isOpeningSession = true
         }
@@ -263,7 +426,7 @@ public final class ZenWorkspaceWindow {
 
     // MARK: - Texts
 
-    /// The text of a failure to open the first session of a window.
+    /// The text of a failure to open a session in a window that has none.
     nonisolated static func describe(_ error: any Error) -> String {
         if let hostError = error as? ChatSessionHostError {
             switch hostError {
@@ -279,15 +442,18 @@ public final class ZenWorkspaceWindow {
         return error.localizedDescription
     }
 
-    /// The row a failure to open a new session of the window shows.
-    nonisolated static func newSessionFailureText(for error: any Error) -> String {
+    /// The row a failure to open a new session of the window shows; `folder`
+    /// names the folder that did not open, `nil` when the row is in a session
+    /// of it.
+    nonisolated static func newSessionFailureText(for error: any Error, in folder: String?) -> String {
+        let subject = folder.map { "a new session in \($0)" } ?? "a new session"
         if let hostError = error as? ChatSessionHostError {
             if case .shutDown = hostError {
                 return ZenWindowSession.text(for: hostError)
             }
-            return "ZenCODE: could not open a new session: \(hostError)."
+            return "ZenCODE: could not open \(subject): \(hostError)."
         }
         let detail = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
-        return "ZenCODE: could not open a new session: \(detail)"
+        return "ZenCODE: could not open \(subject): \(detail)"
     }
 }

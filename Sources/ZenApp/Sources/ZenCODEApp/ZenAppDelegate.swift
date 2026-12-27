@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The application delegate: makes the bundle-less SwiftPM executable a
-//  regular app with the ZenCODE icon, starts the runtime, and shuts it down
-//  before the app quits.
+//  regular app with the ZenCODE icon, starts the runtime, hands it the folders
+//  macOS opens the app with, and shuts it down before the app quits.
 //
 
 import AppKit
@@ -49,7 +49,7 @@ final class ZenAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The runtime of the app, shared by every window.
+    /// The runtime of the app, shared by its windows.
     let launcher = ZenAppLauncher()
     /// What a quit request runs.
     lazy var termination = Termination(launcher: launcher)
@@ -67,11 +67,23 @@ final class ZenAppDelegate: NSObject, NSApplicationDelegate {
         if let symbol = ZenAppIcon.loadSymbol() {
             NSApp.applicationIconImage = ZenAppIcon.tile(symbol: symbol)
         }
+        // The app has one window: no tabs, nor the menu items about them.
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
         launcher.start()
+        launcher.showWindowForReceivedFolders()
+    }
+
+    /// macOS hands folders to the app, as `zen --ui` does with the app already
+    /// open. They open in the app's window (``ZenAppLauncher/open(_:)``), which
+    /// `handlesExternalEvents(matching:)` keeps SwiftUI from closing and
+    /// opening again. It may run before ``applicationDidFinishLaunching(_:)``.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard terminationGate == nil else { return }
+        launcher.open(urls)
     }
 
     /// The app quits with its last window unless a worktree close is still

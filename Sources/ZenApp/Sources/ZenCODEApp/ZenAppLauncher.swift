@@ -4,8 +4,9 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Owns the runtime of the app: launches it once, publishes its state to the
-//  windows, and shuts it down when the app quits.
+//  Owns the runtime of the app and the life of its window: launches the
+//  runtime once, publishes its state to the window, opens there the folders
+//  macOS hands to the app, and shuts the runtime down when the app quits.
 //
 
 import AppKit
@@ -14,17 +15,15 @@ import Observation
 import ZenAppSession
 import ZenCODECore
 
-/// The state of the app's runtime, observed by every window.
+/// The state of the app's runtime, observed by the app's window, which
+/// ``windowLifetime`` follows, and by the Worktree window.
 @MainActor
 @Observable
 final class ZenAppLauncher {
     /// Where the launch is.
     enum Phase {
-        /// The app was opened from its bundle without a workspace: the window
-        /// asks for the folder (``chooseWorkspace()``), and the runtime
-        /// launches on the folder chosen.
-        case choosingWorkspace
-        /// ``ZenAppRuntime/launch(arguments:openExternal:)`` runs.
+        /// ``ZenAppRuntime/launch(arguments:openExternal:opensLaunchWorkspace:)``
+        /// runs.
         case launching
         /// The runtime is up.
         case ready(ZenAppRuntime)
@@ -62,7 +61,7 @@ final class ZenAppLauncher {
     /// Where the launch is, as
     /// ``terminationStep(isShuttingDown:launch:worktreeClosure:)`` reads it.
     enum LaunchState: Equatable {
-        /// ``start()`` did not run, or the workspace folder is not chosen yet.
+        /// ``start()`` did not run.
         case notStarted
         /// The launch runs.
         case launching
@@ -86,84 +85,75 @@ final class ZenAppLauncher {
         if case let .ready(runtime) = phase { runtime } else { nil }
     }
 
+    /// The life of the app's window: the open one, or the last one once it
+    /// closed. The app stays alive without its window while a worktree waits
+    /// to be closed, and a window that opens again gets a new life
+    /// (``windowDidAppear(runtime:)``).
+    private(set) var windowLifetime = ZenWindowLifetime()
+    /// Opens the app's window, or brings it forward when it is open. The menu
+    /// commands install it (``ZenMenuCommands``), so it works also before the
+    /// window appears and once it closed.
+    @ObservationIgnored var showWindow: (@MainActor () -> Void)?
+    /// The folders macOS handed to the app that did not open yet.
+    @ObservationIgnored private var receivedFolders: [URL] = []
+    /// Opens ``receivedFolders``, one after the other.
+    @ObservationIgnored private var folderTask: Task<Void, Never>?
+
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private var shutdownTask: Task<Void, Never>?
-    /// The configuration arguments that wait for the workspace folder.
-    @ObservationIgnored private var argumentsWithoutWorkspace: [String]?
-    /// The panel that asks for the workspace folder, while it is open.
-    @ObservationIgnored private var workspacePanel: NSOpenPanel?
 
     init() {}
 
     /// Launches the runtime with the options of the command line (the ones
     /// `zen --ui` forwards); later calls do nothing. Opened from its bundle
-    /// without `--working-directory`, the app asks for the workspace folder
-    /// first (``ZenAppLaunchArguments/asksForWorkspace(configurationArguments:isApplicationBundle:)``):
-    /// the window shows the choice and opens the panel.
+    /// without `--working-directory`
+    /// (``ZenAppLaunchArguments/launchesWithoutWorkspace(configurationArguments:isApplicationBundle:)``),
+    /// the app shows its projects and opens no session: the runtime launches
+    /// on the projects directory of the support directory.
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
         let launchArguments = Self.launchArguments(from: CommandLine.arguments)
         if case let .success(arguments) = launchArguments,
-           ZenAppLaunchArguments.asksForWorkspace(
+           ZenAppLaunchArguments.launchesWithoutWorkspace(
                configurationArguments: arguments,
                isApplicationBundle: ZenAppLaunchArguments.isApplicationBundle(Bundle.main.bundleURL)
            ) {
-            argumentsWithoutWorkspace = arguments
-            phase = .choosingWorkspace
+            let directory = ZenProjectRegistry.defaultDirectoryURL
+            // A failure does not stop the launch, which reports its own.
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            launch(.success(Self.arguments(arguments, workspace: directory)), opensLaunchWorkspace: false)
             return
         }
         launch(launchArguments)
     }
 
-    /// Asks for the workspace folder in a panel, or brings forward the panel
-    /// already open, while the phase is ``Phase/choosingWorkspace``. The
-    /// folder chosen is the workspace of the launch; a cancel leaves the
-    /// window on the choice, to choose again or quit.
-    func chooseWorkspace() {
-        guard case .choosingWorkspace = phase, let arguments = argumentsWithoutWorkspace else { return }
-        if let workspacePanel {
-            workspacePanel.makeKeyAndOrderFront(nil)
-            return
-        }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Open"
-        panel.message = "Choose the workspace folder of ZenCODE."
-        workspacePanel = panel
-        Task { [weak self] in
-            let response = await panel.begin()
-            guard let self else { return }
-            self.workspacePanel = nil
-            guard response == .OK, let folder = panel.url, case .choosingWorkspace = self.phase else {
-                return
-            }
-            self.argumentsWithoutWorkspace = nil
-            self.phase = .launching
-            self.launch(.success(Self.arguments(arguments, workspace: folder)))
-        }
-    }
-
-    /// `arguments` with the workspace `folder` as their last
-    /// `--working-directory`.
+    /// The arguments of a launch without a workspace: `arguments` without
+    /// their `--worktree`, with `folder` as their `--working-directory`.
     static func arguments(_ arguments: [String], workspace folder: URL) -> [String] {
-        arguments + ["--working-directory", folder.standardizedFileURL.path]
+        var result = Array(arguments.prefix(1))
+        // The arguments are the executable name, then option and value pairs.
+        for index in stride(from: 1, to: arguments.count, by: 2) where arguments[index] != "--worktree" {
+            result += arguments[index...].prefix(2)
+        }
+        return result + ["--working-directory", folder.standardizedFileURL.path]
     }
 
     /// Launches the runtime with `launchArguments`, or fails with their
     /// failure.
-    private func launch(_ launchArguments: Result<[String], ZenAppLaunchFailure>) {
+    private func launch(
+        _ launchArguments: Result<[String], ZenAppLaunchFailure>,
+        opensLaunchWorkspace: Bool = true
+    ) {
         launchTask = Task { [weak self] in
             let result: Result<ZenAppRuntime, ZenAppLaunchFailure>
             switch launchArguments {
             case let .success(arguments):
                 result = await ZenAppRuntime.launch(
                     arguments: arguments,
-                    openExternal: { target in try await ZenExternalOpener.open(target) }
+                    openExternal: { target in try await ZenExternalOpener.open(target) },
+                    opensLaunchWorkspace: opensLaunchWorkspace
                 )
             case let .failure(failure):
                 result = .failure(failure)
@@ -192,6 +182,87 @@ final class ZenAppLauncher {
         }
     }
 
+    // MARK: - Window
+
+    /// The app's window shows `runtime`: it opens its first session on the
+    /// launch workspace, if any, and the folders received meanwhile. A window
+    /// that closed and opens again starts as a new one, without a session of
+    /// its own accord. Nothing more happens when the same window appears again.
+    func windowDidAppear(runtime: ZenAppRuntime) {
+        let isReopened = windowLifetime.isWindowClosed
+        if isReopened {
+            windowLifetime = ZenWindowLifetime()
+        }
+        windowLifetime.open(
+            runtime: runtime,
+            workspace: isReopened ? nil : runtime.launchWorkspace?.standardizedFileURL
+        )
+        windowLifetime.onWindowWillClose = { [weak self] in
+            // They were for this window: none opens when it is opened again.
+            self?.receivedFolders = []
+            // Asks how to close the worktree of a `--worktree` launch, if it
+            // is still to close. From here: the view of the closing window is
+            // being torn down, so its own `.onChange` may never run.
+            runtime.requestLaunchWorktreeClosure()
+        }
+        openReceivedFolders()
+    }
+
+    /// Opens the folders macOS hands to the app (`zen --ui` while the app is
+    /// open) in the app's window, which comes forward, out of the Dock when it
+    /// is minimized, and opens again when it was closed. They wait for the
+    /// runtime and the window. Anything that is not an existing folder is
+    /// ignored, and nothing happens while the app quits.
+    func open(_ urls: [URL]) {
+        let folders = urls.filter(Self.isFolder)
+        guard !folders.isEmpty, !isQuitting else { return }
+        receivedFolders += folders.map(\.standardizedFileURL)
+        NSApp.activate()
+        if !windowLifetime.bringToFront() {
+            showWindow?()
+        }
+        openReceivedFolders()
+    }
+
+    /// macOS started the app with a folder: SwiftUI, which takes no folder,
+    /// then presents no window by itself.
+    func showWindowForReceivedFolders() {
+        guard !receivedFolders.isEmpty else { return }
+        showWindow?()
+    }
+
+    /// Opens the received folders in order, once the runtime is up and the
+    /// window is there.
+    private func openReceivedFolders() {
+        guard folderTask == nil, !receivedFolders.isEmpty else { return }
+        folderTask = Task {
+            while !isQuitting, !receivedFolders.isEmpty,
+                  !windowLifetime.isWindowClosed, let window = windowLifetime.workspaceWindow {
+                // The first session may be of the folder received, as when
+                // macOS starts the app with it.
+                await windowLifetime.waitForFirstSession()
+                guard !isQuitting, !window.isClosingWindow else { continue }
+                await window.openReceivedFolder(receivedFolders.removeFirst())
+            }
+            folderTask = nil
+        }
+    }
+
+    /// The app quits, or the worktree of its launch is being closed, which
+    /// ends in quitting.
+    private var isQuitting: Bool {
+        shutdownTask != nil || readyRuntime?.isShutDown == true || readyRuntime?.worktreeClosure?.isRunning == true
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return url.isFileURL
+            && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+    }
+
+    // MARK: - Quitting
+
     /// Decides how a quit request proceeds.
     func terminationStep() -> TerminationStep {
         if readyRuntime?.hasMenuWorktreeDialog == true { return .alreadyShuttingDown }
@@ -218,8 +289,6 @@ final class ZenAppLauncher {
     /// Where the launch is now.
     var launchState: LaunchState {
         switch phase {
-        case .choosingWorkspace:
-            .notStarted
         case .launching:
             launchTask == nil ? .notStarted : .launching
         case let .ready(runtime):

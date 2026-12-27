@@ -6,10 +6,11 @@
 //
 //  `zen --ui` (macOS only): validates the options forwarded to the ZenCODE
 //  app, builds and installs the app when the running `zen` is new to it (and
-//  adds `ZenCODE.app` to `/Applications`), and starts it detached so that the
-//  terminal returns at once. The machine work (configuration, `swift`,
-//  `codesign`, the spawn) is injected through `Tools`, so tests never run
-//  `swift build`, never touch `/Applications` nor start an app.
+//  keeps `ZenCODE.app` in `/Applications` up to date), and opens it, or the
+//  workspace in the app already open; the terminal returns at once. The machine
+//  work (configuration, `swift`, `codesign`, LaunchServices, the spawn) is
+//  injected through `Tools`, so tests never run `swift build`, never touch
+//  `/Applications` nor start an app.
 //
 
 #if os(macOS)
@@ -28,6 +29,10 @@ package enum ZenAppLaunchCommand {
     static let forwardedOptions: Set<String> = [
         "--agent", "--model", "--skills", "--working-directory", "--worktree"
     ]
+
+    /// The forwarded options that only the start of the app applies: an app
+    /// already open keeps its agent, model and skills.
+    static let startOptions = ["--agent", "--model", "--skills"]
 
     /// Options of the other modes, refused with `--ui`.
     static let conflictingOptions: Set<String> = [
@@ -82,11 +87,18 @@ package enum ZenAppLaunchCommand {
     ///    the last `--working-directory`, so it is the workspace;
     /// 2. reads the configuration as the app will (the persisted settings), so
     ///    an unknown agent is reported here and the workspace is known;
-    /// 3. builds and installs the app when needed (`preparedExecutable`),
-    ///    then adds `ZenCODE.app` to `/Applications` (`addApplicationBundle`);
-    /// 4. starts it with `appArguments`: the forwarded options and the
-    ///    workspace;
-    /// 5. prints `Started the ZenCODE app in <workspace>.`
+    /// 3. builds and installs the app, and renews `ZenCODE.app` in
+    ///    `/Applications`, when needed (`preparedApp`);
+    /// 4. starts `ZenCODE.app` with `appArguments` (the forwarded options and
+    ///    the workspace), or opens the workspace in it when it already runs:
+    ///    the app is one instance. Without a usable `ZenCODE.app`, it starts
+    ///    the installed executable, each time as another instance;
+    /// 5. prints `Started the ZenCODE app in <workspace>.`, or what
+    ///    `alreadyOpenMessage` says.
+    ///
+    /// Steps 3 and 4 hold the install lock, so two runs started together do
+    /// not both find the app closed, and neither opens a bundle that the other
+    /// is replacing.
     package static func run(forwardedArguments: [String]) async -> Int32 {
         let tools = Tools.live
         do {
@@ -97,16 +109,34 @@ package enum ZenAppLaunchCommand {
             let forwardedArguments = Array(arguments.dropFirst())
             let configuration = try tools.configuration(arguments)
             let layout = ZenAppInstallation.Layout(supportDirectory: tools.supportDirectory())
-            let executable = try await preparedExecutable(tools: tools, layout: layout)
-            _ = try await tools.launch(
-                executable,
-                appArguments(forwardedArguments: forwardedArguments, workspace: configuration.workingDirectory),
-                layout.logFile
-            )
             let workspace = PathPresentation.abbreviatedHome(
                 configuration.workingDirectory.path,
                 homeDirectory: tools.homeDirectory()
             )
+
+            let lock = try await ZenAppInstallation.acquireInstallLock(layout: layout)
+            defer { ZenAppInstallation.releaseInstallLock(lock) }
+            let app = try await preparedApp(tools: tools, layout: layout)
+            if let bundle = app.bundle, tools.appIsRunning() {
+                try await tools.openWorkspace(configuration.workingDirectory, bundle)
+                tools.writeOutput(
+                    alreadyOpenMessage(
+                        workspace: workspace,
+                        forwardedArguments: forwardedArguments,
+                        appWasUpdated: app.wasUpdated
+                    )
+                )
+                return 0
+            }
+            let startArguments = appArguments(
+                forwardedArguments: forwardedArguments,
+                workspace: configuration.workingDirectory
+            )
+            if let bundle = app.bundle {
+                try await tools.launchBundle(bundle, startArguments, layout.logFile)
+            } else {
+                _ = try await tools.launch(layout.installedExecutable, startArguments, layout.logFile)
+            }
             tools.writeOutput("Started the ZenCODE app in \(workspace).\n")
             return 0
         } catch {
@@ -115,101 +145,121 @@ package enum ZenAppLaunchCommand {
         }
     }
 
-    /// The arguments the app starts with: `forwardedArguments` (option and
-    /// value pairs), followed by `--working-directory <workspace>` when they
-    /// have no `--working-directory`. The app then opens the workspace that
-    /// `zen` resolved and prints: without the option, its configuration would
-    /// compare the current directory with the app's own folder, not `zen`'s.
-    ///
-    /// Only the last `--working-directory` is kept, where it is: it is the one
-    /// that wins, and with `--worktree` it is the worktree's, appended after
-    /// the one given on the command line.
-    static func appArguments(forwardedArguments: [String], workspace: URL) -> [String] {
-        let pairs = stride(from: 0, to: forwardedArguments.count, by: 2).map {
-            Array(forwardedArguments[$0..<min($0 + 2, forwardedArguments.count)])
+    /// What `zen` prints after opening `workspace` in the running app: the
+    /// options that only a start applies (`startOptions`), when some were
+    /// given, and that the open app is the previous build when this run
+    /// updated it.
+    static func alreadyOpenMessage(
+        workspace: String,
+        forwardedArguments: [String],
+        appWasUpdated: Bool
+    ) -> String {
+        var message = "The ZenCODE app is already open: opened \(workspace) in it.\n"
+        let given = stride(from: 0, to: forwardedArguments.count, by: 2).map { forwardedArguments[$0] }
+        let ignored = startOptions.filter(given.contains)
+        if let last = ignored.last {
+            message += ignored.count == 1
+                ? "\(last) was not applied: it takes effect when the app starts.\n"
+                : "\(ignored.dropLast().joined(separator: ", ")) and \(last) were not applied: "
+                    + "they take effect when the app starts.\n"
         }
-        guard let lastWorkingDirectory = pairs.lastIndex(where: { $0.first == "--working-directory" }) else {
-            return forwardedArguments + ["--working-directory", workspace.path]
+        if appWasUpdated {
+            message += "The open app is the previous build: quit it and open it again to use the new one.\n"
         }
-        return pairs.indices
-            .filter { $0 == lastWorkingDirectory || pairs[$0].first != "--working-directory" }
-            .flatMap { pairs[$0] }
+        return message
     }
 
-    /// The installed executable, built and installed first when the installed
-    /// app does not match the running `zen` (`ZenAppInstallation.decision`).
-    ///
-    /// A build happens under the install lock: the decision is taken again
-    /// once the lock is held, so a run that waited for another one building
-    /// the same app only launches it, and the leftovers of an interrupted
-    /// install are removed first.
-    static func preparedExecutable(
+    /// The arguments the app starts with: `forwardedArguments` (option and
+    /// value pairs) without any `--working-directory`, followed by
+    /// `--working-directory <workspace>`. The app then opens the workspace that
+    /// `zen` resolved and prints: LaunchServices starts it in `/`, where a
+    /// relative path, or none, would mean another folder.
+    static func appArguments(forwardedArguments: [String], workspace: URL) -> [String] {
+        stride(from: 0, to: forwardedArguments.count, by: 2)
+            .map { forwardedArguments[$0..<min($0 + 2, forwardedArguments.count)] }
+            .filter { $0.first != "--working-directory" }
+            .flatMap { $0 } + ["--working-directory", workspace.path]
+    }
+
+    /// The app ready to open.
+    struct PreparedApp: Equatable {
+        /// `ZenCODE.app`, a copy of the installed app; `nil` when it cannot be
+        /// used, and the installed executable is started instead.
+        var bundle: URL?
+        /// Whether this run built the app or replaced a `ZenCODE.app` of an
+        /// earlier build: an app that is open is then the previous one.
+        var wasUpdated: Bool
+    }
+
+    /// Builds and installs the app when the installed one does not match the
+    /// running `zen` (`ZenAppInstallation.decision`), then renews `ZenCODE.app`
+    /// when it is not a copy of the installed app. Only under the install
+    /// lock: a run that waited for another one building the same app finds it
+    /// installed, and the leftovers of an interrupted install are removed
+    /// first.
+    static func preparedApp(
         tools: Tools,
         layout: ZenAppInstallation.Layout
-    ) async throws -> URL {
+    ) async throws -> PreparedApp {
         let sourcePackage = try tools.sourcePackage()
         let stamp = try ZenAppInstallation.BuildStamp.current(
             zenExecutable: try tools.zenExecutable(),
             sourcePackage: sourcePackage
         )
-        if ZenAppInstallation.decision(layout: layout, currentStamp: stamp) == .launchInstalled {
-            return layout.installedExecutable
-        }
-
-        let lock = try await ZenAppInstallation.acquireInstallLock(layout: layout)
-        defer { ZenAppInstallation.releaseInstallLock(lock) }
         ZenAppInstallation.removeInstallLeftovers(layout: layout)
-        switch ZenAppInstallation.decision(layout: layout, currentStamp: stamp) {
-        case .launchInstalled:
-            return layout.installedExecutable
-        case .build:
+        let builds = ZenAppInstallation.decision(layout: layout, currentStamp: stamp) == .build
+        if builds {
             tools.writeOutput(
                 "Building the ZenCODE app (first use or after a ZenCODE update, this can take a few minutes)…\n"
             )
             let binDirectory = try await build(sourcePackage: sourcePackage, layout: layout, tools: tools)
-            let installed = try ZenAppInstallation.install(
+            try ZenAppInstallation.install(
                 binDirectory: binDirectory,
                 stamp: stamp,
                 layout: layout
             )
             tools.writeOutput("Installed the ZenCODE app in \(layout.currentDirectory.path).\n")
-            await addApplicationBundle(
-                tools: tools,
-                layout: layout,
-                version: stamp.zenVersion
-            )
-            return installed
         }
-    }
 
-    /// Adds `ZenCODE.app` to the applications directory after a build, or
-    /// replaces the one an earlier build added there
-    /// (`ZenAppInstallation.installApplicationBundle`), still under the
-    /// install lock. It never fails the run: the app is started from
-    /// `current` all the same, and a failure is reported as a warning.
-    static func addApplicationBundle(
-        tools: Tools,
-        layout: ZenAppInstallation.Layout,
-        version: String
-    ) async {
         guard let applications = tools.applicationsDirectory() else {
-            tools.writeOutput(
-                "ZenCODE.app was not added to /Applications: \(AppStorageDirectory.supportDirectoryEnvironmentKey) "
-                    + "selects a support directory other than ~/.zencode.\n"
-            )
-            return
+            if builds {
+                tools.writeOutput(
+                    "ZenCODE.app was not added to /Applications: \(AppStorageDirectory.supportDirectoryEnvironmentKey) "
+                        + "selects a support directory other than ~/.zencode.\n"
+                )
+            }
+            return PreparedApp(bundle: nil, wasUpdated: builds)
         }
-        let destination = applications.appendingPathComponent(
+        let bundle = applications.appendingPathComponent(
             ZenAppInstallation.applicationBundleName,
             isDirectory: true
         )
+        if !builds, ZenAppInstallation.isApplicationBundle(at: bundle, of: stamp) {
+            return PreparedApp(bundle: bundle, wasUpdated: false)
+        }
+        guard let result = await addApplicationBundle(bundle, tools: tools, layout: layout, stamp: stamp) else {
+            return PreparedApp(bundle: nil, wasUpdated: builds)
+        }
+        return PreparedApp(bundle: bundle, wasUpdated: builds || result.replaced)
+    }
+
+    /// Adds `ZenCODE.app` at `destination`, or replaces the one of an earlier
+    /// build there (`ZenAppInstallation.installApplicationBundle`). It never
+    /// fails the run: a failure is reported as a warning and returned as
+    /// `nil`, and the app is started from `current`.
+    static func addApplicationBundle(
+        _ destination: URL,
+        tools: Tools,
+        layout: ZenAppInstallation.Layout,
+        stamp: ZenAppInstallation.BuildStamp
+    ) async -> ZenAppInstallation.ApplicationBundleInstall? {
         let executable = layout.installedExecutable
         do {
             let result = try await ZenAppInstallation.installApplicationBundle(
                 from: layout.currentDirectory,
                 to: destination,
                 layout: layout,
-                version: version,
+                stamp: stamp,
                 writeIcon: { icon in try await tools.writeAppIcon(executable, icon) },
                 sign: { bundle in try await tools.signAppBundle(bundle) }
             )
@@ -221,10 +271,12 @@ package enum ZenAppLaunchCommand {
             tools.writeOutput(
                 result.replaced
                     ? "Updated \(destination.path).\n"
-                    : "Added \(destination.path): open it to choose a workspace folder.\n"
+                    : "Added \(destination.path): open it to work on your projects.\n"
             )
+            return result
         } catch {
             tools.writeError("ZenCODE: \(error.localizedDescription)\n")
+            return nil
         }
     }
 
@@ -316,10 +368,17 @@ extension ZenAppLaunchCommand {
         /// The home directory, abbreviated to `~` in the printed workspace.
         var homeDirectory: @Sendable () -> String
         var runSwift: SwiftRunner
-        /// Starts the installed app detached and returns its process id.
+        /// Starts the installed executable detached and returns its process id.
         var launch: @Sendable (_ executable: URL, _ arguments: [String], _ logFile: URL) async throws -> pid_t
-        /// The directory `ZenCODE.app` is added to after a build, or `nil`
-        /// when it is not added (`ZenAppInstallation.applicationsDirectory`).
+        /// Whether `ZenCODE.app` runs (`ZenAppWorkspaceLauncher.isRunning`).
+        var appIsRunning: @Sendable () -> Bool
+        /// Starts `ZenCODE.app` (`ZenAppWorkspaceLauncher.launch`).
+        var launchBundle: @Sendable (_ bundle: URL, _ arguments: [String], _ logFile: URL) async throws -> Void
+        /// Opens a workspace in the running `ZenCODE.app`
+        /// (`ZenAppWorkspaceLauncher.open`).
+        var openWorkspace: @Sendable (_ workspace: URL, _ bundle: URL) async throws -> Void
+        /// The directory of `ZenCODE.app`, or `nil` when it is not added
+        /// (`ZenAppInstallation.applicationsDirectory`).
         var applicationsDirectory: @Sendable () -> URL?
         /// Writes the icon of `ZenCODE.app` to `icon` with the installed app
         /// `executable` (`ZenAppInstallation.writeApplicationIcon`).
@@ -354,6 +413,13 @@ extension ZenAppLaunchCommand {
                     arguments: arguments,
                     logFile: logFile
                 )
+            },
+            appIsRunning: { ZenAppWorkspaceLauncher.isRunning() },
+            launchBundle: { bundle, arguments, logFile in
+                try await ZenAppWorkspaceLauncher.launch(bundle: bundle, arguments: arguments, logFile: logFile)
+            },
+            openWorkspace: { workspace, bundle in
+                try await ZenAppWorkspaceLauncher.open(workspace: workspace, bundle: bundle)
             },
             applicationsDirectory: {
                 ZenAppInstallation.applicationsDirectory(

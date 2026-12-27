@@ -23,14 +23,16 @@ import ZenPackageMetadata
 ///   build directory (the resource bundles it loads from next to itself), and
 ///   `build-stamp.json`;
 /// - `app/ZenCODE.log`: the standard output and error of the last started app;
-/// - `app/.install.lock`: the lock a `zen --ui` holds while it decides, builds
-///   and installs, so that two runs started together build once.
+/// - `app/.install.lock`: the lock a `zen --ui` holds while it decides, builds,
+///   installs and opens the app, so that two runs started together build once
+///   and start one app.
 ///
 /// The app is rebuilt when the installed executable or its stamp is missing,
 /// or when the stamp differs from the running `zen` (`decision`): first use,
-/// and after every ZenCODE update. After each build, a self-contained copy of
-/// `current` is also added to `/Applications` as `ZenCODE.app`
-/// (`installApplicationBundle`, in `ZenAppApplicationBundle.swift`).
+/// and after every ZenCODE update. What `zen --ui` opens is `ZenCODE.app`, a
+/// self-contained copy of `current` that it keeps in `/Applications`
+/// (`installApplicationBundle`, in `ZenAppApplicationBundle.swift`); it starts
+/// the executable of `current` only when that bundle cannot be used.
 package enum ZenAppInstallation {
     /// Package directory relative to the root of the ZenCODE source checkout.
     static let packageRelativePath = "Sources/ZenApp"
@@ -385,8 +387,8 @@ package enum ZenAppInstallation {
     }
 
     /// Removes the staging and previous directories that an interrupted
-    /// `install` left in `<support>/app`. Only under the install lock, when
-    /// no other install can be using them.
+    /// `install` or `installApplicationBundle` left in `<support>/app`. Only
+    /// under the install lock, when no other install can be using them.
     static func removeInstallLeftovers(layout: Layout) {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: layout.appDirectory.path) else {
             return

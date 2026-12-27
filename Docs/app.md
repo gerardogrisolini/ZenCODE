@@ -1,6 +1,6 @@
 # ZenCODE for macOS
 
-A native SwiftUI app that replicates the terminal chat of `zen` in windows,
+A native SwiftUI app that replicates the terminal chat of `zen` in a window,
 with Liquid Glass and the colors of the terminal UI. It runs the same chat
 sessions as `zen`: the same models, agents, tools, skills, plans, goals, and
 tool consent, read from the same settings. It is a host app of the public Chat
@@ -29,8 +29,8 @@ standalone SwiftPM package `Sources/ZenApp`.
 
 ## Run and build
 
-On macOS, `zen --ui` opens the app on the current folder, which is the
-workspace of the first window:
+On macOS, `zen --ui` opens the app on the current folder. The app runs as one
+instance with one window, which holds the sessions of every project:
 
 ```bash
 cd /path/to/your/project
@@ -43,24 +43,43 @@ the installer copy in `~/.zencode/source/`, into `~/.zencode/app/`: the
 SwiftPM scratch path `app/build` keeps the next builds incremental, and the
 app is installed in `app/current`. The build needs the Swift toolchain and can
 take a few minutes, and the first one needs network access to fetch the
-package dependencies. Then `zen` starts the app as a separate process and exits:
-the terminal returns at once, closing it does not close the app, and each
-`zen --ui` starts another instance. The output of the app goes to
-`~/.zencode/app/ZenCODE.log`; an app that exits within about 1.5 seconds of
-starting is reported in the terminal with the end of that log. When ZenCODE is
-not configured, `zen --ui` stops with the not-configured message and exit
-status 1, without starting setup: run `zen --setup` first.
+package dependencies. Then `zen` opens
+[`ZenCODE.app`](#the-app-in-applications) through macOS and exits: the terminal
+returns at once, and closing it does not close the app. `zen` prints
+`Started the ZenCODE app in <workspace>.`, and the app it starts has the
+environment of the terminal. The output of the app goes to
+`~/.zencode/app/ZenCODE.log`, also when you open the app from the Finder. An app
+that exits within about 1.5 seconds of starting is reported in the terminal
+with the end of that log. When ZenCODE is not configured, `zen --ui` stops with
+the not-configured message and exit status 1, without starting setup: run
+`zen --setup` first.
+
+With the app already open, `zen --ui` starts no other instance (except
+[when it cannot use `ZenCODE.app`](#the-app-in-applications)). It hands the
+folder to the app, which comes to the front and selects the first session open
+there, or opens one, and `zen` prints:
+
+```text
+The ZenCODE app is already open: opened <workspace> in it.
+```
+
+The open app keeps the environment, agent, model, and skills it started with.
+When you pass `--agent`, `--model`, or `--skills`, `zen` adds a line such as
+`--agent was not applied: it takes effect when the app starts.` When this
+`zen --ui` built or updated the app, it also adds `The open app is the previous
+build: quit it and open it again to use the new one.`
 
 `zen --ui` accepts only the options that the app reads, and forwards them to
 it: `--agent NAME`, `--model MODEL_ID`, `--skills LIST`,
 `--working-directory PATH`, and `--worktree NAME` (see
 [zen.md](zen.md#command-line-options)). For example, `zen --ui --agent Reviewer
---working-directory ~/Projects/site` opens the first window on
-`~/Projects/site` with the Reviewer agent, and `zen --ui --worktree fix-login`
-opens it on a Git worktree (see [Worktrees](#worktrees)). An unknown agent is
-reported in the terminal, and the options of the other modes (`-p`, `-f`,
-`--jsonl`, `--acp`, `--tui`, `--telegram`, and the limits of a turn) are
-refused. The app reads the same five options from its own command line and
+--working-directory ~/Projects/site` starts the app with a session on
+`~/Projects/site` and the Reviewer agent, and `zen --ui --worktree fix-login`
+opens a Git worktree (see [Worktrees](#worktrees)). `--agent`, `--model`, and
+`--skills` apply only when the app starts. An unknown agent is reported in the
+terminal, and the options of the other modes (`-p`, `-f`, `--jsonl`, `--acp`,
+`--tui`, `--telegram`, and the limits of a turn) are refused. The app reads the
+same five options from its own command line and
 ignores the others, such as the ones AppKit and Xcode add; a wrong one (an
 unknown agent, a missing value) is shown in the window, without the setup hint.
 
@@ -75,31 +94,34 @@ swift run --package-path /path/to/ZenCODE/Sources/ZenApp ZenCODE
 ```
 
 From a checkout of ZenCODE, `swift run --package-path Sources/ZenApp ZenCODE`
-opens the checkout itself as the workspace. A release build:
+opens the checkout itself as the workspace. Unlike `ZenCODE.app`, every
+`swift run`, and every run from Xcode, is an instance of its own. A release
+build:
 
 ```bash
 swift build -c release --package-path Sources/ZenApp --product ZenCODE
 ```
 
-The product is the `ZenCODE` executable; `zen --ui`, `swift run`, and a release
-build start it bare, and only the copy in `/Applications` is an `.app` bundle.
-The app delegate gives the bare executable a regular activation policy, which
-is what gives it a menu bar and a key window. It also sets the ZenCODE icon at
-launch (the symbol on a rounded dark tile, drawn from the `icon.svg` in the
-resource bundle next to the executable, which is why `zen --ui` installs the
-resource bundles with it), so the icon shows in the Dock and in ⌘Tab while the
-app runs, while the Finder shows the bare executable with the generic icon.
+The product is the `ZenCODE` executable; `swift run` and a release build give
+it bare, and only the copy in `/Applications` is an `.app` bundle, which is
+what `zen --ui` opens. The app delegate gives the bare executable a regular
+activation policy, which is what gives it a menu bar and a key window. It also
+sets the ZenCODE icon at launch (the symbol on a rounded dark tile, drawn from
+the `icon.svg` in the resource bundle next to the executable, which is why
+`zen --ui` installs the resource bundles with it), so the icon shows in the
+Dock and in ⌘Tab while the app runs, while the Finder shows the bare executable
+with the generic icon.
 `ZenCODE --write-app-icon PATH` writes the same icon as an `.icns` file and
 exits without starting the app: `zen --ui` runs it to give `ZenCODE.app` its
-icon. The bare executable never asks for a workspace folder: without
-`--working-directory`, it opens on the folder it was started from.
+icon. The bare executable always starts on a folder: without
+`--working-directory`, on the one it was started from.
 
 ### The app in /Applications
 
-After each build (the first `zen --ui`, and the first one after each ZenCODE
-update), `zen --ui` also adds the app to `/Applications` as `ZenCODE.app`, or
-replaces the one an earlier build added there, and prints
-`Added /Applications/ZenCODE.app: open it to choose a workspace folder.` (or
+`zen --ui` keeps the app in `/Applications` as `ZenCODE.app`, and opens that
+copy. When the bundle is missing or is of another build, `zen --ui` first adds
+or replaces it, and prints
+`Added /Applications/ZenCODE.app: open it to work on your projects.` (or
 `Updated /Applications/ZenCODE.app.`). The bundle is a self-contained copy of
 `app/current`: the executable in `Contents/MacOS`, the resource bundles in
 `Contents/Resources`, and the ZenCODE icon as `Contents/Resources/ZenCODE.icns`,
@@ -107,46 +129,70 @@ with the bundle identifier `com.zencode.app`, signed ad hoc on the Mac that
 built it. Its `Info.plist` holds the reasons macOS shows with the permission
 requests, among them `ZenCODE listens to the microphone in live voice.` for the
 microphone and `ZenCODE turns Telegram voice messages into text.` for speech
-recognition. `zen --ui` itself keeps starting the app of `app/current`.
+recognition.
 
-Open `ZenCODE.app` from the Finder, Launchpad, Spotlight, or the Dock, and its
-window asks for the workspace folder at once; the app opens on the folder you
-choose, as `zen --ui --working-directory <folder>` would. After a cancel, the
-window offers **Choose Folder…** again and **Quit ZenCODE**. Opened this way,
-the app reads the settings of `~/.zencode`, has the environment of the Finder
-instead of the terminal's (`local.exec` still runs the commands in a login
-shell), and is the app that macOS asks the permissions for: the microphone
-of live voice, the speech recognition of Telegram voice messages, and the
-Calendars, Reminders, Contacts, and Automation (Mail, Messages, Notes, Photos)
-access of the `macos.*` tools,
-which the `Assistant` profile uses on macOS. Grant them to `ZenCODE` under *System Settings >
+Open `ZenCODE.app` from the Finder, Launchpad, Spotlight, or the Dock, and it
+asks for no folder: its window shows your [projects](#projects) in the sidebar,
+with no session open. Click the **+** of a project, open its group and click a
+saved session, or click **Add Project**. The bundle also ignores a
+`--worktree` passed without `--working-directory`. Opened this way, the app
+reads the settings of `~/.zencode` and has the environment of the Finder instead
+of the terminal's (`local.exec` still runs the commands in a login shell).
+
+However you open `ZenCODE.app`, also with `zen --ui`, macOS asks the
+permissions for `ZenCODE`, not for your terminal: the microphone of live voice,
+the speech recognition of Telegram voice messages, the protected folders (such
+as Documents), and the Calendars, Reminders, Contacts, and Automation (Mail,
+Messages, Notes, Photos) access of the `macos.*` tools, which the `Assistant`
+profile uses on macOS. Permissions you gave to your terminal do not count:
+macOS asks for them again. Grant them to `ZenCODE` under *System Settings >
 Privacy & Security*; being signed ad hoc, it may ask them again after a
 rebuild.
 
-Adding the bundle never stops `zen --ui`: when it cannot be added (for example
-when `/Applications` is not writable), a warning is printed and the app starts
-all the same. A `ZenCODE.app` with another bundle identifier, or a symbolic
-link, is left as it is. With `ZENCODE_SUPPORT_DIRECTORY` set to a directory
-other than `~/.zencode`, the bundle is not added, since the Finder would start
-it on `~/.zencode`. A bundle you delete is added again at the next build.
+Adding the bundle never stops `zen --ui`. It cannot use `ZenCODE.app` when the
+bundle cannot be added or replaced (for example when `/Applications` is not
+writable), when the one there has another bundle identifier or is a symbolic
+link (it is left as it is), or when `ZENCODE_SUPPORT_DIRECTORY` selects a
+directory other than `~/.zencode`, since the Finder would start the bundle on
+`~/.zencode`. `zen --ui` then starts the executable of `app/current` instead:
+each `zen --ui` is an instance of its own, and macOS asks the permissions for
+your terminal. A bundle you delete is added again at the next `zen --ui`.
 
 ## Windows and workspaces
 
-Each window is a workspace with one or more sessions, each on its own runner
-(see [Parallel sessions](#parallel-sessions)), and the title bar shows the
-selected session's title and the workspace path. **File > New Window…** (⌘N)
-opens a window on another folder, or brings forward the first window already
-open on it. A new window starts from the defaults of its folder, as a launch
-of the app in that folder: the default agent of that folder's project (unless
-the app was launched with `--agent`), not the agent of the folder the app was
-launched in. **File > New Session** (⇧⌘N) adds a session to the current window
-(see [Parallel sessions](#parallel-sessions)). `/exit` closes its session (it
-is refused while a turn runs, as in the terminal), and **File > Close Session**
-runs `/exit` in the selected session. The window closes when its last session
-closes. Closing the last window quits the app, and quitting
-waits for the sessions to shut down, for about 5 seconds at most. After a
-`--worktree` launch, closing the last window or quitting first asks what to do
-with the worktree (see [Worktrees](#worktrees)).
+The app has one window, which holds the sessions you work in, each on its own
+runner (see [Parallel sessions](#parallel-sessions)). They can be in different
+folders: the window works on several [projects](#projects), which the
+[sidebar](#sessions) groups. It has no window tabs, and no command opens a
+second one; the only other window is **Worktree**, which asks what to
+do with a [worktree](#worktrees). The title bar shows the selected session's
+title and the path of its folder. **File > New Session** (⇧⌘N) adds a session
+to the window, in the folder of the selected session (see
+[Parallel sessions](#parallel-sessions)).
+`/exit` closes its session (it is refused while a turn runs, as in the
+terminal), and **File > Close Session** runs `/exit` in the selected session.
+The window closes when its last session closes. Closing the window quits the
+app, and quitting waits for the sessions to shut down, for about 5 seconds at
+most. After a `--worktree` launch, closing the window or quitting first asks
+what to do with the worktree (see [Worktrees](#worktrees)).
+
+### Projects
+
+The projects are the folders in which the app opened a session or that you
+added to it, and those whose agents you chose with `/agents`, also in the
+terminal. In the sidebar a project is a folder, while memory, agents, saved
+sessions, and plans are shared by folder name (see
+[Project Key](zen.md#project-key)). Only folders that still exist are listed,
+never the support directory, a temporary directory, or anything inside them.
+So a worktree that ZenCODE creates, which lives in the support directory, is
+never a project: it has its own group in the sidebar only while a session of
+the window is open in it. A worktree you create elsewhere is a folder like any
+other. The list is read again when the window comes to the front.
+
+**Add Project**, a button in the sidebar's part of the toolbar, asks for a
+folder and adds it: the window selects its first session there, or opens one. A
+window with no session has the same button, under
+`Choose a project in the sidebar, or add one.`
 
 ### Worktrees
 
@@ -155,26 +201,30 @@ repository of the current folder (or of `--working-directory`). `zen` creates or
 reuses the worktree, with the branch `NAME` and in the support directory, as the
 terminal does (see [Git Worktrees](zen.md#git-worktrees)), then starts the app
 with `--worktree NAME` and `--working-directory <worktree>`, so the line
-`Started the ZenCODE app in <workspace>.` shows the worktree path.
+`Started the ZenCODE app in <workspace>.` shows the worktree path. With the app
+already open, `zen --ui --worktree NAME` opens the session in the worktree as
+**New Session with Worktree** does, with the same question at the end.
 
-**File > New Session with Worktree** asks for a worktree name and creates or
-reuses it in the repository of the current window. After a valid confirmation,
-the new session opens in a window for that worktree's directory; if that window
-is already open, the session is added to it. Existing sessions remain in their
-own directories. Cancel or a blank name opens nothing, and preparation errors
-are shown in the prompt. When the last session using that worktree closes
-(including with the sidebar **×**), or its window closes with no other session
-using the worktree, the app opens **Worktree** after those sessions stop. Other
-workspaces stay open. Reopen the worktree after completing the decision; closing
-the dialog without choosing keeps it. Quitting directly without a pending
-decision does not merge or remove menu worktrees.
+**New Session with Worktree** asks for a worktree name and creates or reuses
+it. The item in the File menu and in the menu of the sidebar's **New Session**
+button uses the repository of the selected session; the one in the menu of the
+**+** of a project uses the repository of that folder. After a valid
+confirmation, the new session opens in the window, in the worktree's folder,
+which has its own group in the sidebar. Existing sessions remain in their own
+directories. Cancel or a blank name opens nothing, and preparation errors are
+shown in the prompt. When the last session using that worktree closes
+(including with the sidebar **×**), or the window closes, the app opens
+**Worktree** after those sessions stop. Other sessions stay open. Reopen the
+worktree after completing the decision; closing the dialog without choosing
+keeps it. Quitting directly without a pending decision does not merge or remove
+menu worktrees.
 
 The project memory, saved sessions, task graphs, and project agents are those of
-the repository. With a `--worktree` launch, sessions that work in the worktree
-specified at launch get the `Git worktree:` section of the system prompt.
+the repository. When the app starts with `--worktree`, sessions that work in
+that worktree get the `Git worktree:` section of the system prompt.
 
-After a `--worktree` launch, when the last workspace window closes or on a
-quit (⌘Q), the app opens **Worktree** instead of quitting. A worktree already
+After a `--worktree` launch, when the window closes or on a quit (⌘Q), the app
+opens **Worktree** instead of quitting. A worktree already
 managed by the launch uses this flow even if the menu reuses it. Both flows
 show the worktree name and path and offer:
 
@@ -190,7 +240,8 @@ Closing the Worktree window without choosing keeps the worktree. Merge and
 remove only run after sessions using the worktree have stopped. If Git cannot
 inspect the repository, only **Keep worktree** is available. In the menu flow,
 the dialog shows the result or Git's error and **Done** closes just the dialog;
-if no windows remain, the app quits normally. In the launch flow, all sessions
+if the app's window is closed, the app quits normally. In the launch flow, all
+sessions
 shut down first, and success quits the app. An error (for example a merge
 conflict, which is aborted and leaves the worktree in place) shows Git's message
 and a **Quit ZenCODE** button. The Worktree window is not restored at the next
@@ -235,7 +286,7 @@ The transcript shows what the terminal shows:
   still streams stays closed for the rest of it. A session you load starts with
   every block closed.
 - Tool calls, one line each with the tool, its target, and, for the calls
-  that ran in the window's session, the duration the Core measured (a call of
+  that ran in this session, the duration the Core measured (a call of
   a saved session you load has none), between a disclosure chevron at the
   start, as in the `Thinking` block, and a status glyph at the end. Click a
   line for the details the tool declares (parameters, code, diff, list). The
@@ -271,7 +322,7 @@ bottom to follow it again. The visible block coalesces rapid token updates
 while the session keeps applying every snapshot. An empty session shows, as
 the terminal's startup summary does, the version, the agent (when one is
 selected), the active tools, the active skills, and the working directory,
-then the commands the window runs.
+then the commands you can run.
 
 **Find in Transcript…** (⌘F) opens a search bar above the conversation. It
 searches the visible rows and the live block, including attachment names, tool
@@ -310,23 +361,23 @@ languages the terminal colors); text, documentation, and unknown files keep
 the diff colors. The sidebar updates
 live while a turn runs. The **Artifacts** button at
 the end of the toolbar and `/artifacts` show and hide it; it never opens by
-itself. Whether it shows is a state of the window: it is not saved, and a new
-or loaded session keeps it. Artifacts are runtime-only, so a loaded session
-shows none.
+itself. Whether it shows belongs to each session: it is not saved,
+`/sessions new` and a session loaded in its place keep it, and a session added
+to the window starts with it hidden. Artifacts are runtime-only, so a loaded
+session shows none.
 
 ### Memory sidebar
 
-The memory sidebar shows the project memory of the window's agent in the
-place of the artifacts sidebar: the entries of the memory graph of the
-window's folder that the selected agent wrote, newest first, archived ones
+The memory sidebar shows the project memory of the selected session's agent in
+the place of the artifacts sidebar: the entries of the memory graph of the
+session's folder that the agent wrote, newest first, archived ones
 included, as the terminal's `/memory` panel lists them (see
 [zen.md](zen.md#browsing-project-memory)). The **Memory** button of the
 toolbar and the bare `/memory` show and hide it, also while a turn runs; it
 never opens by itself. The sidebar shows one content at a time: **Memory**
 replaces the artifacts and **Artifacts** replaces the memory, and the button of
 the content that shows hides the sidebar. Which content shows, and whether the
-sidebar shows, is a state of the window: it is not saved, and a new or loaded
-session keeps it.
+sidebar shows, belong to each session, as for the artifacts.
 
 - The header names the agent, `Memory · <agent>`. Without entries the sidebar
   says `No memory entries for <agent> in this workspace.`
@@ -356,10 +407,11 @@ session keeps it.
   archived ones included). It follows the list: it changes when the search's
   answer replaces the entries and when the memory is read again.
 - While it shows, the sidebar follows the memory: when an entry changes (a
-  tool of an agent, another window, the sidebar itself), it reads the loaded
+  tool of an agent, another session, the sidebar itself), it reads the loaded
   entries again a moment later, keeping your scroll position. It reads
-  everything again when it appears and when the window's session changes (a
-  new or loaded session, another agent). A hidden sidebar reads nothing.
+  everything again when it appears and when the session changes (another one
+  selected, a new or loaded one, another agent). A hidden sidebar reads
+  nothing.
 - Where the agent's memory tools allow it, an open card has **Archive** (an
   active entry, `memory.archive`), **Restore** (an archived entry,
   `memory.restore`), and **Delete** (both `memory.archive` and
@@ -435,10 +487,10 @@ and the **Chat** button of the toolbar select the Chat tab and open the reader. 
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
 **Session** menu) stops the turn from any tab, without changing tab, asking
 first (see [Stopping a turn](#stopping-a-turn)). The
-toolbar and the sidebar (the artifacts or the memory) belong to the window.
-The tabs are a state of the window: they are not saved, a `/sessions new`
-typed in the window or a loaded session closes the sub-agent tabs and shows
-the Chat tab, and closing the window stops them.
+toolbar and the sidebar (the artifacts or the memory) are not part of a tab.
+The tabs belong to their session: they are not saved, a `/sessions new`
+typed in the session or a loaded session closes the sub-agent tabs and shows
+the Chat tab, and closing the session stops them.
 
 ## Composer
 
@@ -450,7 +502,7 @@ The composer is at the bottom of the window.
   shared chat (`@coordinator`, `@all`, and one `@agent-name` for each active
   agent). A line that starts with a mention is a message to the chat, not a
   prompt: see [Shared chat](#shared-chat).
-- ↑ and ↓ walk the prompts you sent in the window. While the chat reader is
+- ↑ and ↓ walk the prompts you sent in the session. While the chat reader is
   open, ↑ and ↓ scroll its message instead, and ←, →, Home, and End change
   message, even in the composer.
 - A prompt sent while a turn runs waits as a `queued` chip above the field,
@@ -465,7 +517,7 @@ The composer is at the bottom of the window.
   queued either: it is sent at once.
 - The paperclip opens the attachment picker (images and movies), and files
   dropped on the composer are attached, one `/attach` each. While a line runs
-  or Telegram drives the window, the paperclip and drops are disabled instead
+  or Telegram drives the session, the paperclip and drops are disabled instead
   of adding a refusal to the conversation. `/attach list` and `/attach delete`
   work as in the terminal.
 - **Stop** (Esc in the Chat tab, ⌘., **Session > Stop**, or the stop button)
@@ -478,7 +530,7 @@ The composer is at the bottom of the window.
   prompt` while a turn runs): `Prompt · Enter send · Ctrl+G access · Ctrl+Y
   chat` while idle, `Next prompt · Enter queue · Ctrl+G access · Ctrl+Y chat ·
   Esc stop` while a turn runs, `Prompt · Enter send · Ctrl+G access · Ctrl+Y
-  chat · Esc stop reading` while live voice plays an answer in the window it
+  chat · Esc stop reading` while live voice plays an answer in the session it
   follows (while a turn runs too, the turn's line shows, and Esc stops both),
   and `Prompt · ↑/↓ select · Tab complete · Enter choose · Esc dismiss` (`Next
   prompt · …` while a turn runs) while suggestions show.
@@ -524,8 +576,8 @@ start working while the first alert is open and the turn still runs, its
 turn: if it ends first, **Stop Sub-Agents Too** still stops the sub-agents, and
 a queued prompt starts and is never stopped by the answer. When the turn has
 ended and no sub-agent works any more, the alert closes by itself. It also
-closes, stopping nothing, when the window shows another session, closes, or
-passes to Telegram.
+closes, stopping nothing, when the window shows another session or closes, or
+when the session passes to Telegram.
 
 The alert and a request never show together. A consent sheet or another request
 that waits when you press ⌘. is answered first, then the alert opens; the
@@ -537,22 +589,21 @@ Telegram (see [Telegram](#telegram)): there they stop with **Stop** and with
 **Stop Sub-Agents Too**.
 
 While no turn runs, Stop asks nothing: it refuses the open requests and leaves
-the sub-agents at work. While Telegram drives the window, Stop does nothing.
+the sub-agents at work. While Telegram drives the session, Stop does nothing.
 
 ## Shared chat
 
 While sub-agents work, the coordinator and the active agents share a live chat
 room (see [agents.md](agents.md#messages)), the same one that the terminal
-shows in its `Chat` reader. Each window follows the room of its own session:
-it counts the messages you have not read on the toolbar's **Chat** button, shows
-the room's messages in a panel when you open the reader, sends your messages to
-it, and runs
-the coordinator turns that the messages for the coordinator ask for. The room
-is transient, as in the terminal: nothing of it is saved with the session, and
-a new or loaded session starts with an empty reader. For a reused session id
+shows in its `Chat` reader. Each session follows its own room: it counts the
+messages you have not read on the toolbar's **Chat** button, shows the room's
+messages in a panel when you open the reader, sends your messages to it, and
+runs the coordinator turns that the messages for the coordinator ask for. The
+room is transient, as in the terminal: nothing of it is saved with the session,
+and a new or loaded session starts with an empty reader. For a reused session id
 the Core keeps the messages it has not delivered yet, and the reader gets them
-when it attaches. The window keeps the latest 512 messages.
-While Telegram drives the window's session, the room is relayed to the linked
+when it attaches. Each session keeps the latest 512 messages.
+While Telegram drives a session, its room is relayed to the linked
 chat, as for the terminal, and the coordinator turns that the room asks for run
 from Telegram: see [Telegram](#telegram).
 
@@ -584,15 +635,15 @@ its display name. A mention elsewhere in the line is ordinary text.
 
 When a message for the coordinator arrives (from an agent, or yours with
 `@coordinator` or `@all`), the Core offers one coordinator turn on it, as it
-does in the terminal. The window takes the turn only while it is idle: no line
+does in the terminal. The session takes the turn only while it is idle: no line
 runs and no prompt waits in the queue. The turn runs as a hidden coordinator
 turn. Its prompt, built by the Core, is hidden like the prompts a command
 builds, and the turn shows as any other: the response, the tool calls, the
 file-change summary, the status bar. Stop and Esc end it like any turn, and a
-prompt you send meanwhile waits in the queue. While the window is busy the
+prompt you send meanwhile waits in the queue. While the session is busy the
 messages wait, and the Core offers them again when it is idle; the same
 happens when the turn does not start, for example when you stop it first.
-While Telegram drives the session the window takes none: Telegram runs them.
+While Telegram drives the session the app takes none: Telegram runs them.
 
 ### The chat panel
 
@@ -645,55 +696,55 @@ reader.
 
 `/voice` works as in the [terminal](voice.md#commands). With a live model,
 you speak to the model and hear its answers. On other models, `/voice on`
-reads intermediate messages and final answers aloud in the active window
+reads intermediate messages and final answers aloud in the active session
 using the macOS system voice,
-without opening the microphone. Changing windows stops local speech. Select a
-sub-agent's tab to hear its new replies instead of the chat. Switching tabs
-stops the current reading without replaying earlier messages.
+without opening the microphone. Showing another session stops local speech.
+Select a sub-agent's tab to hear its new replies instead of the chat. Switching
+tabs stops the current reading without replaying earlier messages.
 `/voice off` stops voice, `/voice pause` suspends it, `/voice resume` resumes
 it, and `/voice` alone toggles pause/resume. Esc stops the current answer.
 
 ### One live voice for the app
 
-There is one live voice for the whole app, with one microphone. Every window
-shows its state in the status bar, and `/voice` in any window turns it on or
+There is one live voice for the whole app, with one microphone. Every session
+shows its state in the status bar, and `/voice` in any session turns it on or
 off, pauses it, or resumes it for all of them. Live voice follows the active
-window: the window you last brought to the front, or the last one that ran
-`/voice`. It runs on the model of that window, and uses its tool consent.
+session: the one the window shows, or the last one that ran `/voice`. It runs
+on the model of that session, and uses its tool consent.
 
-When another window becomes active, live voice stops in the previous window,
-the spoken answer in progress stops with it, and the new window follows its own
-model (see [Live voice](#live-voice)). Closing the active window moves live
-voice to the most recently active window left. A new or loaded session in the
-active window counts as a new target, as in the terminal: the spoken answer
-stops.
+When the window shows another session, live voice stops in the previous one,
+the spoken answer in progress stops with it, and the new session follows its own
+model (see [Live voice](#live-voice)). Closing the active session moves live
+voice to the session the window shows next. A `/sessions new` or a session
+loaded into the active session counts as a new target, as in the terminal: the
+spoken answer stops.
 
 ### Live voice
 
-When the active window uses a live model, live voice starts automatically as
-that window becomes active, whichever window it comes from and whether its
-model was loaded before or after it became active, after its session is
+When the active session uses a live model, live voice starts automatically as
+that session becomes active, whichever session it comes from and whether its
+model was loaded before or after it became active, after the session is
 recreated by a change of model, agent, or tools, and after a new session or a
-loaded session. A window that uses a text model starts nothing. When another
-window becomes active, live voice stops in the previous window and the new
-window follows its own model. Switching to a non-live model stops live voice, as
-in the terminal. The model uses the window's tool consent.
+loaded session. A session that uses a text model starts nothing. When the window
+shows another session, live voice stops in the previous one and the new one
+follows its own model. Switching to a non-live model stops live voice, as
+in the terminal. The model uses the session's tool consent.
 
 `/voice off` is kept for the whole app, as in the terminal: live voice that you
 switch off, or that stops by itself after an error, is not
-started again by a window that becomes active on the same model, a new or
+started again by a session that becomes active on the same model, a new or
 loaded session, or a change of agent or tools. It starts again with `/voice on`
-or when a window with another live model becomes active. A `/voice …` line
-typed in a window that is not the active one makes it the active window
+or when a session with another live model becomes active. A `/voice …` line
+typed in a session that is not the active one makes it the active session
 without starting live voice first, so the line decides on live voice.
 
 Live voice that stays quiet for 5 minutes pauses itself, as `/voice pause` does:
-the window's status shows the paused microphone (`mic.slash`), the audio is
-released, and live voice stays on. The window's turns, tools and agents are not
+the status bar shows the paused microphone (`mic.slash`), the audio is
+released, and live voice stays on. The session's turns, tools and agents are not
 interrupted; `/voice resume` (or a bare `/voice`) listens again. See
 [Starting and stopping](voice.md#starting-and-stopping).
 
-Voice turns show in the window voice follows like typed turns: what you said as
+Voice turns show in the session voice follows like typed turns: what you said as
 your prompt, the provider's spoken answer as assistant text, and its tool calls
 as the usual tool rows. Their file changes show in the artifacts sidebar as
 they happen, and the file-change summary closes the voice turn, with the
@@ -710,12 +761,12 @@ it stops the turn and the answer. The answer stops at once, also while the turn
 waits for your choice (see
 [Stopping a turn](#stopping-a-turn)). Changing tab does not stop it: selecting a
 sub-agent tab, or going back to the Chat tab, leaves the spoken answer playing.
-Only these stop it: Esc in the Chat tab, a change of session or of window, and
+Only these stop it: Esc in the Chat tab, a change of session, and
 `/voice` when it pauses or stops live voice.
 
-The spoken answer shows in the status bar of every window, since live voice is
-one for the app, but Esc stops it only in the window live voice follows, which
-is the one in front: bringing a window to the front moves live voice there, and
+The spoken answer shows in the status bar of every session, since live voice is
+one for the app, but Esc stops it only in the session live voice follows, which
+is the one the window shows: showing another session moves live voice there, and
 the switch already stops the spoken answer. Esc never clears the draft. The
 other meanings of Esc stay: a consent sheet's Esc denies the call, Esc hides
 the suggestion list, and in a sub-agent tab Esc does nothing. ⌘. and the stop
@@ -726,21 +777,24 @@ composer names `Esc stop reading` (see [Composer](#composer)).
 
 **Session > Voice Mode** runs `/voice on` or `/voice off`. **Pause Voice**
 (**Resume Voice** while paused) runs `/voice pause` or `/voice resume`.
-The commands select the key window's Chat tab first. The status bar shows
-a speaker for local text-to-speech instead of a microphone.
+The commands select the Chat tab of the shown session first. The status bar
+shows a speaker for local text-to-speech instead of a microphone.
 
-While Telegram drives a window's session, the window refuses `/voice` with the
+While Telegram drives a session, the session refuses `/voice` with the
 dormant text (see [Telegram](#while-telegram-drives-the-session)).
 
 ### Permissions and privacy
 
 The first time live voice starts, it asks macOS for the **Microphone**
-permission. The app runs without an `.app` bundle of its own, so macOS usually
-asks, and lists the permissions, on behalf of the app that started ZenCODE: your
-terminal app for `zen --ui`, and Xcode or the terminal for `swift run`. If you
-denied it, allow that app under *System Settings > Privacy & Security >
-Microphone*, then run `/voice on` again. **Speech Recognition** is asked only
-for Telegram voice messages, which the app transcribes on the Mac (see
+permission. When the app runs from
+[`ZenCODE.app`](#the-app-in-applications), as with `zen --ui`, macOS asks, and
+lists the permissions, on behalf of `ZenCODE`. The bare executable has no
+bundle of its own, so macOS usually asks on behalf of the app that started it:
+Xcode or your terminal for `swift run`, and your terminal for `zen --ui` when
+it cannot use `ZenCODE.app`. If you denied it, allow that app under
+*System Settings > Privacy & Security > Microphone*, then run `/voice on`
+again. **Speech Recognition** is asked only for Telegram voice messages, which
+the app transcribes on the Mac (see
 [voice.md](voice.md#telegram-voice-messages)).
 
 The microphone audio and the results of the model's tool calls go to the model
@@ -788,7 +842,7 @@ indicator after the first one, drawn with an SF Symbol for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));
-- while live voice is on, its state, in every window, since it is one for the
+- while live voice is on, its state, in every session, since it is one for the
   whole app (see [Voice](#voice)): `mic.fill` while it listens, `mic` while it
   starts and does not hear the microphone yet, `mic.slash` while it is paused,
   and `waveform` while an answer plays, which wins over the pause; the tooltip is
@@ -812,28 +866,63 @@ indicator after the first one, drawn with an SF Symbol for each state:
 
 ## Sessions
 
-The sidebar lists the open sessions of its window first (see
-[Parallel sessions](#parallel-sessions)), then the saved sessions of the
-workspace, the newest first (sessions saved at the same time by name, as in the terminal:
-`session 2` before `session 10`), with the age, the number of messages, and the
-model. Its search field filters the saved sessions by name or model. Click a
-saved session to load it, or use its context menu to load or delete it. To
-remove several, click **Select** next to **Saved sessions**, ⌘-click a row, or
-choose **Select for Deletion** from its context menu. Click rows to mark or
-unmark them without loading them. **Select All** marks only the filtered list;
-filtering a session out unmarks it. Click **Delete** and confirm once for the
-selection, or **Cancel** to leave selection mode without deleting.
+The sidebar has one group for each [project](#projects), by name, then one for
+each other folder with an open session of the window, such as a worktree. A
+group holds the sessions of the window in its folder (see
+[Parallel sessions](#parallel-sessions)), then the saved sessions of that
+folder, the newest first (sessions saved at the same time by name, as in the
+terminal: `session 2` before `session 10`), with the age, the number of
+messages, and the model. Its header has the folder's name, with the path when
+another folder has the same name, and a **+** that opens a new session there.
+The **+** is a double button: its menu, opened with the arrow, has
+**New Session with Worktree** (see [Worktrees](#worktrees)).
+Folders with the same name share their saved sessions (see
+[Project Key](zen.md#project-key)). A group starts open when the window has a
+session in it. The search field filters the saved sessions of every group by
+name or model, and opens all the groups while it filters. A checkmark marks a
+saved session that a session of the group has loaded or saved, and its name is
+bold when the selected session has it.
+
+A click on a saved session shows it:
+
+- when a session of the window already shows it or is loading it, in that
+  folder or in another with the same name (such as a ZenCODE worktree and its
+  repository), that session is selected;
+- else, when the selected session is in that folder, it loads into that
+  session;
+- else a new session opens in that folder and loads it. If the new session
+  first offers incomplete task graphs, it refuses the load: answer the menu,
+  then click the saved session again.
+
+The context menu of a saved session has **Load**, which does what a click
+does, **Select for Deletion**, and **Delete…**. To remove several, ⌘-click a
+row or choose **Select for Deletion**, then click rows to mark or unmark them
+without loading them. A selection belongs to one group at a time, and its
+group stays open. **Select All** marks only the filtered list of that group;
+filtering a session out unmarks it. Click **Delete (N)…** and confirm once for
+the selection, or **Cancel** to leave selection mode without deleting.
+Selecting another session also ends the selection. Deleting needs a session of
+the window open in that folder: the selected one when it is there, else the
+first one open there, and the result shows in its conversation. A deletion
+applies to every folder with the same name, since they share their saved
+sessions; when the sidebar lists several, the confirmation says so.
+
 While a saved session loads from the
 sidebar, a large spinner takes the place of the conversation, centered in
 the chat, with the session's name and the step the load is at (reading the
 saved session, closing the current session, loading the model and tools,
 restoring the conversation), until the restored conversation, or the
-failure of the load, appears. **Save** (⌘S) runs `/sessions save`. Save, and
-the saved session's load and delete actions, are disabled while a line runs or
-Telegram drives the window; Save, loading, and deleting select the Chat tab
-first. **New Session** (⇧⌘N) is not a line of the window: it adds and selects
-a session in the same window, and it is enabled while a line runs or Telegram
-drives the selected session too (see [Parallel sessions](#parallel-sessions)).
+failure of the load, appears. **Save** (⌘S) runs `/sessions save`. Save, a
+load into a session, and a deletion are disabled while that session runs a line
+or Telegram drives it; they select its Chat tab first. **New Session** (⇧⌘N)
+is not a line of the session: it adds and selects a session in the window,
+in the folder of the selected session, and it is enabled while a line runs or
+Telegram drives that session too (see [Parallel sessions](#parallel-sessions)).
+In an app opened from the Finder, with no session yet, **New Session** and
+**New Session with Worktree** of the File menu and the toolbar are disabled.
+The sidebar's part of the toolbar has **New Session**, **Add Project**, and
+**Save**. **New Session** is a double button too: a click adds a session, and
+its menu has **New Session with Worktree**.
 The rest of `/sessions` (`new`, a named snapshot, `compact`, `restore`) is
 typed in the composer. A typed `/sessions new` replaces only the selected
 session, and keeps the selection of the session it replaces: agent, model,
@@ -841,10 +930,12 @@ thinking level, tools, and skills.
 
 ### Parallel sessions
 
-**New Session** adds another session to the current window and selects it; it
-never opens another system window. Every new session, the first one of a
-window and each one New Session adds, starts clean, as a first launch of the
-app on the window's folder: with no conversation, with the default agent of
+**New Session** adds another session to the window and selects it; it
+never opens another window. The **+** of a project, a click on a saved
+session, **Add Project**, **New Session with Worktree**, and `zen --ui` with
+the app already open can add one too, in their folder. Every new
+session, however you open it, starts clean, as a first launch of the app in its
+folder: with no conversation, with the default agent of
 that folder's project (the agent of `--agent`, when the app was launched with
 one) and its tools and skills, with the `--model` and `--skills` of the launch,
 and with the saved defaults for the rest. It never copies the agent, model,
@@ -853,10 +944,10 @@ others: a turn can run in each session at the same time, and adding a session
 does not wait for a turn to end. The new session starts without the Telegram
 link of the session that was selected.
 
-The **Open sessions** section at the top of the sidebar lists the sessions of
-the window, in the order they opened, each by its title, or **New session**
-while it has no title. A session whose title is missing, or is shared with
-another session, also shows `Session` and the first eight characters of its
+Each group of the sidebar lists the sessions of the window in its folder, in
+the order they opened, each by its title, or **New session** while it has no
+title. A session whose title is missing, or is shared with another session of
+the group, also shows `Session` and the first eight characters of its
 identifier. The selected session is checked and in bold (**Current session**).
 Every other session shows, in place of the checkmark, a close button (**Close
 session**) that runs `/exit` in that session; it is disabled while that session
@@ -871,12 +962,12 @@ the skills while the other sessions work, and a change never interrupts their
 turns. In the app `/models` and `/think` change only their session: they do not
 save the model or the thinking level as the defaults of the settings, as they
 do in the terminal. A change in a session therefore never reaches the sessions
-opened after it, which start from the defaults of the window's folder and the
+opened after it, which start from the defaults of their folder and the
 launch options (`--agent`, `--model`, `--skills`). **Full Access** stays
 app-wide, and reaches sessions opened later too (see
 [Toolbar and menus](#toolbar-and-menus)).
 
-The sessions of a workspace share its files: a change one session makes is seen
+Sessions in the same folder share its files: a change one session makes is seen
 by the others, and two sessions that edit the same file can conflict. The app
 also runs one local DS4 model per process (see
 [Process boundary](architecture.md#process-boundary)), so two sessions that
@@ -887,24 +978,24 @@ provider does not use the engine.
 
 Close and Stop act on their own session only: `/exit` closes that session, the
 window closes after its last session, and Stop ends the turn of the selected
-session, not the turns of the others. Choosing a saved session already open in
-the window selects it. A saved session loads into one session at a time. If
-another window has it open, loading it is refused: the requesting session shows
-`This session is already open elsewhere. Close it there before loading it
-here.`, and it keeps its conversation and its draft.
+session, not the turns of the others. A saved session loads into one session at
+a time (for a click in the sidebar, see [Sessions](#sessions)). Any other load
+of one that is open elsewhere, such as from a typed `/sessions`, is refused:
+the requesting session shows `This session is already open elsewhere. Close it
+there before loading it here.`, and it keeps its conversation and its draft.
 
 ## Telegram
 
-The window can hand its session to the linked Telegram chat, as `/telegram`
+A session can be handed to the linked Telegram chat, as `/telegram`
 does in the terminal. The chat side (what it runs and what it receives) is
-described in [zen.md](zen.md); this section is what the window does.
+described in [zen.md](zen.md); this section is what the app does.
 `/telegram` is offered only when Telegram is set up and paired (with
-`zen --setup`); the setting is read again whenever the window refreshes its status
-bar. Otherwise every `/telegram` line answers `ZenCODE: unknown command
+`zen --setup`); the setting is read again whenever the status bar is
+refreshed. Otherwise every `/telegram` line answers `ZenCODE: unknown command
 '/telegram'.`, as in the terminal.
 
 - `/telegram` alone shows the link status.
-- `/telegram on` hands the window's session to the linked Telegram chat.
+- `/telegram on` hands the session to the linked Telegram chat.
 - `/telegram off` takes it back.
 - Any other argument answers `Usage: /telegram [on|off]`.
 
@@ -914,11 +1005,11 @@ in the chat answers to use it in the app after `/telegram off`.
 The notices of the channel show as message rows in the conversation: the
 activation text `Telegram remote control is active.` with the linked chat, a
 topic that could not be created, the poll-health notices, and the failures.
-After the first activation the window adds the row `Session driven from
+After the first activation the conversation gets the row `Session driven from
 Telegram. Type /telegram off to take it back.`
 
 `/telegram` and `/telegram off` run also while a turn runs, beside it.
-`/telegram on` is refused while the window runs a line (a turn, or a command
+`/telegram on` is refused while the session runs a line (a turn, or a command
 waiting for an answer) with `ZenCODE: command '/telegram' is unavailable while
 a prompt is running.` In the terminal `/telegram on` moves a running turn to
 the chat; in the app, wait for the turn to end, or stop it, then send
@@ -928,26 +1019,28 @@ the chat; in the app, wait for the turn to end, or stop it, then send
 
 The chat runs prompts, voice notes, `/plan`, `/goal`, `/review`, the replies to
 pending questions, and `/allow`, `/always`, and `/deny`, as described for the
-terminal in [zen.md](zen.md). The window keeps showing the conversation live
-(the prompts from Telegram, the responses, the tool calls), but it is dormant:
-it accepts only `/telegram`, `/telegram off`, `/exit`, `/artifacts`, and
-`/memory`. `/artifacts` and `/memory` still show and hide their sidebars, so the
-artifacts and the project memory can be read meanwhile; `/memory context` and
-`/artifacts` with an argument answer as usual. The window refuses these with
+terminal in [zen.md](zen.md). The app keeps showing the conversation live
+(the prompts from Telegram, the responses, the tool calls), but the session is
+dormant: it accepts only `/telegram`, `/telegram off`, `/exit`, `/artifacts`,
+and `/memory`; the other sessions work as usual. `/artifacts` and `/memory`
+still show and hide their sidebars, so the artifacts and the project memory can
+be read meanwhile; `/memory context` and `/artifacts` with an argument answer
+as usual. The session refuses these with
 `ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 
 - any other line, `/voice` included, and a live `@mention` to the shared chat;
 - the Full Access toggle (⌃G, **Session > Full Access**);
 - attaching files;
-- loading or deleting a saved session from the sidebar.
+- loading a saved session into it, or deleting saved sessions through it, from
+  the sidebar.
 
 The prompts already queued wait, whole, and run after `/telegram off`. Stop has
 no effect on a turn the chat runs: stop it from the chat. A question the
 session had open in the window is asked again in the chat. The coordinator
 turns that the shared chat asks for run from Telegram, which also relays the
 room to the chat, as for the terminal (see [Shared chat](#shared-chat)). An
-*Always* given in the chat is saved like one given in the window.
+*Always* given in the chat is saved like one given in the app.
 
 ### Taking the session back
 
@@ -985,9 +1078,9 @@ graph) open in a popover under that button, with the arrow pointing at it;
 when the window is too narrow and you choose the button from the toolbar's
 overflow menu, they open above the composer. The items of the **Changes**
 menu and of the **Session** menu open their menus above the composer.
-While a prompt is running in the window, the buttons whose command does not run
-during a prompt (the agent, the model, the thinking level, the tools, and the
-skills) and the **Changes** menu are disabled in that window until the line
+While a prompt is running in the selected session, the buttons whose command
+does not run during a prompt (the agent, the model, the thinking level, the
+tools, and the skills) and the **Changes** menu are disabled until the line
 ends, and the other sessions are not affected; **Tasks**, **Chat**,
 **Memory**, and **Artifacts** stay available. The same commands from the
 **Session** menu or typed in the composer are still refused, with the same
@@ -1012,8 +1105,8 @@ live voice is paused), enabled while live voice is on, runs `/voice pause` or
 `local.exec` and the destructive tools run without the consent sheet. It
 bypasses the same approvals as the terminal (see [zen.md](zen.md)), and it
 does not enable disabled tools or bypass the permissions of macOS. The mode
-is app-wide: one switch applies to every session of every window, also to a
-turn that runs, from its next tool call. Every open window shows it, with a
+is app-wide: one switch applies to every session, also to a
+turn that runs, from its next tool call. Every open session shows it, with a
 red dot as the first fragment of its status bar and the terminal's message in
 its conversation (`Mode: full access — local.exec commands run without
 approval.`, then `Mode: default — local.exec approvals restored.`); a session
@@ -1034,16 +1127,15 @@ starts in the default mode.
 | ←, →, Home, End | Chat tab, reader open | Shows the previous, next, first, or last chat message, also from the composer |
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
-| ⌃G | Menu bar | Turns Full Access on or off, for every window |
-| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the window live voice follows (the one in front), the spoken answer of live voice; never clears the draft |
+| ⌃G | Menu bar | Turns Full Access on or off, for every session |
+| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the session live voice follows (the one shown), the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
 | ⌘. | Window | Stops the turn, from any tab, asking first |
 | Return, Esc | [Stop alert](#stopping-a-turn) | Return does nothing; Esc cancels the stop and the turn goes on |
 | ←, →, Return, Esc | Consent sheet | Moves the focus, chooses the focused button, denies |
 | ↑, ↓, Space, Return, Esc | Menu popover | Moves, toggles or chooses, confirms, cancels |
 | ⌘F | Menu bar | Finds text in the transcript; Return selects the next match and Esc closes the search |
-| ⌘N | Menu bar | Opens a folder in a new window (File > New Window…) |
-| ⇧⌘N | Menu bar | Adds a session to the current window (see [Parallel sessions](#parallel-sessions)) |
+| ⇧⌘N | Menu bar | Adds a session to the window, in the folder of the selected session (see [Parallel sessions](#parallel-sessions)) |
 | ⌘S | Menu bar | Saves the session |
 
 ## Commands
@@ -1054,12 +1146,12 @@ terminal's `/feature` and `/cron`:
 
 | Commands | Notes |
 | --- | --- |
-| `/help` | Lists the commands the window runs |
-| `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change the session of the window only and are not saved as defaults |
-| `/subscriptions` | Selection popover of the accounts of the model's ChatGPT or Claude subscription, shown only with two or more accounts; the choice is saved for the window's project and the window uses it from its next turn, while the project's other open sessions keep their account until their session is recreated (see [Subscription Accounts](zen.md#subscription-accounts)) |
+| `/help` | Lists the commands you can run |
+| `/models`, `/think`, `/agents` | Selection popovers; `/models` and `/think` change their session only and are not saved as defaults |
+| `/subscriptions` | Selection popover of the accounts of the model's ChatGPT or Claude subscription, shown only with two or more accounts; the choice is saved for the session's project and the session uses it from its next turn, while the project's other open sessions keep their account until their session is recreated (see [Subscription Accounts](zen.md#subscription-accounts)) |
 | `/tools`, `/skills` | Selection popovers; `/skills` also installs and uninstalls |
 | `/feature` | Swift feature packages, with the Builder agent only, as in the terminal; see [Features](#features) |
-| `/sessions` | List, save, new (this window only), compact, delete, restore |
+| `/sessions` | List, save, new (this session only), compact, delete, restore |
 | `/memory` | Alone, shows or hides the memory sidebar (see [Memory sidebar](#memory-sidebar)); `/memory context` prints the memory block of the last prompt and a wrong argument answers with the usage; every form runs while a turn runs |
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
@@ -1069,25 +1161,25 @@ terminal's `/feature` and `/cron`:
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
 | `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice or local text-to-speech; runs while a turn runs; see [Voice](#voice) |
-| `/exit` | Closes the window; refused while a turn runs |
+| `/exit` | Closes the session, and the window with its last session; refused while a turn runs |
 
 ### Features
 
 `/feature` manages the Swift feature packages as the terminal's does (see
 [builder.md](builder.md)), with the same actions, reports, and prompts, and
-only while the window's agent is the Builder (`/agents Builder`); with any
+only while the session's agent is the Builder (`/agents Builder`); with any
 other agent it answers that the command belongs to the Builder. It does not
 run while a turn runs. Its confirmations (Yes or No, asked before `delete` and
-`promote`) open in the menu popover, as the window's other requests, and the
-enable/disable menu of `/feature list` as a menu with checkboxes. Cancelling a
-question cancels the command.
+`promote`) open in the menu popover, as the other requests of the session, and
+the enable/disable menu of `/feature list` as a menu with checkboxes.
+Cancelling a question cancels the command.
 
 - `/feature <goal>` creates a feature. It asks nothing and scaffolds nothing
   itself: it runs the Builder's creation prompt at once, as a prompt you typed,
   with what follows `/feature` as the goal. The Builder picks the id, the
   names, and the template (basic Swift feature or MCP bridge), scaffolds a
   disabled draft, implements it, validates and builds it, and enables it only
-  after both succeed; use `/tools` then to expose the feature in the window's
+  after both succeed; use `/tools` then to expose the feature in the
   session. A goal that starts with a subcommand word (`build`, `update`,
   `list`, ...) is read as that subcommand.
 - `/feature` alone lists the features and prints the usage; it asks nothing.
@@ -1104,14 +1196,14 @@ terminal's does (see [Scheduled Prompts](zen.md#scheduled-prompts-crontab)):
 the same `list`, `add`, `remove`, `run`, and `mailto`, with the same checks and
 messages, on the same ZenCODE block of the crontab, so the app and the terminal
 see and change the same entries. `/cron add` schedules the prompt in the
-window's workspace, and `-agent` names one of the agents the window offers.
+session's folder, and `-agent` names one of the agents the session offers.
 ZenCRON must be built first, from `zen --setup`, as for the terminal. It is
 offered with every agent, and does not run while a turn runs.
 
 `/cron run <n>` starts the entry as cron would and answers at once; its report
-is a message of the window that started it when the job ends, and the window
+is a message of the session that started it when the job ends, and the session
 stays usable meanwhile. One `/cron run` runs at a time in the app, whichever
-window started it; quitting the app ends it.
+session started it; quitting the app ends it.
 
 ## Limits
 
@@ -1119,7 +1211,7 @@ Some features of the terminal chat are not in the app. They stay in the
 terminal:
 
 - Telegram differs from the terminal in two points: `/telegram on` is refused
-  while the window runs a line, and `/telegram off` shows no `Catch-up from
+  while the session runs a line, and `/telegram off` shows no `Catch-up from
   Telegram:` block (see [Telegram](#telegram)).
 - Files are attached while no turn runs: the paperclip and composer drops are
   disabled during one.
@@ -1136,10 +1228,10 @@ the root graph already resolves. The root graph never depends on it.
 | --- | --- |
 | `ZenAppTheme` | The palette of the terminal UI as SwiftUI colors, in dark and light, read from the shared `XTermPalette` of `ZenCODECore`, on which the target depends, and the glass helpers |
 | `ZenAppMarkdown` | The Markdown renderer on swift-markdown: blocks, tables, diffs, and the syntax highlighter |
-| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of one system window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), and the model of the memory sidebar (`ZenMemorySidebarModel`) |
+| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of the app's window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), the model of the memory sidebar (`ZenMemorySidebarModel`), and the known projects with their saved sessions (`ZenProjectRegistry`) |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
-| `ZenCODEApp` | The app shell: the window group, the menu bar, the sessions sidebar, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
+| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
 
 The package has no test target. Build it on its own:
 

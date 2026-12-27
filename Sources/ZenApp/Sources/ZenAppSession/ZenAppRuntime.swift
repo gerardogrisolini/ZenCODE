@@ -14,15 +14,6 @@ import Observation
 import ToolCore
 import ZenCODECore
 
-@MainActor
-final class WeakWorkspaceWindow {
-    weak var value: ZenWorkspaceWindow?
-
-    init(_ value: ZenWorkspaceWindow) {
-        self.value = value
-    }
-}
-
 /// The app's runtime, one per process: the `ChatSessionHost` over the host's
 /// runner, one consent authorizer for every session (the host routes each
 /// request to the slot that runs it), and the shell of the host.
@@ -39,39 +30,46 @@ final class WeakWorkspaceWindow {
 /// shows it. It is never persisted: each launch starts in the default mode.
 ///
 /// Live voice (`/voice`) is app-wide too: one ``VoiceModeSession`` (one
-/// microphone) for every window, with one state (``voiceState``) that every
-/// window shows. It follows the active window (``activeVoiceWindowID``), the
-/// last one that came to the front (``windowDidBecomeActive(_:)``) or ran
-/// `/voice`, and runs while that window's model is a live voice model; the
-/// other windows get none of it. It is never persisted: each launch starts
+/// microphone) for every session, with one state (``voiceState``) that every
+/// session shows. It follows the active session (``activeVoiceWindowID``), the
+/// last one that the window showed (``windowDidBecomeActive(_:)``) or that ran
+/// `/voice`, and runs while that session's model is a live voice model; the
+/// other sessions get none of it. It is never persisted: each launch starts
 /// with live voice off.
+///
+/// The app has one window (``ZenWorkspaceWindow``), which hosts every session;
+/// what the runtime calls a window is one session of it
+/// (``ZenWindowSession``).
 @MainActor
 @Observable
 public final class ZenAppRuntime {
-    /// The working directory of the launch configuration.
-    public let launchWorkspace: URL
+    /// The folder of the first session: the working directory of the launch
+    /// configuration, or `nil` for a launch without a workspace.
+    public let launchWorkspace: URL?
     /// The container of every session of the app.
     @ObservationIgnored public let sessionHost: ChatSessionHost
     /// What a shell shows about every session, kept current.
     public private(set) var shell: ChatShellSnapshot
+    /// The projects the app knows, and their saved sessions.
+    public let projects: ZenProjectRegistry
     /// ``shutdown()`` ran.
     public internal(set) var isShutDown = false
     /// The app's access mode for `local.exec` and the destructive direct
     /// tools, as of the last toggle that finished, on the host's runner and
-    /// on every window's: in
+    /// on every session's: in
     /// ``AgentLocalExecAccessMode/fullAccess`` they run without asking for
     /// consent.
     public internal(set) var localExecAccessMode: AgentLocalExecAccessMode
-    /// What voice mode does now, for every window: on, paused, speaking,
+    /// What voice mode does now, for every session: on, paused, speaking,
     /// starting. `isSpeaking` follows the controller's reports at once, ahead
     /// of the session's own state, so Esc can stop a spoken answer as soon as
     /// it starts; `isStarting` is `false` while one plays.
     public var voiceState: VoiceModeSessionState {
         voiceSessionState.presented(isSpeaking: isVoiceSpeaking)
     }
-    /// The window voice mode follows: the last one that became active and
+    /// The session voice mode follows: the last one that became active and
     /// that voice mode moved to; `nil` before any did, and once it closed
-    /// with no other active window left.
+    /// with no other active session left.
     public private(set) var activeVoiceWindowID: UUID?
     /// How the worktree of a `--worktree` launch is closed before the app
     /// quits; `nil` without one. Its decision shuts this runtime down first.
@@ -83,16 +81,12 @@ public final class ZenAppRuntime {
 
     @ObservationIgnored let authorizer: ChatToolConsentAuthorizer
     @ObservationIgnored let openExternal: @Sendable (ChatOpenTarget) async throws -> Void
-    /// The host's runner: the source of the access mode, which every window's
+    /// The host's runner: the source of the access mode, which every session's
     /// runner follows (``ZenWindowSession/runner``, the sibling each slot
     /// runs its sessions on).
     @ObservationIgnored let runner: AgentCoreSessionRunner
-    /// The open windows, in the order they opened.
+    /// The open sessions, in the order they opened.
     var windows: [ZenWindowSession] = []
-    /// Workspace windows register before their first session starts opening.
-    @ObservationIgnored var workspaceWindows: [WeakWorkspaceWindow] = []
-    /// Requests made after opening a window but before its view is installed.
-    @ObservationIgnored var pendingWorktreeWindows: [String: Int] = [:]
     @ObservationIgnored var workspaceOpenings: [String: Int] = [:]
     @ObservationIgnored var sessionsClosing = 0
     @ObservationIgnored var worktreeOperationsDidEnd: [CheckedContinuation<Void, Never>] = []
@@ -100,20 +94,21 @@ public final class ZenAppRuntime {
     var usedMenuWorktrees: Set<String> = []
     var menuWorktreeClosures: [ZenWorktreeClosure] = []
     var worktreePreparations = 0
-    /// The shell installs the action once a workspace scene is available.
+    /// Opens the Worktree window: the shell installs the action when the
+    /// app's window appears, and it works also once that one closed.
     @ObservationIgnored package var showWorktreeClosure: (@MainActor () -> Void)?
     @ObservationIgnored var shellObservation: Task<Void, Never>?
     /// The latest toggle of the access mode, or alignment of a window that
     /// opened; each one waits for the one before it, so they reach the
     /// runners in order.
     @ObservationIgnored var accessModeToggle: Task<Void, Never>?
-    /// Voice mode, for every window.
+    /// Voice mode, for every session.
     @ObservationIgnored let voice: ZenAppVoice
-    /// `/cron` of every window, on the user's crontab: one for the app, as
+    /// `/cron` of every session, on the user's crontab: one for the app, as
     /// one for the terminal's process, so at most one `/cron run` runs at a
-    /// time; its report goes to the window that started it.
+    /// time; its report goes to the session that started it.
     @ObservationIgnored let cronCommand = ChannelCronCommand()
-    /// The windows that became active, the most recent last.
+    /// The sessions that became active, the most recent last.
     @ObservationIgnored private var voiceActivations: [UUID] = []
     @ObservationIgnored var voiceStateObservation: Task<Void, Never>?
     @ObservationIgnored var voiceUpdateObservation: Task<Void, Never>?
@@ -131,16 +126,21 @@ public final class ZenAppRuntime {
     /// then composes the runtime with the production backend, the optional
     /// features, and the operator's home folder.
     ///
-    /// - Parameter arguments: The executable name, then the configuration
-    ///   options (see ``ZenAppLaunchArguments``): `--agent`, `--model`,
-    ///   `--skills`, `--working-directory`, `--worktree`.
+    /// - Parameters:
+    ///   - arguments: The executable name, then the configuration options (see
+    ///     ``ZenAppLaunchArguments``): `--agent`, `--model`, `--skills`,
+    ///     `--working-directory`, `--worktree`.
+    ///   - openExternal: Opens a file or URL for `/open`.
+    ///   - opensLaunchWorkspace: `false` for a launch without a workspace:
+    ///     ``launchWorkspace`` is `nil`, so no session opens on its own.
     /// - Returns: The runtime, ``ZenAppLaunchFailure/invalidArguments(_:)``
     ///   when an argument is wrong (an unknown agent, a missing or invalid
     ///   value), or ``ZenAppLaunchFailure/notConfigured(_:)`` when the
     ///   configuration cannot be read.
     public static func launch(
         arguments: [String],
-        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void
+        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void,
+        opensLaunchWorkspace: Bool = true
     ) async -> Result<ZenAppRuntime, ZenAppLaunchFailure> {
         let migratesProviderKeys = !didMigrateProviderKeys
         didMigrateProviderKeys = true
@@ -166,16 +166,17 @@ public final class ZenAppRuntime {
             configuration: configuration,
             featureRuntime: SwiftFeatureRuntime(),
             userHomeDirectoryURL: UserHomeDirectory.current(),
-            openExternal: openExternal
+            openExternal: openExternal,
+            opensLaunchWorkspace: opensLaunchWorkspace
         )
         return .success(runtime)
     }
 
-    /// The file work of ``launch(arguments:openExternal:)``, off the main
-    /// actor: the provider-key migration when `migratingProviderKeys`, the
-    /// saved process settings when `applyingRuntimeSettings` (after the
-    /// migration, so they read the migrated files), then the launch
-    /// configuration. An
+    /// The file work of ``launch(arguments:openExternal:opensLaunchWorkspace:)``,
+    /// off the main actor: the provider-key migration when
+    /// `migratingProviderKeys`, the saved process settings when
+    /// `applyingRuntimeSettings` (after the migration, so they read the
+    /// migrated files), then the launch configuration. An
     /// `AgentConfigurationError` is a wrong argument, not a missing setup: it is
     /// `.invalidArguments`; any other error is `.notConfigured`.
     @concurrent
@@ -202,9 +203,9 @@ public final class ZenAppRuntime {
     }
 
     /// Composes the runtime over `configuration`: the composition seam of
-    /// ``launch(arguments:openExternal:)``, for tests and hosted
-    /// configurations. Asynchronous because it reads the host's first shell
-    /// snapshot before returning.
+    /// ``launch(arguments:openExternal:opensLaunchWorkspace:)``, for tests and
+    /// hosted configurations. Asynchronous because it reads the host's first
+    /// shell snapshot and the known projects before returning.
     ///
     /// - Parameters:
     ///   - featureRuntime: The optional features; `nil` lists none (the runner
@@ -212,11 +213,14 @@ public final class ZenAppRuntime {
     ///   - userHomeDirectoryURL: The home folder the attachment picker starts
     ///     in; `nil` disables the picker.
     ///   - openExternal: Opens a file or URL for `/open`.
+    ///   - opensLaunchWorkspace: Whether ``launchWorkspace`` is the working
+    ///     directory of `configuration`; `false` leaves it `nil`.
     public init(
         configuration: AgentConfiguration,
         featureRuntime: SwiftFeatureRuntime?,
         userHomeDirectoryURL: URL?,
-        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void
+        openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void,
+        opensLaunchWorkspace: Bool = true
     ) async {
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let runner = ChatSessionRuntimeFactory.makeSessionRunner(
@@ -224,8 +228,8 @@ public final class ZenAppRuntime {
             featureRuntime: featureRuntime ?? SwiftFeatureRuntime(),
             backendFactory: ChatSessionRuntimeFactory.productionBackendFactory
         )
-        // In the app `/models` and `/think` change only the session of their
-        // window, never the persisted selection the other windows start from.
+        // In the app `/models` and `/think` change only their session, never
+        // the persisted selection the other sessions start from.
         let environment = ChatSessionEnvironment(
             configuration: configuration,
             featureRuntime: featureRuntime == nil ? nil : runner.swiftFeatureRuntime,
@@ -242,7 +246,10 @@ public final class ZenAppRuntime {
         let voiceSession = VoiceModeSession()
         let voice = await ZenAppVoice(session: voiceSession)
         let voiceStates = await voiceSession.stateUpdates()
-        self.launchWorkspace = configuration.workingDirectory
+        let projects = ZenProjectRegistry(directoryURL: ZenProjectRegistry.defaultDirectoryURL)
+        await projects.reload()
+        self.projects = projects
+        self.launchWorkspace = opensLaunchWorkspace ? configuration.workingDirectory : nil
         self.sessionHost = sessionHost
         self.authorizer = authorizer
         self.openExternal = openExternal
@@ -268,17 +275,25 @@ public final class ZenAppRuntime {
             for await shell in shells {
                 guard let self else { return }
                 if self.shell != shell {
+                    // The registry answers for a workspace that left the
+                    // shell, so it reads what was saved there meanwhile.
+                    let didLeave = self.shell.savedSessions.keys.contains {
+                        shell.savedSessions[$0] == nil
+                    }
                     self.shell = shell
+                    if didLeave {
+                        self.projects.refreshSavedSessions()
+                    }
                 }
             }
         }
     }
 
-    /// Opens a window on `workspace`: a slot of the host with its first
-    /// session, ready for the first line. The session starts clean, as a
-    /// first launch of the app on `workspace` would: from the defaults of
-    /// that folder's project (its default agent, unless the launch asked
-    /// for one), never from the selection of another session.
+    /// Opens a session on `workspace`: a slot of the host of its own, ready
+    /// for the first line. The session starts clean, as a first launch of the
+    /// app on `workspace` would: from the defaults of that folder's project
+    /// (its default agent, unless the launch asked for one), never from the
+    /// selection of another session.
     public func openWindow(workspace: URL) async throws -> ZenWindowSession {
         guard !isShutDown else { throw ChatSessionHostError.shutDown }
         let path = Self.workspacePath(workspace)
@@ -299,101 +314,32 @@ public final class ZenAppRuntime {
             throw ChatSessionHostError.shutDown
         }
         windows.append(window)
+        projects.record(workspace)
         usedMenuWorktrees.formUnion(menuWorktrees.keys.filter { Self.isInside(path, directory: $0) })
         // A toggle that finished while the window was opening, or still runs.
         alignLocalExecAccessMode(of: window)
         return window
     }
 
-    /// Registers a native workspace window before its first session opens.
-    /// Further requests queued while its view was being created become new sessions.
-    public func registerWorkspaceWindow(_ window: ZenWorkspaceWindow) {
-        workspaceWindows.removeAll { $0.value == nil || $0.value?.isClosed == true }
-        guard !workspaceWindows.contains(where: { $0.value === window }) else { return }
-        workspaceWindows.append(WeakWorkspaceWindow(window))
-        let path = Self.workspacePath(window.workspace)
-        let additional = max(0, (pendingWorktreeWindows.removeValue(forKey: path) ?? 0) - 1)
-        if additional > 0 {
-            Task { @MainActor in
-                for _ in 0..<additional {
-                    guard !window.isClosed, !window.isClosingWindow, !self.isShutDown else { return }
-                    if let session = await window.openNewSession(), !self.focusWindow(session) {
-                        window.pendingWorktreeFocus = session
-                    }
-                }
-            }
-        }
-    }
-
-    /// Opens a prepared menu worktree and retains the name and directory for
-    /// its eventual close. The launch worktree already has its own decision.
-    @discardableResult
-    public func openWorktreeSession(
-        _ worktree: AgentWorktree,
-        openWindow: @MainActor (URL) -> Void
-    ) async -> Bool {
-        let path = Self.workspacePath(worktree.directory)
-        guard !isShutDown, canOpenWorkspace(at: path) else { return false }
-        if worktreeClosure.map({ Self.workspacePath($0.worktree.directory) }) != path {
-            menuWorktrees[path] = worktree
-            if windows.contains(where: { Self.isInside(Self.workspacePath($0.workspace), directory: path) }) {
-                usedMenuWorktrees.insert(path)
-            }
-        }
-        await openWorktreeSession(in: worktree.directory, openWindow: openWindow)
-        return true
-    }
-
-    /// Opens a new worktree session in an existing workspace window, or asks
-    /// the shell to open one. Requests made before that window registers are
-    /// queued rather than lost when SwiftUI reuses the same window value.
-    public func openWorktreeSession(
-        in workspace: URL,
-        openWindow: @MainActor (URL) -> Void
-    ) async {
-        guard !isShutDown, canOpenWorkspace(workspace) else { return }
-        let workspace = workspace.standardizedFileURL
-        let path = Self.workspacePath(workspace)
-        workspaceWindows.removeAll { $0.value == nil || $0.value?.isClosed == true }
-        if let window = workspaceWindows.compactMap(\.value).first(where: {
-            Self.workspacePath($0.workspace) == path && !$0.isClosingWindow && !$0.closeRequested
+    /// The saved sessions of `workspace`, most recently saved first: from the
+    /// shell while a session of the app runs there, or in a folder with the
+    /// same project name (the store is kept by it), otherwise as the registry
+    /// of projects last read them.
+    public func savedSessions(in workspace: URL) -> [ChatSavedSessionSummary] {
+        let path = workspace.standardizedFileURL.path
+        // The same folder with or without a trailing slash is another key.
+        if let match = shell.savedSessions.first(where: {
+            $0.key.standardizedFileURL.path == path
         }) {
-            if let session = await window.openNewSession() {
-                if !focusWindow(session) { window.pendingWorktreeFocus = session }
-            } else if let session = window.selectedSession {
-                if !focusWindow(session) { window.pendingWorktreeFocus = session }
-            }
-            return
+            return match.value
         }
-        let count = pendingWorktreeWindows[path, default: 0]
-        pendingWorktreeWindows[path] = count + 1
-        if count == 0 { openWindow(workspace) }
-    }
-
-    /// The live windows of `workspace`, in the order they opened.
-    public func openWindows(in workspace: URL) -> [ZenWindowSession] {
-        let workspace = workspace.standardizedFileURL
-        return windows.filter { !$0.isClosed && $0.workspace.standardizedFileURL == workspace }
-    }
-
-    /// Brings a registered, live window forward using its native focus
-    /// action. Returns `false` when there is no action to run.
-    @discardableResult
-    public func focusWindow(_ window: ZenWindowSession) -> Bool {
-        guard !isShutDown, !window.isClosed, windows.contains(where: { $0 === window }),
-              let bringToFront = window.bringToFront else { return false }
-        bringToFront()
-        return true
-    }
-
-    /// Whether a session other than `sessions` is open, counted as the
-    /// overload above counts them: `sessions` are every session of a system
-    /// window that closes (``ZenWorkspaceWindow/sessions``), so it tells
-    /// whether that window is the last one.
-    package func hasOpenWindow(otherThan sessions: [ZenWindowSession]) -> Bool {
-        windows.contains { window in
-            !window.isClosed && !sessions.contains { $0 === window }
+        let name = ProjectStorageKey.projectName(for: workspace)
+        if let match = shell.savedSessions.first(where: {
+            ProjectStorageKey.projectName(for: $0.key) == name
+        }) {
+            return match.value
         }
+        return projects.savedSessions(in: workspace)
     }
 
     func windowDidStartClosing() {
@@ -415,13 +361,13 @@ public final class ZenAppRuntime {
     // MARK: - Voice mode
 
     /// `window` came to the front: live voice follows it from now on, as
-    /// the window it listens for. Live voice that runs for the previous
-    /// window stops, and `window`'s model decides whether it starts again.
-    /// The UI calls it whenever a window becomes the key one; nothing
-    /// happens for the window live voice follows already, for a closed one,
-    /// and after ``shutdown()``. Returns
-    /// at once; the switch runs in the order it was asked, after the voice
-    /// work asked before it.
+    /// the session it listens for. Live voice that runs for the previous
+    /// session stops, and `window`'s model decides whether it starts again.
+    /// The UI calls it whenever the app's window becomes the key one or shows
+    /// another session; nothing happens for the session live voice follows
+    /// already, for a closed one, and after ``shutdown()``. Returns at once;
+    /// the switch runs in the order it was asked, after the voice work asked
+    /// before it.
     public func windowDidBecomeActive(_ window: ZenWindowSession) {
         guard !isShutDown, !window.isClosed, windows.contains(where: { $0 === window }) else { return }
         noteVoiceActivation(of: window)

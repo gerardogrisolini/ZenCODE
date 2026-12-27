@@ -11,6 +11,42 @@ import ToolCore
 import ZenCODECore
 
 extension ZenAppRuntime {
+    // MARK: - Menu worktrees
+
+    /// The ZenCODE worktree whose folder is `folder`,
+    /// `<support>/worktrees/<project key>/<name>/<repository folder name>`
+    /// (`AgentWorktreeManager.directory(name:repositoryRoot:)`); `nil` for any
+    /// other folder, also for one inside a worktree.
+    static func worktree(at folder: URL) -> AgentWorktree? {
+        let path = workspacePath(folder)
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        // A worktree keeps the folder name of its repository, so its own
+        // folder gives the same project key.
+        let name = directory.deletingLastPathComponent().lastPathComponent
+        let expected = AgentWorktreeManager.directory(name: name, repositoryRoot: directory)
+        guard workspacePath(expected) == path else { return nil }
+        return AgentWorktree(name: name, directory: folder.standardizedFileURL)
+    }
+
+    /// Keeps the name and directory of `worktree`, so that the operator is
+    /// asked what to do with it once the last session that uses it closed. The
+    /// worktree of the launch already has a decision of its own.
+    ///
+    /// - Returns: `false`, with nothing kept, while its closing is being
+    ///   decided (no session opens in it meanwhile) and after ``shutdown()``.
+    @discardableResult
+    package func trackMenuWorktree(_ worktree: AgentWorktree) -> Bool {
+        let path = Self.workspacePath(worktree.directory)
+        guard !isShutDown, canOpenWorkspace(at: path) else { return false }
+        if worktreeClosure.map({ Self.workspacePath($0.worktree.directory) }) != path {
+            menuWorktrees[path] = worktree
+            if windows.contains(where: { Self.isInside(Self.workspacePath($0.workspace), directory: path) }) {
+                usedMenuWorktrees.insert(path)
+            }
+        }
+        return true
+    }
+
     // MARK: - Menu worktree closure
 
     /// Hold automatic quit even during the gap between a native window close
@@ -66,10 +102,6 @@ extension ZenAppRuntime {
         for continuation in waiting { continuation.resume() }
     }
 
-    package func canOpenWorkspace(_ workspace: URL) -> Bool {
-        canOpenWorkspace(at: Self.workspacePath(workspace))
-    }
-
     func canOpenWorkspace(at path: String) -> Bool {
         !menuWorktreeClosures.contains {
             ($0.isPending || $0.isRunning) && Self.isInside(path, directory: Self.workspacePath($0.worktree.directory))
@@ -102,11 +134,6 @@ extension ZenAppRuntime {
     private func usesMenuWorktree(at path: String) -> Bool {
         windows.contains { Self.isInside(Self.workspacePath($0.workspace), directory: path) }
             || workspaceOpenings.keys.contains { Self.isInside($0, directory: path) }
-            || pendingWorktreeWindows.keys.contains { Self.isInside($0, directory: path) }
-            || workspaceWindows.contains {
-                guard let window = $0.value, !window.isClosed, window.isAwaitingFirstSession else { return false }
-                return Self.isInside(Self.workspacePath(window.workspace), directory: path)
-            }
     }
 
     static func workspacePath(_ workspace: URL) -> String {

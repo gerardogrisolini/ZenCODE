@@ -182,10 +182,15 @@ extension ChatSessionHost {
         publishShellSnapshot(next)
     }
 
-    /// A session of the host was saved or deleted in `workspace`: its saved
-    /// sessions are read again.
+    /// A session of the host was saved or deleted in `workspace`: the saved
+    /// sessions of every open workspace of its project are read again. The
+    /// store is kept by project name (``ProjectStorageKey``), so folders with
+    /// the same name list the same sessions.
     package func savedSessionsDidChange(in workspace: URL) {
-        scheduleShellSavedSessionsRead(in: workspace.standardizedFileURL)
+        let projectName = ProjectStorageKey.projectName(for: workspace)
+        for open in shellWorkspaces where ProjectStorageKey.projectName(for: open) == projectName {
+            scheduleShellSavedSessionsRead(in: open)
+        }
     }
 
     /// The host shut down: the last snapshot has no session, and every

@@ -79,9 +79,9 @@ tasks from previous sessions**: one entry per incomplete graph under
 **Resume** (`<pending> of <total> tasks pending · updated <date>`), then, under
 **Other actions**, **Delete old tasks…** and **Start fresh**. Choosing a graph
 resumes it; **Start fresh** leaves every checkpoint unchanged. The graphs of the
-current session, and of any session that another window or ACP session of the
-same process is running, are never offered. The terminal, Telegram, ACP, and the
-macOS app offer the same menu, each in its own way:
+current session, and of any other session that the same process is running (in
+the macOS app or over ACP), are never offered. The terminal, Telegram, ACP, and
+the macOS app offer the same menu, each in its own way:
 
 - **Terminal (`zen`)**: in an interactive terminal, an orange, scrollable picker
   opens before the model session is created. Use `↑`/`↓` to move and `Enter` to
@@ -107,11 +107,12 @@ macOS app offer the same menu, each in its own way:
   notices of the result reach the editor as agent messages. Sessions opened with
   `session/load` or `session/resume` are not asked. A [v2 connection](#acp-v2)
   names the capability and ends a waiting prompt differently.
-- **macOS app (`zen --ui`)**: every new window offers the menu, as a choice
-  sheet, after it opens. A graph already resumed in another open window (any
-  session that a window of the app currently runs) is not offered. While the
-  sheet is open, a prompt waits and runs once the menu is
-  closed, and `Esc` dismisses the menu as **Start fresh**.
+- **macOS app (`zen --ui`)**: every session that the app opens offers the
+  menu, as a choice sheet, after it opens. A typed `/sessions new` and a loaded
+  session do not. A graph already resumed in another open session of the app is
+  not offered. While the sheet is
+  open, a prompt waits and runs once the menu is closed, and `Esc` dismisses
+  the menu as **Start fresh**.
 
 Selecting **Delete old tasks…** lets you choose the obsolete graphs to delete. In
 the terminal it opens a multi-selection list: use `Space` to mark graphs with
@@ -303,7 +304,7 @@ Creates files under `~/.zencode/`:
 - `AGENTS.md` — global operating guidance shared across workspaces. This is
   separate from an optional project `AGENTS.md` in the working directory.
 - `memory/` — project memory graphs: one `memory.graph.json` per project with its binary vectors file `memory.graph.json.vectors`, under the project key (see below).
-- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`) and the subscription account of each provider (`subscriptions.json`, see `/subscriptions`).
+- `projects/` — per-project files under the project key: the agent associations (`agents.json`, see `/agents`), the subscription account of each provider (`subscriptions.json`, see `/subscriptions`), and the project folders of the macOS app (`project.json`, see [Project Key](#project-key)).
 - `sessions/` — saved session snapshots grouped by project key, including the conversations the ACP sessions save by themselves (see [Session History](#session-history)).
 - `task-graphs/` — atomic project/session task checkpoints, including explicitly saved plans, grouped by project key.
 - `usage/` — the monthly files of the [usage statistics](#usage-statistics), created at the first write.
@@ -337,6 +338,25 @@ case-sensitively — not from its full path:
   keeps the repository's folder name, so it shares the memory, the profiles,
   the sessions, and the plans of the main checkout (see
   [Git Worktrees](#git-worktrees)).
+
+`projects/<project key>/project.json` is the list of the project's folders that
+[ZenCODE for macOS](app.md#projects) shows as projects:
+
+```json
+{
+  "paths": ["/Users/me/Projects/site"],
+  "version": 1
+}
+```
+
+The macOS app writes it: it adds a folder to `paths` when it opens a session
+there, or when you add the folder with **Add Project**. Folders with the
+same name share the file. `zen` in the terminal and over ACP does not write it.
+The app lists these folders and the `workspacePath` of every
+`projects/<project key>/agents.json`: only folders that still exist, never the
+support directory, a temporary directory, or anything inside them, so never a
+worktree that ZenCODE creates. The format is the one that earlier versions of
+ZenCODE wrote, and the files they left count again.
 
 The macOS workspace tool consent ("Trust this folder?") is not keyed by project:
 it stays tied to the resolved folder path, so it is asked again after a move.
@@ -516,8 +536,9 @@ directory between machines in one step:
   message, while Chrome is using
   the profile (`browser/SingletonLock` names a live process), checked both when
   measuring and again right before deleting. The app build directory is
-  skipped, with a message, while a `zen --ui` is installing the app (it holds
-  `app/.install.lock`); otherwise that lock is held during the deletion.
+  skipped, with a message, while a `zen --ui` is installing or starting the app
+  (it holds `app/.install.lock`); otherwise that lock is held during the
+  deletion.
   Symbolic links are never followed: a path that is, or goes through, a link
   is left in place. A report lists the exact paths and sizes of the chosen
   groups and their total; nothing is deleted until you confirm (default No).
@@ -608,21 +629,29 @@ zen [--tui] [--telegram] [-p PROMPT] [-f PATH] [--jsonl] [--version] [--doctor] 
   `Sources/ZenApp`) from the checkout it was built from, or from the installer
   copy in `~/.zencode/source/`, into `~/.zencode/app/`; the build needs the
   Swift toolchain and can take a few minutes, and the first one needs network
-  access to fetch the package dependencies. After each build, `zen` also adds
-  the app to `/Applications` as `ZenCODE.app`, which asks for the workspace
-  folder when it is opened from the Finder, Launchpad, Spotlight, or the Dock
-  (see [The app in /Applications](app.md#the-app-in-applications)); a bundle
-  that cannot be added is a warning. Then `zen` starts the app
-  detached and exits, so the terminal returns at once; every invocation starts
-  a new instance. Only `--agent`, `--model`, `--skills`,
-  `--working-directory`, and `--worktree` are accepted, and they are forwarded
-  to the app; the options of the other modes are refused, and an unknown agent
-  is reported in the terminal. With `--worktree`, `zen` first prepares the
-  worktree and the app opens on it (see `--worktree` below and
+  access to fetch the package dependencies. `zen` keeps a copy of the app in
+  `/Applications` as `ZenCODE.app`, opens it through macOS, and exits, so the
+  terminal returns at once. The app is one instance: when it is already open,
+  `zen --ui` hands it the folder, the app comes to the front and selects or
+  opens a session there, and `zen` prints
+  `The ZenCODE app is already open: opened <workspace> in it.` Opened from the
+  Finder, Launchpad, Spotlight, or the Dock, the app asks for no folder: it
+  shows your [projects](app.md#projects), with no session open. macOS asks the
+  app's permissions for `ZenCODE`, not for the terminal. When the bundle cannot
+  be used (for example `/Applications` is not writable), `zen --ui` starts the
+  installed executable instead, one instance per invocation (see
+  [The app in /Applications](app.md#the-app-in-applications)). Only `--agent`,
+  `--model`, `--skills`, `--working-directory`, and `--worktree` are accepted,
+  and they are forwarded to the app; `--agent`, `--model`, and `--skills` apply
+  only when the app starts, and `zen` says so when it is already open. The
+  options of the other modes are refused, and an unknown agent is reported in
+  the terminal. With `--worktree`, `zen` first prepares the worktree and the app
+  opens on it (see `--worktree` below and
   [Worktrees](app.md#worktrees)). When ZenCODE is not configured, `zen --ui`
   does not open the app and does not start setup: it stops with the
-  not-configured message and exit status 1 (run `zen --setup` first). Every new
-  window offers the task graphs that earlier sessions left incomplete (see
+  not-configured message and exit status 1 (run `zen --setup` first). Every
+  session that the app opens offers the task graphs that earlier sessions left
+  incomplete (see
   [Recovering Incomplete Tasks at Startup](#recovering-incomplete-tasks-at-startup)).
   The output of the app goes to `~/.zencode/app/ZenCODE.log`; an app that exits
   within about 1.5 seconds of starting is reported in the terminal with the end
@@ -1540,14 +1569,14 @@ client loads the session again, send `/telegram on` again.
 In the macOS app (`zen --ui`; see [app.md](app.md#telegram)) the same commands
 exist (`/telegram`, `/telegram on`, `/telegram off`) once Telegram is set up,
 and the chat runs and receives the same as for the terminal. The differences
-from the terminal: `/telegram on` is refused while the window runs a line, a
+from the terminal: `/telegram on` is refused while the session runs a line, a
 turn included, instead of moving the turn to the chat; `/telegram off` shows
 only `Telegram remote control stopped.`, with no `Catch-up from Telegram:`
-block, as the window showed everything live; and while Telegram drives the
-session the window stays dormant, accepting only `/telegram`, `/telegram off`,
+block, as the app showed everything live; and while Telegram drives the
+session it stays dormant, accepting only `/telegram`, `/telegram off`,
 `/exit`, `/artifacts`, and `/memory`, and its Stop does not stop a turn the chat
 runs. The link is not
-saved: closing the window ends it.
+saved: closing its session ends it.
 
 To run a session that is driven from Telegram from the start, without a
 terminal, use `zen --telegram`: see [Telegram Mode](#telegram-mode).

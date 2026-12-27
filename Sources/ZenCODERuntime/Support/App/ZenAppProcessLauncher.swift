@@ -9,8 +9,10 @@
 import Darwin
 import Foundation
 
-/// Starts the installed ZenCODE app as a detached process, so that `zen --ui`
-/// can exit and give the terminal back while the app keeps running.
+/// Starts the installed executable of the ZenCODE app as a detached process,
+/// so that `zen --ui` can exit and give the terminal back while the app keeps
+/// running. `zen --ui` does so only when it cannot use `ZenCODE.app`, which
+/// `ZenAppWorkspaceLauncher` opens: every start is another instance.
 ///
 /// The app is spawned with `posix_spawn` in a session of its own
 /// (`POSIX_SPAWN_SETSID`), so closing the terminal or pressing Ctrl+C in it
@@ -33,13 +35,16 @@ enum ZenAppProcessLauncher {
 
     /// Why the app did not start.
     enum LaunchError: LocalizedError, Equatable {
-        case spawnFailed(path: String, reason: String)
+        case startFailed(path: String, reason: String)
+        case openFailed(workspace: String, reason: String)
         case exitedRightAfterStarting(termination: String, logPath: String, output: String)
 
         var errorDescription: String? {
             switch self {
-            case let .spawnFailed(path, reason):
+            case let .startFailed(path, reason):
                 return "The ZenCODE app at \(path) could not be started: \(reason)"
+            case let .openFailed(workspace, reason):
+                return "The ZenCODE app is already open, but \(workspace) could not be opened in it: \(reason)"
             case let .exitedRightAfterStarting(termination, logPath, output):
                 let text = "The ZenCODE app exited right after starting (\(termination)). "
                     + "Its output is in \(logPath):"
@@ -59,12 +64,10 @@ enum ZenAppProcessLauncher {
     }
 
     /// Starts `executable` with `[executable path] + arguments` in the current
-    /// working directory, then watches it for `startupObservation`. The log
-    /// is created with `logFilePermissions`, and an existing one gets them
-    /// before the app starts (truncating it keeps its old mode).
+    /// working directory, then watches it (`watchStartup`).
     ///
     /// - Returns: The process identifier of the running app.
-    /// - Throws: `LaunchError.spawnFailed` when it cannot be started, and
+    /// - Throws: `LaunchError.startFailed` when it cannot be started, and
     ///   `LaunchError.exitedRightAfterStarting` (with the end of the log) when
     ///   it exits while it is watched.
     static func launch(
@@ -72,48 +75,64 @@ enum ZenAppProcessLauncher {
         arguments: [String],
         logFile: URL
     ) async throws -> pid_t {
-        do {
-            try FileManager.default.createDirectory(
-                at: logFile.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-        } catch {
-            throw LaunchError.spawnFailed(
-                path: executable.path,
-                reason: "the log directory cannot be created: \(error.localizedDescription)"
-            )
-        }
-        if chmod(logFile.path, logFilePermissions) != 0 {
-            let code = errno
-            if code != ENOENT {
-                throw LaunchError.spawnFailed(
-                    path: executable.path,
-                    reason: "the log file \(logFile.path) cannot be made private: \(String(cString: strerror(code)))"
-                )
-            }
-        }
+        try prepareLogFile(logFile, application: executable)
         let pid = try spawn(
             executable: executable,
             arguments: arguments,
             logFile: logFile,
             environment: ProcessInfo.processInfo.environment
         )
+        try await watchStartup(logFile: logFile) {
+            var status: Int32 = 0
+            return waitpid(pid, &status, WNOHANG) == pid ? terminationDescription(waitStatus: status) : nil
+        }
+        return pid
+    }
 
+    /// Empties the log for the start of `application`, creating it with
+    /// `logFilePermissions`; an existing one gets them first (truncating it
+    /// keeps its old mode).
+    static func prepareLogFile(_ logFile: URL, application: URL) throws {
+        func failure(_ reason: String) -> LaunchError {
+            .startFailed(path: application.path, reason: reason)
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: logFile.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+        } catch {
+            throw failure("the log directory cannot be created: \(error.localizedDescription)")
+        }
+        if chmod(logFile.path, logFilePermissions) != 0 {
+            let code = errno
+            if code != ENOENT {
+                throw failure("the log file \(logFile.path) cannot be made private: \(String(cString: strerror(code)))")
+            }
+        }
+        let descriptor = open(logFile.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, logFilePermissions)
+        guard descriptor >= 0 else {
+            let code = errno
+            throw failure("the log file \(logFile.path) cannot be written: \(String(cString: strerror(code)))")
+        }
+        _ = close(descriptor)
+    }
+
+    /// Watches an app that just started for `defaultStartupObservation`.
+    /// `termination` tells how it ended, and is `nil` while it runs.
+    ///
+    /// - Throws: `LaunchError.exitedRightAfterStarting`, with the end of the
+    ///   log, when the app exits while it is watched.
+    static func watchStartup(logFile: URL, termination: () -> String?) async throws {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: defaultStartupObservation)
         while true {
-            var status: Int32 = 0
-            let waited = waitpid(pid, &status, WNOHANG)
-            if waited == pid {
+            if let termination = termination() {
                 throw LaunchError.exitedRightAfterStarting(
-                    termination: terminationDescription(waitStatus: status),
+                    termination: termination,
                     logPath: logFile.path,
                     output: logTail(of: logFile)
                 )
-            }
-            if waited == -1, errno != EINTR {
-                // Nothing to wait for (already reaped elsewhere): stop watching.
-                break
             }
             guard clock.now < deadline else { break }
             do {
@@ -123,7 +142,6 @@ enum ZenAppProcessLauncher {
                 break
             }
         }
-        return pid
     }
 
     /// The last `logTailLineLimit` lines of the log.
@@ -144,7 +162,7 @@ enum ZenAppProcessLauncher {
         environment: [String: String]
     ) throws -> pid_t {
         func failure(_ status: Int32, _ step: String) -> LaunchError {
-            .spawnFailed(path: executable.path, reason: "\(step): \(String(cString: strerror(status)))")
+            .startFailed(path: executable.path, reason: "\(step): \(String(cString: strerror(status)))")
         }
 
         var attributes: posix_spawnattr_t? = nil

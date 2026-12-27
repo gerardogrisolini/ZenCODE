@@ -4,11 +4,11 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Ties the sessions of a window to the NSWindow that shows them: they open
-//  once and close when that window really closes, never when SwiftUI only
-//  hides the content (a background tab, a minimized or ordered-out window).
-//  It also tells the runtime when that window becomes the key one, so the
-//  app's voice mode follows its selected session.
+//  Ties the sessions of the app's window to the NSWindow that shows them:
+//  they open once and close when that window really closes, never when SwiftUI
+//  only hides the content (a minimized or ordered-out window). It also tells
+//  the runtime when that window becomes the key one, so the app's voice mode
+//  follows its selected session.
 //
 
 import AppKit
@@ -17,10 +17,12 @@ import Observation
 import SwiftUI
 import ZenAppSession
 
-/// The sessions of one system window, for the window's whole life.
+/// The sessions of the app's window, from when it opens to when it closes: a
+/// window that opens again has a lifetime of its own
+/// (``ZenAppLauncher/windowDidAppear(runtime:)``).
 ///
-/// ``open(runtime:workspace:)`` opens their ``ZenWorkspaceWindow`` and its
-/// first session once. ``attach(to:)`` observes
+/// ``open(runtime:workspace:)`` opens their ``ZenWorkspaceWindow`` once, and
+/// its first session when the window has a folder. ``attach(to:)`` observes
 /// `NSWindow.willCloseNotification` of the hosting window: when it fires every
 /// session is closed, and one still opening is closed as soon as it opens. The
 /// observer holds this object until the window closes, so the sessions are
@@ -32,9 +34,10 @@ import ZenAppSession
 /// (``ZenAppRuntime/windowDidBecomeActive(_:)``), so voice mode follows the
 /// session the operator works in. The notification of the hosting NSWindow,
 /// rather than SwiftUI's active state, says exactly when this window became
-/// key, whether a click, the Window menu, or a window tab brought it forward,
-/// and keeps firing while SwiftUI hides the content; a sheet or a panel that
-/// takes the key status moves voice mode nowhere.
+/// key, whether a click or the Window menu brought it forward, and keeps
+/// firing while SwiftUI hides the content; a sheet or a panel that takes the
+/// key status moves voice mode nowhere. The notification also reads the app's
+/// projects again (``ZenProjectRegistry/reload()``).
 @MainActor
 @Observable
 final class ZenWindowLifetime {
@@ -42,8 +45,6 @@ final class ZenWindowLifetime {
     private(set) var workspaceWindow: ZenWorkspaceWindow?
     /// The session shown by the window.
     var session: ZenWindowSession? { workspaceWindow?.selectedSession }
-    /// Why the first session could not open.
-    var openFailure: String? { workspaceWindow?.openFailure }
     /// The hosting window closed.
     @ObservationIgnored private(set) var isWindowClosed = false
     /// Runs first when the hosting window closes, once, before the sessions
@@ -59,28 +60,31 @@ final class ZenWindowLifetime {
 
     init() {}
 
-    /// Opens the window's first session on `workspace`, once. A failure is
-    /// kept by ``ZenWorkspaceWindow/openFailure``.
-    func open(runtime: ZenAppRuntime, workspace: URL) {
+    /// Makes the window's ``ZenWorkspaceWindow`` and opens its first session
+    /// on `workspace`, if any, once. A failure is kept by
+    /// ``ZenWorkspaceWindow/openFailure``.
+    func open(runtime: ZenAppRuntime, workspace: URL?) {
         guard openTask == nil, !isWindowClosed else { return }
         self.runtime = runtime
         let workspaceWindow = ZenWorkspaceWindow(runtime: runtime, workspace: workspace)
         self.workspaceWindow = workspaceWindow
-        runtime.registerWorkspaceWindow(workspaceWindow)
-        workspaceWindow.sessionDidJoin = { [weak self] session in
-            self?.installFocusAction(of: session)
-        }
         workspaceWindow.selectionDidChange = { [weak self] _ in
             self?.windowDidBecomeKey()
         }
         openTask = Task { @MainActor in
             await workspaceWindow.openFirstSession()
             // The window may have become key before its session opened, as
-            // the first window at launch usually does.
+            // it usually does at launch.
             if self.window?.isKeyWindow == true {
                 self.windowDidBecomeKey()
             }
         }
+    }
+
+    /// Returns once the first session opened, or could not; at once in a
+    /// window without a folder.
+    func waitForFirstSession() async {
+        await openTask?.value
     }
 
     /// Observes the closing of `window`, the window that hosts the sessions,
@@ -89,13 +93,6 @@ final class ZenWindowLifetime {
         guard !isWindowClosed, window !== self.window else { return }
         stopObserving()
         self.window = window
-        for session in workspaceWindow?.sessions ?? [] {
-            installFocusAction(of: session)
-        }
-        if let pending = workspaceWindow?.pendingWorktreeFocus {
-            workspaceWindow?.pendingWorktreeFocus = nil
-            runtime?.focusWindow(pending)
-        }
         closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
@@ -112,6 +109,9 @@ final class ZenWindowLifetime {
         ) { _ in
             MainActor.assumeIsolated {
                 self.windowDidBecomeKey()
+                // The projects and their saved sessions may have changed
+                // while the window was not the key one.
+                Task { await self.runtime?.projects.reload() }
             }
         }
         if window.isKeyWindow {
@@ -146,29 +146,18 @@ final class ZenWindowLifetime {
         Task { await workspaceWindow.close() }
     }
 
-    /// Selects `session` in its workspace window and brings the native window
-    /// or tab forward.
-    private func installFocusAction(of session: ZenWindowSession) {
-        guard !session.isClosed, window != nil else { return }
-        session.bringToFront = { [weak self, weak session] in
-            guard let self, let session, let window = self.window, !session.isClosed else { return }
-            self.workspaceWindow?.select(session)
-            // A minimized tab group's visible window may not be this tab.
-            if let selected = window.tabGroup?.selectedWindow, selected.isMiniaturized {
-                selected.deminiaturize(nil)
-            }
-            if window.isMiniaturized {
-                window.deminiaturize(nil)
-            }
-            window.tabGroup?.selectedWindow = window
-            window.makeKeyAndOrderFront(nil)
+    /// Brings the hosting window forward, out of the Dock when it is
+    /// minimized; `false` when there is none.
+    func bringToFront() -> Bool {
+        guard !isWindowClosed, let window else { return false }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
         }
+        window.makeKeyAndOrderFront(nil)
+        return true
     }
 
     private func stopObserving() {
-        for session in workspaceWindow?.sessions ?? [] {
-            session.bringToFront = nil
-        }
         if let closeObserver {
             NotificationCenter.default.removeObserver(closeObserver)
         }

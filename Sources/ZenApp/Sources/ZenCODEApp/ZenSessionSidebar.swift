@@ -4,87 +4,70 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The sidebar of a window: open and saved sessions of the workspace, with
-//  New and Save in the sidebar's part of the toolbar.
+//  The sidebar of the window: one group per project, with its open and saved
+//  sessions, and New, Add Project and Save in the sidebar's part of the
+//  toolbar.
 //
 
-import AppKit
 import Foundation
 import SwiftUI
-import ZenAppControls
 import ZenAppSession
 import ZenAppTheme
 import ZenCODECore
 
-/// The sessions of a window's workspace.
+/// The projects of the window and their sessions.
 struct ZenSessionSidebar: View {
     let window: ZenWorkspaceWindow
-    let session: ZenWindowSession
+    /// The selected session of the window; `nil` when there is none.
+    let session: ZenWindowSession?
 
     @Environment(\.zenPalette) private var palette
     /// The text that filters the saved sessions by name or model.
     @State private var query = ""
-    /// Non-nil while clicks mark saved sessions instead of loading them.
-    @State private var selectedNames: Set<String>?
-    /// A snapshot of the names the deletion confirmation asks about.
-    @State private var pendingDeletion: Set<String>?
+    /// Non-nil while clicks mark saved sessions of one project instead of
+    /// loading them.
+    @State private var selection: ZenSavedSessionSelection?
+    /// A snapshot of what the deletion confirmation asks about.
+    @State private var pendingDeletion: ZenSavedSessionSelection?
+    /// Whether the groups that were opened or closed are expanded, by
+    /// standardized folder path.
+    @State private var expansion: [String: Bool] = [:]
 
     var body: some View {
-        let sessions = window.sessions
-        let sessionsByTitle = Dictionary(grouping: sessions) { $0.sessionTitle ?? "New session" }
-        let saved = Self.filteredSavedSessions(session.savedSessions, query: query)
-        let visibleNames = Set(saved.map(\.name))
+        let isFiltering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let projects = sidebarProjects
+        // The names a selection or a confirmation may keep, by project.
+        let visibleNames = Dictionary(
+            projects.map { ($0.path, Set($0.saved.map(\.name))) },
+            uniquingKeysWith: { $0.union($1) }
+        )
         List {
-            Section("Open sessions") {
-                ForEach(sessions) { openSession in
-                    let title = openSession.sessionTitle ?? "New session"
-                    ZenOpenSessionRow(
-                        session: openSession,
-                        title: title,
-                        showsIdentifier: openSession.sessionTitle == nil || (sessionsByTitle[title]?.count ?? 0) > 1,
-                        isCurrent: openSession === session,
-                        focus: { window.select(openSession) },
-                        // Through `/exit`, as the File menu does, so a session that
-                        // is running a turn refuses it.
-                        close: { openSession.run(ZenAppCommands.exit.command) }
-                    )
-                }
-            }
-            Section {
-                if saved.isEmpty {
-                    Text(query.isEmpty ? "No saved sessions" : "No matching saved sessions")
-                        .foregroundStyle(palette.textMuted)
-                } else {
-                    ForEach(saved, id: \.name) { summary in
-                        savedRow(summary)
-                    }
-                }
-            } header: {
-                savedHeader(visibleNames: visibleNames)
+            ForEach(projects) { project in
+                ZenSidebarProjectGroup(
+                    window: window,
+                    project: project,
+                    session: session,
+                    isFiltering: isFiltering,
+                    isExpanded: isExpanded(project, isFiltering: isFiltering),
+                    selection: $selection,
+                    pendingDeletion: $pendingDeletion
+                )
             }
         }
         .listStyle(.sidebar)
         .onChange(of: visibleNames) { _, names in
-            selectedNames?.formIntersection(names)
-            if let pendingDeletion, !pendingDeletion.isSubset(of: names) {
-                self.pendingDeletion = nil
+            keepOnly(names)
+        }
+        .onChange(of: session?.id) {
+            selection = nil
+            pendingDeletion = nil
+            if let session {
+                expansion[session.workspace.standardizedFileURL.path] = true
             }
         }
-        .onChange(of: session.id) {
-            selectedNames = nil
-            pendingDeletion = nil
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let selectedNames {
-                HStack {
-                    Button("Cancel") { self.selectedNames = nil }
-                    Spacer()
-                    deleteButton(for: selectedNames)
-                }
-                .controlSize(.small)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .background(palette.surface)
+            if let selection, let project = projects.first(where: { $0.path == selection.path }) {
+                selectionBar(selection, in: project, visible: visibleNames[project.path] ?? [])
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -107,154 +90,180 @@ struct ZenSessionSidebar: View {
             isPresented: isConfirmingDeletion,
             titleVisibility: .visible,
             presenting: pendingDeletion
-        ) { names in
+        ) { pending in
+            let project = projects.first { $0.path == pending.path }
             Button("Delete", role: .destructive) {
-                session.deleteSavedSessions(names: names)
-                selectedNames = nil
+                project?.deleter?.deleteSavedSessions(names: pending.names)
+                selection = nil
             }
-            .disabled(!session.canManageSessions)
+            .disabled(project?.deleter?.canManageSessions != true)
+            .help(project?.deletionBlock ?? "")
             Button("Cancel", role: .cancel) {}
-        } message: { names in
-            Text(names.count == 1
-                ? "The saved session is removed from this workspace. The current conversation is not affected."
-                : "The selected saved sessions are removed from this workspace. The current conversation is not affected.")
+        } message: { pending in
+            Text(Self.deletionMessage(pending, in: projects.first { $0.path == pending.path }))
         }
     }
 
-    // MARK: - Rows
+    // MARK: - Projects
 
-    private func savedHeader(visibleNames: Set<String>) -> some View {
-        HStack {
-            Text("Saved sessions")
-            Spacer()
-            if !visibleNames.isEmpty {
-                if let selectedNames {
-                    let allSelected = selectedNames == visibleNames
-                    Button(allSelected ? "Deselect All" : "Select All") {
-                        self.selectedNames = allSelected ? [] : visibleNames
-                    }
-                } else {
-                    Button("Select") { selectedNames = [] }
-                }
-            }
+    /// The projects of the window, with the lists each group shows.
+    private var sidebarProjects: [ZenSidebarProject] {
+        let workspaces = window.projectWorkspaces
+        let namesakes = Dictionary(grouping: workspaces) { $0.lastPathComponent }
+        return workspaces.map { workspace in
+            let sessions = window.sessions(in: workspace)
+            let open = sessions.filter { !$0.isClosed }
+            return ZenSidebarProject(
+                workspace: workspace,
+                path: workspace.standardizedFileURL.path,
+                sharesName: (namesakes[workspace.lastPathComponent]?.count ?? 0) > 1,
+                sessions: sessions,
+                saved: Self.filteredSavedSessions(window.savedSessions(in: workspace), query: query),
+                deleter: open.first { $0 === session } ?? open.first
+            )
         }
-        .buttonStyle(.borderless)
-        .disabled(!session.canManageSessions)
     }
 
-    private func savedRow(_ summary: ChatSavedSessionSummary) -> some View {
-        let name = summary.name
-        let isSelected = selectedNames?.contains(name) == true
-        return Button {
-            if selectedNames != nil {
-                selectedNames?.formSymmetricDifference([name])
-            } else if NSEvent.modifierFlags.contains(.command) {
-                selectedNames = [name]
-            } else {
-                window.showSavedSession(named: name)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if selectedNames != nil {
-                    Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(isSelected ? palette.accent : palette.textMuted)
-                        .accessibilityHidden(true)
-                }
-                savedLabel(summary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help(savedRowHelp(name, isSelected: isSelected))
-        .contextMenu {
-            if selectedNames == nil {
-                Button("Load") { window.showSavedSession(named: name) }
-                Button("Select for Deletion") { selectedNames = [name] }
-                Divider()
-                Button("Delete…", role: .destructive) { pendingDeletion = [name] }
-            } else if let selectedNames, isSelected {
-                deleteButton(for: selectedNames)
-            }
-        }
-        .disabled(!session.canManageSessions)
-    }
-
-    private func savedRowHelp(_ name: String, isSelected: Bool) -> String {
-        guard session.canManageSessions else { return "Wait for the current line to finish before managing sessions" }
-        if selectedNames != nil { return isSelected ? "Deselect \(name)" : "Select \(name)" }
-        return "Load \(name) · ⌘-click to select for deletion"
-    }
-
-    private func savedLabel(_ summary: ChatSavedSessionSummary) -> some View {
-        let isLoaded = summary.name == session.currentSavedSessionName
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(summary.name)
-                    .foregroundStyle(palette.textPrimary)
-                    .fontWeight(isLoaded ? .semibold : .regular)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if isLoaded {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(palette.accent)
-                        .accessibilityLabel("Loaded")
+    /// The expansion of the group of `project`: as it was left, else open when
+    /// the window has a session there. A filter opens every group, and a
+    /// selection the one of its project, so no selected row is hidden; neither
+    /// changes how the group was left.
+    private func isExpanded(_ project: ZenSidebarProject, isFiltering: Bool) -> Binding<Bool> {
+        let isHeldOpen = isFiltering || selection?.path == project.path
+        return Binding(
+            get: { isHeldOpen || expansion[project.path] ?? !project.sessions.isEmpty },
+            set: { isExpanded in
+                if !isHeldOpen {
+                    expansion[project.path] = isExpanded
                 }
             }
-            HStack(spacing: 0) {
-                Text(summary.savedAt, format: .relative(presentation: .named))
-                Text(" · ")
-                Text(Self.messageCountText(summary.messageCount))
-                    .foregroundStyle(palette.toolValue)
-                if let modelID = summary.modelID, !modelID.isEmpty {
-                    Text(" · ")
-                    Text(ZenStatusFormatting.modelDisplayName(modelID))
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(palette.textMuted)
-            .lineLimit(1)
-            .truncationMode(.tail)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        )
     }
 
     // MARK: - Toolbar
 
-    /// New Session and Save, as icons in the sidebar's part of the toolbar:
-    /// they hide with the sidebar.
+    /// New Session, Add Project and Save, as icons in the sidebar's part of
+    /// the toolbar: they hide with the sidebar, and the last ones move to the
+    /// overflow menu of a narrow one. New Session has a menu, with New Session
+    /// with Worktree, which its arrow opens.
     @ToolbarContentBuilder
     private var actions: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                Task { await window.openNewSession() }
+            Menu {
+                Button("New Session with Worktree") {
+                    window.requestWorktreeSession()
+                }
             } label: {
                 Label("New Session", systemImage: "square.and.pencil")
+            } primaryAction: {
+                Task { await window.openNewSession() }
             }
+            .accessibilityLabel("New Session")
             .help("Start a new session in this window")
+            .disabled(window.isClosed || window.newSessionWorkspace == nil)
+            Button {
+                ZenFolderPanel.addProject(to: window)
+            } label: {
+                Label("Add Project", systemImage: "folder.badge.plus")
+            }
+            .help("Add a project to this window")
             .disabled(window.isClosed)
             Button {
-                session.saveSession()
+                session?.saveSession()
             } label: {
                 Label("Save", systemImage: "square.and.arrow.down")
             }
             .help("Save the current session (/sessions save)")
-            .disabled(!session.canManageSessions)
+            .disabled(session?.canManageSessions != true)
         }
     }
 
     // MARK: - Deletion
 
-    private func deleteButton(for names: Set<String>) -> some View {
-        Button("Delete (\(names.count))…", role: .destructive) {
-            pendingDeletion = names
+    /// The bar of a selection, at the bottom of the sidebar. `visible` are the
+    /// saved sessions the group of `project` shows. One row when it fits, else
+    /// Select All on a row of its own above the others; no title truncates.
+    private func selectionBar(
+        _ selection: ZenSavedSessionSelection,
+        in project: ZenSidebarProject,
+        visible: Set<String>
+    ) -> some View {
+        let allSelected = selection.names == visible
+        let cancel = Button("Cancel") { self.selection = nil }
+            .fixedSize()
+        let selectAll = Button(allSelected ? "Deselect All" : "Select All") {
+            self.selection?.names = allSelected ? [] : visible
         }
-        .disabled(names.isEmpty || !session.canManageSessions)
+        .buttonStyle(.borderless)
+        .fixedSize()
+        let delete = ZenDeleteSelectedButton(
+            selection: selection,
+            block: project.deletionBlock,
+            pendingDeletion: $pendingDeletion
+        )
+        .fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                cancel
+                Spacer()
+                if !visible.isEmpty {
+                    selectAll
+                }
+                delete
+            }
+            VStack(alignment: .trailing, spacing: 8) {
+                if !visible.isEmpty {
+                    selectAll
+                }
+                HStack {
+                    cancel
+                    Spacer()
+                    delete
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .background(palette.surface)
+    }
+
+    /// Drops from the selection and the confirmation the names their group no
+    /// longer shows (filtered out, or deleted elsewhere). Both go with their
+    /// group.
+    private func keepOnly(_ visibleNames: [String: Set<String>]) {
+        if let selection {
+            if let visible = visibleNames[selection.path] {
+                self.selection?.names.formIntersection(visible)
+            } else {
+                self.selection = nil
+            }
+        }
+        if let pendingDeletion,
+           !pendingDeletion.names.isSubset(of: visibleNames[pendingDeletion.path] ?? []) {
+            self.pendingDeletion = nil
+        }
+    }
+
+    /// What the confirmation says of `pending`. Folders of the same name share
+    /// their saved sessions, so it says when `project` has such a namesake.
+    private static func deletionMessage(
+        _ pending: ZenSavedSessionSelection,
+        in project: ZenSidebarProject?
+    ) -> String {
+        let removed = pending.names.count == 1
+            ? "The saved session is removed"
+            : "The selected saved sessions are removed"
+        let place = if let project, project.sharesName {
+            "from every folder named “\(project.workspace.lastPathComponent)”, which share their saved sessions"
+        } else {
+            "from this workspace"
+        }
+        return "\(removed) \(place). The current conversation is not affected."
     }
 
     private var deletionTitle: String {
-        guard let names = pendingDeletion else { return "Delete the saved session?" }
+        guard let names = pendingDeletion?.names else { return "Delete the saved session?" }
         if names.count == 1, let name = names.first { return "Delete the saved session “\(name)”?" }
         return "Delete \(names.count) saved sessions?"
     }
@@ -270,7 +279,7 @@ struct ZenSessionSidebar: View {
         )
     }
 
-    // MARK: - Formatting
+    // MARK: - Filtering
 
     /// The saved sessions matching `query` by name or model. A blank query
     /// does not filter. The runtime lists them most recently saved first and
@@ -284,97 +293,6 @@ struct ZenSessionSidebar: View {
         return sessions.filter { summary in
             summary.name.localizedStandardContains(query)
                 || summary.modelID?.localizedStandardContains(query) == true
-        }
-    }
-
-    /// `"1 message"`, `"N messages"`.
-    static func messageCountText(_ count: Int) -> String {
-        count == 1 ? "1 message" : "\(count) messages"
-    }
-}
-
-/// One session of a system window, identified independently of its title.
-/// The current session shows a checkmark; every other one shows a button that
-/// closes it with `/exit`, disabled while the session would refuse the line.
-private struct ZenOpenSessionRow: View {
-    let session: ZenWindowSession
-    let title: String
-    let showsIdentifier: Bool
-    let isCurrent: Bool
-    let focus: () -> Void
-    let close: () -> Void
-
-    @Environment(\.zenPalette) private var palette
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: focus) {
-                HStack(spacing: 8) {
-                    Image(systemName: "bubble.left.and.text.bubble.right")
-                        .foregroundStyle(isCurrent ? palette.accent : palette.textMuted)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .foregroundStyle(palette.textPrimary)
-                            .fontWeight(isCurrent ? .semibold : .regular)
-                            .lineLimit(1)
-                        if showsIdentifier {
-                            Text("Session \(String(session.id.uuidString.prefix(8)))")
-                                .font(.caption)
-                                .foregroundStyle(palette.textMuted)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(title)
-            if isCurrent {
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(palette.accent)
-                    .accessibilityLabel("Current session")
-            } else {
-                closeButton
-            }
-            activity
-        }
-    }
-
-    /// Closes the session with `/exit`. The session is not the one on show, so
-    /// a refusal would land in a transcript nobody sees: the button is disabled
-    /// while the session would refuse the line (a turn is running).
-    private var closeButton: some View {
-        let refuses = session.refusesNow(ZenAppCommands.exit.command)
-        return Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(palette.textMuted)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Close session")
-        .disabled(refuses)
-        .help(refuses
-            ? "Wait for the current line to finish before closing this session"
-            : "Close this session (/exit)")
-    }
-
-    @ViewBuilder
-    private var activity: some View {
-        if session.pendingRequest != nil {
-            Image(systemName: "exclamationmark.bubble")
-                .foregroundStyle(palette.accent)
-                .accessibilityLabel("Waiting for input")
-                .help("Waiting for input")
-        } else if session.isGenerating || session.isBusy {
-            ProgressView()
-                .controlSize(.small)
-                .tint(palette.accent)
-                .scaleEffect(0.7)
-                .frame(width: 14, height: 14)
-                .accessibilityLabel(session.isGenerating ? "Generating" : "Working")
         }
     }
 }
