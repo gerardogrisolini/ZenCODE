@@ -48,7 +48,7 @@ public struct ZenContextCompactionView: View {
                     }
                 }
             }
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.mono)
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,10 +69,10 @@ public struct ZenContextCompactionView: View {
     /// The title in the accent color and the reason after it, in muted.
     private var headerText: AttributedString {
         var title = AttributedString(ZenContextCompactionFormatting.title)
-        title.font = .headline
+        title.font = ZenFonts.mono.bold()
         title.foregroundColor = palette.accent
         var reason = AttributedString("  ·  \(ZenContextCompactionFormatting.reason(for: compaction.trigger))")
-        reason.font = .callout
+        reason.font = ZenFonts.mono
         reason.foregroundColor = palette.textMuted
         title.append(reason)
         return title

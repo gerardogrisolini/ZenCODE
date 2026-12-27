@@ -234,6 +234,28 @@ public final class ZenWorkspaceWindow {
         await addProject(folder)
     }
 
+    /// Whether the project of `workspace` can be removed now: not while the
+    /// window closes or opens a session, nor while a session of the window is
+    /// in that folder, or in one with the same project name that is not a
+    /// project itself (a ZenCODE worktree), which uses the same files.
+    public func canRemoveProject(_ workspace: URL) -> Bool {
+        guard !isClosed, !isClosingWindow, !closeRequested, !isOpeningSession,
+              sessions(in: workspace).isEmpty else { return false }
+        let name = ProjectStorageKey.projectName(for: workspace)
+        return !sessions.contains { session in
+            guard ProjectStorageKey.projectName(for: session.workspace) == name else { return false }
+            let path = session.workspace.standardizedFileURL.path
+            return !runtime.projects.projects.contains { $0.path == path }
+        }
+    }
+
+    /// Removes the project of `workspace` (``ZenProjectRegistry/remove(_:)``);
+    /// nothing when it cannot be removed now (``canRemoveProject(_:)``).
+    public func removeProject(_ workspace: URL) {
+        guard canRemoveProject(workspace) else { return }
+        runtime.projects.remove(workspace)
+    }
+
     // MARK: - Saved sessions
 
     /// Whether ``showSavedSession(named:in:)`` is admitted now: `false` only

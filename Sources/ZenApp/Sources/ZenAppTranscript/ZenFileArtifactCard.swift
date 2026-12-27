@@ -73,7 +73,7 @@ public struct ZenFileArtifactCard: View {
                     ZenTextRun(text: "agent: ", color: palette.textMuted),
                     ZenTextRun(text: agent, color: palette.inlineCodeForeground),
                 ]))
-                .font(.caption)
+                .font(ZenFonts.monoSmall)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.leading, Self.detailIndent)
@@ -120,7 +120,7 @@ public struct ZenFileArtifactCard: View {
                         .foregroundStyle(palette.textMuted)
                 }
             }
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.mono)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,12 +129,12 @@ public struct ZenFileArtifactCard: View {
                     ZenTextRun(text: "+\(artifact.additions)", color: palette.fileAddition),
                     ZenTextRun(text: " −\(artifact.deletions)", color: palette.fileDeletion),
                 ]))
-                .font(ZenFonts.monoSmall)
+                .font(ZenFonts.mono)
                 .fixedSize()
             }
             if artifact.isBinary {
                 Text("binary")
-                    .font(.caption)
+                    .font(ZenFonts.monoSmall)
                     .foregroundStyle(palette.fileMetadata)
                     .fixedSize()
             }

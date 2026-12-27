@@ -99,7 +99,7 @@ public struct ZenStatusBar: View {
             }
             Spacer(minLength: 12)
         }
-        .font(.system(.caption, design: .monospaced))
+        .font(ZenFonts.monoSmall)
         .monospacedDigit()
         .foregroundStyle(palette.textSecondary)
         .accessibilityElement(children: .combine)

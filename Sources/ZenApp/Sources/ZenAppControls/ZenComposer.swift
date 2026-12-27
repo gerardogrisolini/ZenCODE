@@ -87,7 +87,6 @@ public struct ZenComposer<Footer: View>: View {
     private let mentions: [SharedChatMentionParser.Suggestion]
     let queued: [ZenComposerQueuedItem]
     private let externalFocus: FocusState<Bool>.Binding?
-    private let monospaced: Bool
     private let usesGlassContainer: Bool
     let actions: ZenComposerActions
     /// The view under the separator at the bottom of the container; it shows
@@ -132,7 +131,6 @@ public struct ZenComposer<Footer: View>: View {
     ///   - queued: The prompts waiting in the queue.
     ///   - focus: The caller's focus binding of the field; `nil` uses an
     ///     internal one that focuses the field when it appears.
-    ///   - monospaced: Draws the draft in the monospaced font.
     ///   - usesGlassContainer: Wraps the composer's glass in its own
     ///     `GlassEffectContainer`; pass `false` when the caller already
     ///     provides one, so the containers do not nest.
@@ -149,7 +147,6 @@ public struct ZenComposer<Footer: View>: View {
         mentions: [SharedChatMentionParser.Suggestion] = [],
         queued: [ZenComposerQueuedItem] = [],
         focus: FocusState<Bool>.Binding? = nil,
-        monospaced: Bool = false,
         usesGlassContainer: Bool = true,
         actions: ZenComposerActions = ZenComposerActions(),
         @ViewBuilder footer: () -> Footer
@@ -163,7 +160,6 @@ public struct ZenComposer<Footer: View>: View {
         self.mentions = mentions
         self.queued = queued
         self.externalFocus = focus
-        self.monospaced = monospaced
         self.usesGlassContainer = usesGlassContainer
         self.actions = actions
         self.footer = footer()
@@ -218,7 +214,6 @@ public struct ZenComposer<Footer: View>: View {
                 ZenCommandSuggestionList(
                     matches: matches,
                     highlightedIndex: navigator.boundedIndex(count: matches.count),
-                    monospaced: monospaced,
                     onSelect: { index in
                         accept(matches[index], submitting: false)
                         focusBinding.wrappedValue = true
@@ -303,7 +298,7 @@ public struct ZenComposer<Footer: View>: View {
         )
         .labelsHidden()
         .textFieldStyle(.plain)
-        .font(monospaced ? ZenFonts.mono : .body)
+        .font(ZenFonts.mono)
         .foregroundStyle(palette.textPrimary)
         .lineLimit(1...10)
         .padding(.vertical, 6)
@@ -441,7 +436,6 @@ extension ZenComposer where Footer == EmptyView {
         mentions: [SharedChatMentionParser.Suggestion] = [],
         queued: [ZenComposerQueuedItem] = [],
         focus: FocusState<Bool>.Binding? = nil,
-        monospaced: Bool = false,
         usesGlassContainer: Bool = true,
         actions: ZenComposerActions = ZenComposerActions()
     ) {
@@ -454,7 +448,6 @@ extension ZenComposer where Footer == EmptyView {
         self.mentions = mentions
         self.queued = queued
         self.externalFocus = focus
-        self.monospaced = monospaced
         self.usesGlassContainer = usesGlassContainer
         self.actions = actions
         self.footer = EmptyView()

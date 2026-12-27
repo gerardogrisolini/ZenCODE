@@ -10,6 +10,24 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- **macOS app:** **Remove Project…**, in the context menu of a project's header
+  in the sidebar, removes a project. It forgets what `<support>/projects` keeps
+  of the folder, including the agents and subscription accounts chosen for the
+  project unless another folder with the same name uses them, and never deletes
+  the folder, its saved sessions, or its memory. See "Projects" in
+  `Docs/app.md`.
+
+### Changed
+
+- **macOS app:** the text has one size across the app, the one of the file-change
+  summary, and hints, labels, and counters are one point smaller (they were two
+  or three). The conversation is also set in one font, the monospaced one of
+  that summary: prompts, answers, reasoning, cards, the shared chat reader, and
+  the composer. The sidebars, menus of choices, and dialogs keep the system
+  font. Markdown headings are smaller, in proportion to the text.
+
 ## [12.1.0] - 2026-12-27
 
 ### Added

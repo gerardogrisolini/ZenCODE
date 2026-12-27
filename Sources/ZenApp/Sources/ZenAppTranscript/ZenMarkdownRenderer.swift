@@ -76,7 +76,7 @@ struct ZenPlainMarkdownText: View {
 
     var body: some View {
         Text(ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit))
-            .font(tone == .thinking ? .body.italic() : .body)
+            .font(tone == .thinking ? ZenFonts.mono.italic() : ZenFonts.mono)
             .foregroundStyle(palette.textPrimary)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

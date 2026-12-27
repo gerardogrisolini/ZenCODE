@@ -60,6 +60,7 @@ struct ZenLaunchingView: View {
                 .controlSize(.large)
                 .tint(palette.accent)
             Text("Starting ZenCODE…")
+                .font(.callout)
                 .foregroundStyle(palette.textMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -95,13 +96,14 @@ struct ZenLaunchFailureView: View {
                 .font(.system(size: 40))
                 .foregroundStyle(palette.failureMessage)
             Text(failure.message)
+                .font(.callout)
                 .foregroundStyle(palette.failureMessage)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .frame(maxWidth: 560)
             if let hint = Self.hint(for: failure) {
                 Text(LocalizedStringKey(hint))
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(.center)
             }

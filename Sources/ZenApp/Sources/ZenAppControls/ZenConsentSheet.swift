@@ -192,7 +192,7 @@ public struct ZenConsentSheet: View {
                 }
                 ForEach(Array(content.metadata.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(ZenFonts.monoSmall)
+                        .font(ZenFonts.mono)
                         .foregroundStyle(palette.permissionMetadata)
                         .textSelection(.enabled)
                 }
@@ -307,7 +307,7 @@ public struct ZenConsentSheet: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Text("Return: \(focusedChoice.title) · Esc: Deny")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(palette.permissionMetadata)
             Spacer(minLength: 12)
             ForEach(ZenConsentChoice.allCases) { choice in
@@ -362,8 +362,8 @@ public struct ZenConsentSheet: View {
 private struct ZenConsentCommandText: View {
     let line: AttributedString
 
-    /// The line height of ``ZenFonts/mono`` (16 points at the body size).
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 16
+    /// The line height of ``ZenFonts/mono`` (15 points at the callout size).
+    @ScaledMetric(relativeTo: .callout) private var lineHeight: CGFloat = 15
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {

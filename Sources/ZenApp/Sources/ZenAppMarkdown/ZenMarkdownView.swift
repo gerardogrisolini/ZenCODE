@@ -171,7 +171,7 @@ struct ZenMarkdownBlockView: View {
             .padding(.top, level <= 2 ? 4 : 2)
             .accessibilityAddTraits(.isHeader)
         case let .paragraph(content):
-            ZenMarkdownText(content, font: .body)
+            ZenMarkdownText(content, font: ZenFonts.mono)
         case let .list(ordered, start, items):
             ZenMarkdownListView(ordered: ordered, start: start, items: items)
         case let .quote(blocks):
@@ -188,7 +188,7 @@ struct ZenMarkdownBlockView: View {
                 .padding(.vertical, 4)
         case let .html(html):
             Text(html)
-                .font(.body.monospaced())
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.markdownDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -197,12 +197,11 @@ struct ZenMarkdownBlockView: View {
     /// Levels 1–3 are bold; sizes decrease with the level.
     static func headingFont(level: Int) -> Font {
         switch level {
-        case 1: .title.bold()
-        case 2: .title2.bold()
-        case 3: .title3.bold()
-        case 4: .body
-        case 5: .callout
-        default: .subheadline
+        case 1: .system(.title2, design: .monospaced).bold()
+        case 2: .system(.title3, design: .monospaced).bold()
+        case 3: .system(.body, design: .monospaced).bold()
+        case 4, 5: ZenFonts.mono
+        default: ZenFonts.monoSmall
         }
     }
 }
@@ -267,7 +266,7 @@ struct ZenMarkdownListView: View {
             Text(widest).hidden()
             Text(text)
         }
-        .font(.body.monospacedDigit())
+        .font(ZenFonts.mono)
         .foregroundStyle(palette.markdownBullet)
         .accessibilityHidden(!ordered)
     }
@@ -275,7 +274,7 @@ struct ZenMarkdownListView: View {
     private func checkboxView(_ checkbox: ZenMarkdownCheckbox) -> some View {
         let checked = checkbox == .checked
         return Image(systemName: checked ? "checkmark.square.fill" : "square")
-            .font(.body)
+            .font(ZenFonts.mono)
             .foregroundStyle(checked ? palette.inlineCodeForeground : palette.markdownBullet)
             .accessibilityLabel(checked ? "Completed" : "Not completed")
     }

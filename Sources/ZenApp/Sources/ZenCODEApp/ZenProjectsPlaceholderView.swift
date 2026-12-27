@@ -27,6 +27,7 @@ struct ZenProjectsPlaceholderView: View {
                 .foregroundStyle(palette.accent)
                 .accessibilityHidden(true)
             Text("Choose a project in the sidebar, or add one.")
+                .font(.callout)
                 .foregroundStyle(palette.textMuted)
                 .multilineTextAlignment(.center)
             Button("Add Project…") {

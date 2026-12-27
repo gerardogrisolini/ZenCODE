@@ -15,7 +15,8 @@ import ZenCODECore
 /// The folders the app knows as projects, read from the per-project folders of
 /// `<support>/projects`: the `paths` of each `project.json`, which
 /// ``record(_:)`` writes, and the `workspacePath` of each `agents.json`
-/// (``ProjectAgentSelectionStore``).
+/// (``ProjectAgentSelectionStore``). ``remove(_:)`` takes a folder out of both,
+/// without ever touching the folder itself.
 ///
 /// Only existing directories are listed, never the support directory, a
 /// temporary directory, or anything inside them. Folders are told apart by
@@ -36,19 +37,21 @@ public final class ZenProjectRegistry {
     private var savedSessionsByName: [String: [ChatSavedSessionSummary]] = [:]
 
     @ObservationIgnored private let directoryURL: URL
-    /// The folders ``record(_:)`` accepted, each once, in the order first
-    /// accepted. Every read takes them as candidates, so one whose file is
-    /// still being written stays listed.
+    /// The folders ``record(_:)`` accepted and ``remove(_:)`` did not remove,
+    /// each once, in the order first accepted. Every read takes them as
+    /// candidates, so one whose file is still being written stays listed.
     @ObservationIgnored private var recordedPaths: [String] = []
-    /// The latest read of the projects; an earlier one is discarded.
+    /// The latest read of the projects; an earlier one, or one that
+    /// ``remove(_:)`` made stale, is discarded.
     @ObservationIgnored private var projectsRead = 0
     /// The last successful read of each saved-session store, by project name.
     @ObservationIgnored private var savedSessionStores: [String: SavedSessionStore] = [:]
     /// A read of the saved sessions runs, and another one was asked for.
     @ObservationIgnored private var isReadingSavedSessions = false
     @ObservationIgnored private var needsSavedSessionsRead = false
-    /// The latest write of a `project.json`; each one waits for the one
-    /// before it, since folders with the same name share the file.
+    /// The latest change of the files, by ``record(_:)`` or ``remove(_:)``;
+    /// each one waits for the one before it, since folders with the same name
+    /// share the files.
     @ObservationIgnored private var latestWrite: Task<Void, Never>?
 
     private nonisolated static let manifestFilename = "project.json"
@@ -95,10 +98,13 @@ public final class ZenProjectRegistry {
     // MARK: - Projects
 
     /// Reads ``projects`` again, off the main actor, then their saved
-    /// sessions.
+    /// sessions. The changes of the files under way are waited for first, so
+    /// that a removal is not undone by what was there before it.
     public func reload() async {
         projectsRead += 1
         let read = projectsRead
+        await latestWrite?.value
+        guard read == projectsRead else { return }
         let recordedBefore = recordedPaths.count
         let paths = await Self.readProjectPaths(in: directoryURL, recorded: recordedPaths)
         guard read == projectsRead else { return }
@@ -127,6 +133,24 @@ public final class ZenProjectRegistry {
             await previousWrite?.value
             await Self.write(path, to: file)
         }
+    }
+
+    /// Removes a project: it is unlisted at once, and taken out of the files
+    /// of `<support>/projects` off the main actor. The project folder is never
+    /// touched. ``reload()`` then shows what the files say, so a project they
+    /// could not be changed for comes back.
+    public func remove(_ workspace: URL) {
+        let path = workspace.standardizedFileURL.path
+        recordedPaths.removeAll { $0 == path }
+        // A read under way may have seen the files as they were.
+        projectsRead += 1
+        list(Set(projects.map(\.path)).subtracting([path]))
+        let previousWrite = latestWrite
+        latestWrite = Task {
+            await previousWrite?.value
+            await Self.removeProject(at: path, from: directoryURL)
+        }
+        Task { await reload() }
     }
 
     /// Lists the folders of the standardized `paths` as ``projects``, in
@@ -201,29 +225,47 @@ public final class ZenProjectRegistry {
         in directoryURL: URL,
         recorded: [String]
     ) async -> Set<String> {
-        let decoder = JSONDecoder()
         var listed = recorded
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
         for entry in entries {
             let folder = directoryURL.appending(path: entry, directoryHint: .isDirectory)
-            if let data = try? Data(contentsOf: folder.appending(path: manifestFilename)),
-               let manifest = try? decoder.decode(Manifest.self, from: data),
-               manifest.version == manifestVersion {
-                listed += manifest.paths
-            }
-            let selection = folder.appending(path: ProjectAgentSelectionStore.manifestFilename)
-            if let data = try? Data(contentsOf: selection),
-               let selected = try? decoder.decode(AgentSelectionPath.self, from: data) {
-                listed.append(selected.workspacePath)
+            listed += manifestPaths(in: folder) ?? []
+            if let selected = selectedWorkspacePath(in: folder) {
+                listed.append(selected)
             }
         }
         let roots = excludedRoots()
         return Set(
             listed
-                .filter { $0.hasPrefix("/") }
-                .map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+                .compactMap(standardizedPath)
                 .filter { isProject($0, outside: roots) }
         )
+    }
+
+    /// The `paths` of the `project.json` of `folder`; `nil` when it is missing,
+    /// cannot be decoded, or has another version.
+    private nonisolated static func manifestPaths(in folder: URL) -> [String]? {
+        guard let data = try? Data(contentsOf: folder.appending(path: manifestFilename)),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
+              manifest.version == manifestVersion else {
+            return nil
+        }
+        return manifest.paths
+    }
+
+    /// The `workspacePath` of the `agents.json` of `folder`; `nil` when it is
+    /// missing or cannot be decoded.
+    private nonisolated static func selectedWorkspacePath(in folder: URL) -> String? {
+        let file = folder.appending(path: ProjectAgentSelectionStore.manifestFilename)
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(AgentSelectionPath.self, from: data).workspacePath
+    }
+
+    /// The contents of a `project.json` that lists `paths`.
+    private nonisolated static func encodedManifest(paths: [String]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(Manifest(paths: paths.sorted(), version: manifestVersion))
     }
 
     /// Adds `path` to the `paths` of the `project.json` at `file`. A file that
@@ -244,31 +286,121 @@ public final class ZenProjectRegistry {
         } catch CocoaError.fileReadNoSuchFile {
             // The project has no file yet.
         } catch {
-            reportRecordingFailure(of: path, error)
+            reportFailure(to: "record", path, error)
             return
         }
-        guard !paths.contains(where: {
-            URL(fileURLWithPath: $0).standardizedFileURL.path == path
-        }) else {
+        guard !paths.contains(where: { standardizedPath($0) == path }) else {
             return
         }
         paths.append(path)
         do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(Manifest(paths: paths.sorted(), version: manifestVersion))
+            let data = try encodedManifest(paths: paths)
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
             try data.write(to: file, options: .atomic)
         } catch {
-            reportRecordingFailure(of: path, error)
+            reportFailure(to: "record", path, error)
         }
     }
 
-    private nonisolated static func reportRecordingFailure(of path: String, _ error: any Error) {
-        let line = "ZenCODE: cannot record the project \(path): \(error.localizedDescription)\n"
+    /// Takes `path` out of every per-project folder of `directoryURL` that
+    /// lists it, also one named by a key of an earlier format. A failure is
+    /// reported on standard error.
+    @concurrent
+    private nonisolated static func removeProject(at path: String, from directoryURL: URL) async {
+        let roots = excludedRoots()
+        do {
+            for entry in try FileManager.default.contentsOfDirectory(atPath: directoryURL.path) {
+                let folder = directoryURL.appending(path: entry, directoryHint: .isDirectory)
+                do {
+                    try removeReferences(to: path, in: folder, outside: roots)
+                } catch {
+                    reportFailure(to: "remove", path, error)
+                }
+            }
+        } catch CocoaError.fileReadNoSuchFile {
+            // No project has a file yet.
+        } catch {
+            reportFailure(to: "remove", path, error)
+        }
+    }
+
+    /// Takes `path` out of the files of `folder`; nothing when they do not list
+    /// it. When they list no other project, `project.json`, `agents.json`, and
+    /// `subscriptions.json` are deleted, and the folder only if that leaves it
+    /// empty. Otherwise (folders of the same name share the files) they stay for
+    /// the other ones.
+    private nonisolated static func removeReferences(
+        to path: String,
+        in folder: URL,
+        outside roots: [String]
+    ) throws {
+        let listed = manifestPaths(in: folder)
+        let selected = selectedWorkspacePath(in: folder).flatMap(standardizedPath)
+        var cited = (listed ?? []).compactMap(standardizedPath)
+        if let selected {
+            cited.append(selected)
+        }
+        guard cited.contains(path) else { return }
+        let others = cited.filter { $0 != path && isProject($0, outside: roots) }
+        let manifest = folder.appending(path: manifestFilename, directoryHint: .notDirectory)
+        let selection = folder.appending(
+            path: ProjectAgentSelectionStore.manifestFilename,
+            directoryHint: .notDirectory
+        )
+
+        guard let replacement = others.min() else {
+            // A `project.json` of another version, or unreadable, is not ours.
+            if listed != nil {
+                try deleteFile(manifest)
+            }
+            try deleteFile(selection)
+            try deleteFile(folder.appending(
+                path: ProjectSubscriptionSelectionStore.manifestFilename,
+                directoryHint: .notDirectory
+            ))
+            // Never recursive: it fails, as meant, while anything else is left.
+            _ = rmdir(folder.path)
+            return
+        }
+
+        if let listed {
+            let kept = listed.filter { standardizedPath($0) != path }
+            if kept.count < listed.count {
+                if kept.isEmpty {
+                    try deleteFile(manifest)
+                } else {
+                    try encodedManifest(paths: kept).write(to: manifest, options: .atomic)
+                }
+            }
+        }
+        if selected == path {
+            try moveSelection(at: selection, to: replacement)
+        }
+    }
+
+    /// Deletes the file at `file`, if there is one; never a directory.
+    private nonisolated static func deleteFile(_ file: URL) throws {
+        if unlink(file.path) != 0, errno != ENOENT {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+    }
+
+    /// Makes `path` the `workspacePath` of the `agents.json` at `file`, keeping
+    /// every other field.
+    private nonisolated static func moveSelection(at file: URL, to path: String) throws {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
+        guard var selection = object as? [String: Any] else { return }
+        selection["workspacePath"] = path
+        try JSONSerialization
+            .data(withJSONObject: selection, options: [.prettyPrinted, .sortedKeys])
+            .write(to: file, options: .atomic)
+    }
+
+    private nonisolated static func reportFailure(to action: String, _ path: String, _ error: any Error) {
+        let line = "ZenCODE: cannot \(action) the project \(path): \(error.localizedDescription)\n"
         try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
     }
 
@@ -326,6 +458,13 @@ public final class ZenProjectRegistry {
     }
 
     // MARK: - Eligibility
+
+    /// `path` standardized, as folders are told apart; `nil` when it is not
+    /// absolute.
+    private nonisolated static func standardizedPath(_ path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path).standardizedFileURL.path
+    }
 
     /// The support and temporary directories, with symbolic links resolved.
     private nonisolated static func excludedRoots() -> [String] {

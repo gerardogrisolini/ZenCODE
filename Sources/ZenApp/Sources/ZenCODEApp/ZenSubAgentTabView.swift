@@ -169,7 +169,7 @@ private struct ZenSubAgentTranscriptNotice: View {
     var body: some View {
         if model.availability == .unavailable {
             Label(ZenSubAgentTabText.unavailable, systemImage: "exclamationmark.bubble")
-                .font(.callout)
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -28,6 +28,8 @@ struct ZenSessionSidebar: View {
     @State private var selection: ZenSavedSessionSelection?
     /// A snapshot of what the deletion confirmation asks about.
     @State private var pendingDeletion: ZenSavedSessionSelection?
+    /// The folder of the project the removal confirmation asks about.
+    @State private var pendingRemoval: URL?
     /// Whether the groups that were opened or closed are expanded, by
     /// standardized folder path.
     @State private var expansion: [String: Bool] = [:]
@@ -49,7 +51,8 @@ struct ZenSessionSidebar: View {
                     isFiltering: isFiltering,
                     isExpanded: isExpanded(project, isFiltering: isFiltering),
                     selection: $selection,
-                    pendingDeletion: $pendingDeletion
+                    pendingDeletion: $pendingDeletion,
+                    pendingRemoval: $pendingRemoval
                 )
             }
         }
@@ -98,6 +101,22 @@ struct ZenSessionSidebar: View {
         } message: { pending in
             Text(Self.deletionMessage(pending, in: projects.first { $0.path == pending.path }))
         }
+        .confirmationDialog(
+            removalTitle,
+            isPresented: isConfirmingRemoval,
+            titleVisibility: .visible,
+            presenting: pendingRemoval
+        ) { workspace in
+            let project = projects.first { $0.path == workspace.standardizedFileURL.path }
+            Button("Remove", role: .destructive) {
+                window.removeProject(workspace)
+            }
+            .disabled(project?.canRemove != true)
+            .help(project?.removalBlock ?? "")
+            Button("Cancel", role: .cancel) {}
+        } message: { workspace in
+            Text(Self.removalMessage(for: projects.first { $0.path == workspace.standardizedFileURL.path }))
+        }
     }
 
     /// Filters the saved sessions of every group.
@@ -129,7 +148,8 @@ struct ZenSessionSidebar: View {
                 sharesName: (namesakes[workspace.lastPathComponent]?.count ?? 0) > 1,
                 sessions: sessions,
                 saved: Self.filteredSavedSessions(window.savedSessions(in: workspace), query: query),
-                deleter: open.first { $0 === session } ?? open.first
+                deleter: open.first { $0 === session } ?? open.first,
+                canRemove: window.canRemoveProject(workspace)
             )
         }
     }
@@ -268,6 +288,36 @@ struct ZenSessionSidebar: View {
             set: { isPresented in
                 if !isPresented {
                     pendingDeletion = nil
+                }
+            }
+        )
+    }
+
+    // MARK: - Removal
+
+    /// What the confirmation says of the removal of `project`. Folders of the
+    /// same name share their agents and subscription accounts, which then stay.
+    private static func removalMessage(for project: ZenSidebarProject?) -> String {
+        let kept = "The folder, its saved sessions, and its memory are not deleted."
+        let choices = "agents and subscription accounts chosen for the project"
+        if let project, project.sharesName {
+            let name = project.workspace.lastPathComponent
+            return "\(kept) The \(choices) stay: another folder named “\(name)” uses them."
+        }
+        return "\(kept) The \(choices) are forgotten, also in the terminal."
+    }
+
+    private var removalTitle: String {
+        guard let name = pendingRemoval?.lastPathComponent else { return "Remove the project?" }
+        return "Remove the project “\(name)”?"
+    }
+
+    private var isConfirmingRemoval: Binding<Bool> {
+        Binding(
+            get: { pendingRemoval != nil },
+            set: { isPresented in
+                if !isPresented {
+                    pendingRemoval = nil
                 }
             }
         )

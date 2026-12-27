@@ -29,9 +29,11 @@ struct ZenWorktreeSessionSheet: View {
             Text("New Session with Worktree")
                 .font(.headline)
             Text(verbatim: "Enter the name of the worktree to create or reuse in \(request.repository.lastPathComponent).")
+                .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Worktree name", text: $request.name)
                 .textFieldStyle(.plain)
+                .font(.callout)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .glassEffect(.regular, in: .rect(cornerRadius: 10))
@@ -40,6 +42,7 @@ struct ZenWorktreeSessionSheet: View {
                 .onSubmit { confirm() }
             if let error = blockedMessage ?? request.errorMessage {
                 Text(error)
+                    .font(.callout)
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
             }

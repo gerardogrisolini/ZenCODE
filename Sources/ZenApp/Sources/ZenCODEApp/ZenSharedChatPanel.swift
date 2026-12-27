@@ -290,7 +290,7 @@ struct ZenSharedChatPanel: View {
             headerRow(state, header: header)
             if case let .message(message) = state {
                 Text(verbatim: message.author)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(ZenFonts.mono)
                     .foregroundStyle(palette.textMuted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -348,7 +348,7 @@ struct ZenSharedChatPanel: View {
     private func footerRow(_ message: ZenSharedChatPanelMessage, footer: String) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: footer)
-                .font(.system(.caption, design: .monospaced))
+                .font(ZenFonts.monoSmall)
                 .foregroundStyle(palette.chatBody)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -372,14 +372,14 @@ struct ZenSharedChatPanel: View {
 
     private func title(_ header: String) -> some View {
         Text(verbatim: header)
-            .font(.system(.callout, design: .monospaced).weight(.semibold))
+            .font(ZenFonts.mono.weight(.semibold))
             .foregroundStyle(palette.chatTitle)
             .lineLimit(1)
     }
 
     private func hintText(_ hint: String) -> some View {
         Text(verbatim: hint)
-            .font(.system(.caption, design: .monospaced))
+            .font(ZenFonts.monoSmall)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
     }
@@ -433,14 +433,15 @@ private struct ZenSharedChatMessageText: View {
     let scroller: ZenSharedChatScroller
 
     @Environment(\.zenPalette) private var palette
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 16
+    /// The line height of ``ZenFonts/mono`` (15 points at the callout size).
+    @ScaledMetric(relativeTo: .callout) private var lineHeight: CGFloat = 15
     @State private var position = ScrollPosition(edge: .top)
     @State private var metrics = ZenSharedChatScrollMetrics()
 
     var body: some View {
         ScrollView(.vertical) {
             Text(verbatim: message.text)
-                .font(.system(.body, design: .monospaced))
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.chatBody)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

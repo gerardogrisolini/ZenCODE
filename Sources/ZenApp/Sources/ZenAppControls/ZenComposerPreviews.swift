@@ -37,8 +37,7 @@ import ZenCODECore
     ZenComposer(
         draft: $draft,
         isBusy: false,
-        commands: ZenControlsPreviewData.commands,
-        monospaced: true
+        commands: ZenControlsPreviewData.commands
     )
     .padding()
     .frame(width: 640, height: 320, alignment: .bottom)
@@ -50,8 +49,7 @@ import ZenCODECore
         draft: $draft,
         isBusy: false,
         commands: ZenControlsPreviewData.commands,
-        mentions: ZenControlsPreviewData.mentions,
-        monospaced: true
+        mentions: ZenControlsPreviewData.mentions
     )
     .padding()
     .frame(width: 640, height: 320, alignment: .bottom)

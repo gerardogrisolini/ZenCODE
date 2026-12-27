@@ -187,10 +187,11 @@ private struct ZenMemorySearchField: View {
                 .accessibilityHidden(true)
             TextField("Search memory...", text: Binding(get: { model.query }, set: { model.setQuery($0) }))
                 .textFieldStyle(.plain)
+                .font(.callout)
                 .accessibilityLabel("Search memory")
             if let counter = ZenMemoryEntryText.counter(model.count, search: model.listedSearch) {
                 Text(counter)
-                    .font(.caption.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(palette.textMuted)
                     .fixedSize()
             }
@@ -220,7 +221,7 @@ private struct ZenMemorySidebarHeader: View {
                 .truncationMode(.middle)
             Spacer(minLength: 0)
         }
-        .font(ZenFonts.monoSmall)
+        .font(ZenFonts.mono)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -238,7 +239,7 @@ private struct ZenMemoryListFooter: View {
         if let error = model.pageError {
             VStack(alignment: .leading, spacing: 6) {
                 Text(ZenTranscriptText.inline(error) ?? "The next entries could not be read.")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(palette.failureMessage)
                 Button("Retry") {
                     model.retryNextPage()
@@ -328,9 +329,9 @@ private struct ZenMemoryEntryCard: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(ZenFonts.monoSmall)
+                .font(ZenFonts.mono)
                 Text(ZenMemoryEntryText.subtitle(of: entry, timeZone: .current))
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(palette.textMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -352,7 +353,7 @@ private struct ZenMemoryEntryDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ZenMemoryEntryText.content(of: entry))
-                .font(ZenFonts.monoSmall)
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.textSecondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -370,7 +371,7 @@ private struct ZenMemoryEntryDetails: View {
                     }
                 }
             }
-            .font(.caption)
+            .font(.subheadline)
 
             writes
         }
@@ -428,7 +429,7 @@ private struct ZenMemoryStatusText: View {
 
     var body: some View {
         Text(ZenTranscriptText.inline(status.text) ?? "")
-            .font(.caption)
+            .font(.subheadline)
             .foregroundStyle(status.isFailure ? palette.failureMessage : palette.statusSuccess)
             .fixedSize(horizontal: false, vertical: true)
     }

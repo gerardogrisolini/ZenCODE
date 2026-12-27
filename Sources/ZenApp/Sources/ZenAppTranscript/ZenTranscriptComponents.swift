@@ -96,6 +96,7 @@ struct ZenToolStatusGlyph: View {
                     .symbolEffect(.pulse, options: .repeat(.continuous))
             } else {
                 Text(status.glyph)
+                    .font(ZenFonts.mono)
                     .fontWeight(.bold)
             }
         }
@@ -148,7 +149,7 @@ struct ZenShowMoreButton: View {
             Text(isShowingAll
                 ? "Show less"
                 : "Show \(hiddenLineCount) more line\(hiddenLineCount == 1 ? "" : "s")")
-                .font(.caption.weight(.medium))
+                .font(ZenFonts.monoSmall.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)
@@ -175,7 +176,7 @@ struct ZenDetailLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.semibold))
+            .font(ZenFonts.monoSmall.weight(.semibold))
             .foregroundStyle(palette.toolLabel)
     }
 }
@@ -222,7 +223,7 @@ struct ZenCodeSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.mono)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.toolCodeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

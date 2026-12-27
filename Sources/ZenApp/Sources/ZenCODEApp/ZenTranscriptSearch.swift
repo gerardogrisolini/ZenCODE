@@ -184,11 +184,12 @@ struct ZenTranscriptSearchBar: View {
                 .accessibilityHidden(true)
             TextField("Find in transcript", text: $state.query)
                 .textFieldStyle(.plain)
+                .font(.callout)
                 .focused($isFieldFocused)
                 .onSubmit { state.move(by: 1) }
                 .onChange(of: state.query) { _, _ in state.refreshMatches() }
             Text(state.statusText)
-                .font(.caption.monospacedDigit())
+                .font(.subheadline.monospacedDigit())
                 .foregroundStyle(palette.textMuted)
                 .fixedSize()
         }

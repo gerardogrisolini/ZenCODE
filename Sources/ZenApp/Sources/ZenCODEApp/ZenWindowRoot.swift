@@ -100,12 +100,13 @@ struct ZenWindowOpenFailureView: View {
                 .font(.system(size: 32))
                 .foregroundStyle(palette.failureMessage)
             Text(message)
+                .font(.callout)
                 .foregroundStyle(palette.failureMessage)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
             if let workspace {
                 Text(ZenWindowRoot.abbreviatedPath(of: workspace))
-                    .font(ZenFonts.monoSmall)
+                    .font(ZenFonts.mono)
                     .foregroundStyle(palette.textMuted)
                     .textSelection(.enabled)
             }

@@ -33,7 +33,7 @@ public struct ZenTaskGraphCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
-                    .font(.headline)
+                    .font(ZenFonts.mono.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
                 ZenStateBadge(
@@ -42,18 +42,18 @@ public struct ZenTaskGraphCard: View {
                 )
             }
             Text(AttributedString.zen(zenSummaryRuns(ZenTranscriptStatus.taskSummarySegments(tasks), palette: palette)))
-                .font(ZenFonts.monoSmall)
+                .font(ZenFonts.mono)
             Text(AttributedString.zen([
                 ZenTextRun(text: "graph ", color: palette.textMuted),
                 ZenTextRun(text: ZenTranscriptText.inline(graph.id, limit: 120) ?? graph.id, color: palette.inlineCodeForeground),
                 ZenTextRun(text: "  ·  revision ", color: palette.textMuted),
                 ZenTextRun(text: "\(graph.revision)", color: palette.inlineCodeForeground)
             ]))
-            .font(.caption.monospaced())
+            .font(ZenFonts.monoSmall)
 
             if tasks.isEmpty {
                 Text("No tasks.")
-                    .font(.callout)
+                    .font(ZenFonts.mono)
                     .foregroundStyle(palette.textMuted)
             } else {
                 ZenSeparator()
@@ -81,7 +81,7 @@ struct ZenTaskRow: View {
         let color = ZenTranscriptStatus.role(for: task.status).color(in: palette)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(ZenTranscriptStatus.glyph(for: task.status))
-                .font(ZenFonts.monoSmall.weight(.bold))
+                .font(ZenFonts.mono.weight(.bold))
                 .foregroundStyle(color)
                 .frame(width: 14)
                 .help(task.status.rawValue)
@@ -91,11 +91,11 @@ struct ZenTaskRow: View {
                     ZenTextRun(text: "  ", color: palette.textPrimary),
                     ZenTextRun(text: ZenTranscriptText.inline(task.title) ?? "", color: palette.textPrimary)
                 ]))
-                .font(.callout)
+                .font(ZenFonts.mono)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !metadata.isEmpty {
                     Text(AttributedString.zen(metadata))
-                        .font(.caption)
+                        .font(ZenFonts.monoSmall)
                         .lineLimit(3)
                 }
             }
@@ -151,7 +151,7 @@ struct ZenStateBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.caption2.monospaced().weight(.semibold))
+            .font(ZenFonts.monoSmall.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

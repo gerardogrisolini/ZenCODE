@@ -29,6 +29,8 @@ struct ZenSidebarProjectGroup: View {
     /// The saved sessions marked for deletion, of this project or another.
     @Binding var selection: ZenSavedSessionSelection?
     @Binding var pendingDeletion: ZenSavedSessionSelection?
+    /// The folder of the project the sidebar asks to confirm the removal of.
+    @Binding var pendingRemoval: URL?
 
     @Environment(\.zenPalette) private var palette
 
@@ -61,6 +63,7 @@ struct ZenSidebarProjectGroup: View {
             }
             if project.sessions.isEmpty, project.saved.isEmpty {
                 Text(isFiltering ? "No matching saved sessions" : "No sessions")
+                    .font(.callout)
                     .foregroundStyle(palette.textMuted)
             }
         } label: {
@@ -72,8 +75,9 @@ struct ZenSidebarProjectGroup: View {
 
     /// The folder's name, with its path when another project shares the name,
     /// and the + whose menu opens a new session there: New Session, or New
-    /// Session with Worktree. For accessibility it is one element that reads
-    /// the folder, with both as named actions: the + is hidden there, so
+    /// Session with Worktree. The context menu of the header removes the
+    /// project. For accessibility it is one element that reads the folder,
+    /// with both new sessions as named actions: the + is hidden there, so
     /// pressing the header opens nothing.
     private var header: some View {
         let name = project.workspace.lastPathComponent
@@ -83,10 +87,11 @@ struct ZenSidebarProjectGroup: View {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
+                        .font(.callout)
                         .lineLimit(1)
                     if project.sharesName {
                         Text(path)
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(palette.textMuted)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -129,6 +134,15 @@ struct ZenSidebarProjectGroup: View {
         .accessibilityAction(named: newSession) {
             guard !window.isClosed else { return }
             Task { await window.openNewSession(in: project.workspace) }
+        }
+        // The whole row answers a right click, not only what it draws.
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Remove Project…", role: .destructive) {
+                pendingRemoval = project.workspace
+            }
+            .disabled(project.removalBlock != nil)
+            .help(project.removalBlock ?? "")
         }
     }
 
@@ -217,6 +231,7 @@ struct ZenSidebarProjectGroup: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(summary.name)
+                    .font(.callout)
                     .foregroundStyle(palette.textPrimary)
                     .fontWeight(isCurrent ? .semibold : .regular)
                     .lineLimit(1)
@@ -238,7 +253,7 @@ struct ZenSidebarProjectGroup: View {
                     Text(ZenStatusFormatting.modelDisplayName(modelID))
                 }
             }
-            .font(.caption)
+            .font(.subheadline)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -274,12 +289,13 @@ private struct ZenOpenSessionRow: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
+                            .font(.callout)
                             .foregroundStyle(palette.textPrimary)
                             .fontWeight(isCurrent ? .semibold : .regular)
                             .lineLimit(1)
                         if showsIdentifier {
                             Text("Session \(String(session.id.uuidString.prefix(8)))")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .foregroundStyle(palette.textMuted)
                         }
                     }

@@ -195,6 +195,17 @@ folder and adds it: the window selects its first session there, or opens one. A
 window with no session has the same button, under
 `Choose a project in the sidebar, or add one.`
 
+**Remove Project…**, in the context menu of a project's header in the sidebar,
+takes the project out of the list, after a confirmation. It removes what
+`<support>/projects` keeps of the folder and never the folder itself: its saved
+sessions, memory, and plans stay too. The agents chosen with `/agents` and the
+subscription accounts chosen with `/subscriptions` for the project are
+forgotten, also in the terminal, unless another listed folder has the same name
+and so uses them. The item is disabled while a session of the window is open in
+the folder or in a ZenCODE worktree of the same name, and while a session is
+opening. A removed project is listed again when a session opens there, when you
+add it with **Add Project**, or when you choose its agents with `/agents`.
+
 ### Worktrees
 
 `zen --ui --worktree NAME` opens the app on the Git worktree `NAME` of the
@@ -248,6 +259,15 @@ and a **Quit ZenCODE** button. The Worktree window is not restored at the next
 launch and is not listed in the Window menu.
 
 ## Conversation
+
+The conversation is set in one monospaced font, as in the terminal: 12 points
+for the text (prompts, answers, reasoning, code, cards, the chat reader, and
+the composer) and 11 for what accompanies it (hints, labels, counters, badges,
+and the status line). Of its text, only the Markdown headings of levels 1 to 3
+and the title of the welcome view are larger. The two fonts are `ZenFonts.mono`
+and `ZenFonts.monoSmall`. The sidebars, the choice popovers, and the dialogs use
+the same two sizes, mostly in the system font (`.callout` and `.subheadline`),
+which leaves more room for the names; their titles are larger.
 
 The transcript shows what the terminal shows:
 
@@ -875,7 +895,8 @@ terminal: `session 2` before `session 10`), with the age, the number of
 messages, and the model. Its header has the folder's name, with the path when
 another folder has the same name, and a **+** whose menu opens a new session
 there: **New Session**, or **New Session with Worktree** (see
-[Worktrees](#worktrees)).
+[Worktrees](#worktrees)). The context menu of the header has
+**Remove Project…** (see [Projects](#projects)).
 Folders with the same name share their saved sessions (see
 [Project Key](zen.md#project-key)). A group starts open when the window has a
 session in it. The search field filters the saved sessions of every group by

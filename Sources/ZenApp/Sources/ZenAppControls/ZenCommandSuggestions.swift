@@ -184,7 +184,6 @@ struct ZenCommandSuggestionList: View {
     @Environment(\.zenPalette) private var palette
     let matches: [ZenSuggestionRow]
     let highlightedIndex: Int
-    let monospaced: Bool
     let onSelect: (Int) -> Void
 
     private static let rowHeight: CGFloat = 26
@@ -224,7 +223,7 @@ struct ZenCommandSuggestionList: View {
     private func row(_ suggestion: ZenSuggestionRow, isHighlighted: Bool) -> some View {
         HStack(spacing: 10) {
             Text(suggestion.title)
-                .font(monospaced ? ZenFonts.monoSmall : .callout.weight(.medium))
+                .font(ZenFonts.mono.weight(.medium))
                 .foregroundStyle(palette.accent)
             Text(suggestion.summary)
                 .font(.callout)

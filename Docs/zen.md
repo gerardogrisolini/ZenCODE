@@ -352,6 +352,10 @@ case-sensitively — not from its full path:
 The macOS app writes it: it adds a folder to `paths` when it opens a session
 there, or when you add the folder with **Add Project**. Folders with the
 same name share the file. `zen` in the terminal and over ACP does not write it.
+**Remove Project…** in the app takes a folder out of `project.json` and
+`agents.json`, and deletes them, with `subscriptions.json`, when they list no
+other project; the folder itself is never touched (see
+[Projects](app.md#projects)).
 The app lists these folders and the `workspacePath` of every
 `projects/<project key>/agents.json`: only folders that still exist, never the
 support directory, a temporary directory, or anything inside them, so never a

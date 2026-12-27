@@ -146,12 +146,12 @@ struct ZenMarkdownCodeBlockView: View {
     private func header(isDiff: Bool) -> some View {
         HStack(spacing: 8) {
             Text(ZenMarkdownCodePresentation.title(language: language, isDiff: isDiff))
-                .font(.caption.bold())
+                .font(ZenFonts.monoSmall.bold())
                 .foregroundStyle(palette.codeHeaderForeground)
             Spacer(minLength: 8)
             Button(action: copy) {
                 Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(.caption)
+                    .font(ZenFonts.monoSmall)
             }
             .buttonStyle(.plain)
             .foregroundStyle(palette.codeHeaderForeground)
@@ -232,7 +232,7 @@ struct ZenMarkdownCodeBlockView: View {
         copied = true
     }
 
-    private static let codeFont = Font.system(.body, design: .monospaced)
+    private static let codeFont = ZenFonts.mono
 }
 
 extension ZenMarkdownCodePresentation {

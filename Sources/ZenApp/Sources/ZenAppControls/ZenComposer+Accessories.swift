@@ -19,7 +19,7 @@ extension ZenComposer {
     /// the status line under it.
     func keyHint(_ hint: ZenComposerLogic.KeyHint) -> some View {
         keyHintText(hint)
-            .font(.system(.caption, design: .monospaced))
+            .font(ZenFonts.monoSmall)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -71,8 +71,7 @@ extension ZenComposer {
             .help("Remove from the queue")
             .accessibilityLabel("Remove queued prompt")
         }
-        .font(.caption)
-        .padding(.horizontal, 10)
+        .font(ZenFonts.monoSmall)
         .padding(.vertical, 4)
         .glassEffect(.regular.tint(palette.statusQueued.opacity(0.15)), in: .capsule)
     }

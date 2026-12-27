@@ -32,7 +32,7 @@ public struct ZenLocalMessageView: View {
             ZenTranscriptText.trimmingTrailingNewlines(text),
             limit: ZenTranscriptText.longTextLimit
         ))
-        .font(ZenFonts.monoSmall)
+        .font(ZenFonts.mono)
         .foregroundStyle(isFailure ? palette.failureMessage : palette.systemMessage)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
