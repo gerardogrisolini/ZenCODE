@@ -91,7 +91,7 @@ public struct ZenThoughtView: View {
                     .truncationMode(.tail)
             }
         }
-        .font(.callout)
+        .font(ZenFonts.text)
         .foregroundStyle(palette.thinking)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

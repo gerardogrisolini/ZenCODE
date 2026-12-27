@@ -18,10 +18,11 @@ import ZenCODECore
 struct ZenTurnStart: Sendable {
     let prompt: String
     let purpose: ChatTurnPurpose
-    /// The operator typed the prompt: it locks the response language, takes
-    /// the staged attachments, and shows. A prompt a command built does none
-    /// of these.
+    /// The operator typed the prompt, or Live sent it: it locks the response
+    /// language and shows. A prompt a command built does neither.
     let typedByOperator: Bool
+    /// The operator typed the prompt: it takes the attachments they staged.
+    let takesAttachments: Bool
     /// The stop of the line that runs the turn.
     let stop: ZenLineStop
 }
@@ -115,7 +116,7 @@ enum ZenWindowSteps {
     /// the response language for a prompt the operator typed, composes the
     /// configuration, then, only while the reservation still holds, the line
     /// is not stopped (``ZenTurnStart/stop``), and its task is not cancelled,
-    /// takes the staged attachments (typed prompts only), marks a prompt a
+    /// takes the staged attachments (the operator's prompts only), marks a prompt a
     /// command built as hidden, and runs the turn, with no suspension between
     /// the check and `runTurn(_:)`; the reservation is released after it. A
     /// stop that lands before the check, even before the reservation, leaves
@@ -152,7 +153,7 @@ enum ZenWindowSteps {
             sessionHost.releasePrompt(reservation)
             return .cancelledBeforeStart
         }
-        let attachments = start.typedByOperator ? controller.consumePendingAttachments() : []
+        let attachments = start.takesAttachments ? controller.consumePendingAttachments() : []
         if !start.typedByOperator, let snapshot = sessionHost.reducer(in: slotID)?.snapshot {
             hiddenPrompts.post(ZenHiddenPromptMailbox.Mark(
                 epoch: snapshot.epoch,
@@ -281,14 +282,16 @@ enum ZenWindowSteps {
         return true
     }
 
-    /// Answers the request `id` of the session the slot runs now.
+    /// Answers the request `id` of the session the slot runs now; `false` when
+    /// it does not wait for that answer any more.
+    @discardableResult
     static func answer(
         _ id: UUID,
         with answer: ChatPendingRequest.Answer?,
         in sessionHost: ChatSessionHost,
         slotID: ChatSlotID
-    ) {
-        _ = sessionHost.incarnation(in: slotID)?.pendingRequestHost?.resolve(id, answer: answer)
+    ) -> Bool {
+        sessionHost.incarnation(in: slotID)?.pendingRequestHost?.resolve(id, answer: answer) ?? false
     }
 
     /// `/telegram on`: the slot's Telegram channel, created now when the slot
@@ -367,11 +370,12 @@ enum ZenWindowSteps {
         sessionHost.incarnation(in: slotID)?.activePromptID == promptID
     }
 
-    /// The close of a window: closing the slot fences the turn that runs,
-    /// drops its reservation, and refuses the open requests in one step,
-    /// before it suspends; then the task-graph observer of the session the
-    /// slot ran is stopped.
-    static func close(_ sessionHost: ChatSessionHost, slotID: ChatSlotID) async {
+    /// The close of a window: live voice leaves it, and closing the slot fences
+    /// the turn that runs, drops its reservation, and refuses the open
+    /// requests, all in one step, before it suspends; then the task-graph
+    /// observer of the session the slot ran is stopped.
+    static func close(_ sessionHost: ChatSessionHost, slotID: ChatSlotID, voiceHost: ZenWindowVoiceHost) async {
+        voiceHost.slotWillClose()
         let controller = sessionHost.incarnation(in: slotID)?.controller
         await sessionHost.closeSlot(slotID)
         await controller?.stopTaskGraphObserver()

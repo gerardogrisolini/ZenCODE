@@ -51,7 +51,7 @@ struct ZenArtifactsSidebar: View {
         Group {
             if groups.isEmpty {
                 Text("No file artifacts in this session.")
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.systemMessage)
                     .multilineTextAlignment(.center)
                     .padding(12)
@@ -221,7 +221,7 @@ struct ZenArtifactTurnHeader: View {
     private var label: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
+                .font(ZenFonts.glyph)
                 .foregroundStyle(palette.textMuted)
                 .rotationEffect(.degrees(disclosure.isExpanded ? 90 : 0))
                 .frame(width: 12)

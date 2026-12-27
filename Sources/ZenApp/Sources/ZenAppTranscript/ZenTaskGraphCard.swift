@@ -33,7 +33,7 @@ public struct ZenTaskGraphCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
-                    .font(.callout.bold())
+                    .font(ZenFonts.text.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
                 ZenStateBadge(
@@ -42,18 +42,18 @@ public struct ZenTaskGraphCard: View {
                 )
             }
             Text(AttributedString.zen(zenSummaryRuns(ZenTranscriptStatus.taskSummarySegments(tasks), palette: palette)))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
             Text(AttributedString.zen([
                 ZenTextRun(text: "graph ", color: palette.textMuted),
                 ZenTextRun(text: ZenTranscriptText.inline(graph.id, limit: 120) ?? graph.id, color: palette.inlineCodeForeground),
                 ZenTextRun(text: "  ·  revision ", color: palette.textMuted),
                 ZenTextRun(text: "\(graph.revision)", color: palette.inlineCodeForeground)
             ]))
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.text)
 
             if tasks.isEmpty {
                 Text("No tasks.")
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
             } else {
                 ZenSeparator()
@@ -81,7 +81,7 @@ struct ZenTaskRow: View {
         let color = ZenTranscriptStatus.role(for: task.status).color(in: palette)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(ZenTranscriptStatus.glyph(for: task.status))
-                .font(ZenFonts.mono.weight(.bold))
+                .font(ZenFonts.text.weight(.bold))
                 .foregroundStyle(color)
                 .frame(width: 14)
                 .help(task.status.rawValue)
@@ -91,19 +91,20 @@ struct ZenTaskRow: View {
                     ZenTextRun(text: "  ", color: palette.textPrimary),
                     ZenTextRun(text: ZenTranscriptText.inline(task.title) ?? "", color: palette.textPrimary)
                 ]))
-                .font(.callout)
+                .font(ZenFonts.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !metadata.isEmpty {
                     Text(AttributedString.zen(metadata))
-                        .font(.subheadline)
+                        .font(ZenFonts.text)
                         .lineLimit(3)
                 }
             }
         }
     }
 
-    /// `complexity`, assignee, dependencies, and what the task waits for,
-    /// joined with `·`.
+    /// `complexity`, assignee, dependencies, and the reason that holds the task
+    /// back, joined with `·`. The dependencies it still waits for are not
+    /// repeated: `depends on` already lists them.
     private var metadata: [ZenTextRun] {
         let task = view.task
         var parts: [[ZenTextRun]] = [[
@@ -122,16 +123,8 @@ struct ZenTaskRow: View {
                 ZenTextRun(text: task.dependsOn.joined(separator: ", "), color: palette.inlineCodeForeground)
             ])
         }
-        switch TaskPresentation.blockage(of: view) {
-        case let .waitsFor(taskIDs):
-            parts.append([
-                ZenTextRun(text: "waits for ", color: palette.textMuted),
-                ZenTextRun(text: taskIDs.joined(separator: ", "), color: palette.statusQueued)
-            ])
-        case let .reason(reason):
+        if case let .reason(reason) = TaskPresentation.blockage(of: view) {
             parts.append([ZenTextRun(text: ZenTranscriptText.inline(reason) ?? reason, color: palette.textMuted)])
-        case nil:
-            break
         }
         var runs: [ZenTextRun] = []
         for (index, part) in parts.enumerated() {
@@ -151,7 +144,7 @@ struct ZenStateBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(ZenFonts.monoSmall.weight(.semibold))
+            .font(ZenFonts.text.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

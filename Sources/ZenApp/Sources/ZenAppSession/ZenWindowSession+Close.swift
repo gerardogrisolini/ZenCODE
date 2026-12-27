@@ -15,15 +15,21 @@ extension ZenWindowSession {
     // MARK: - Close
 
     /// Ends the window. It writes nothing from now on; its shared-chat
-    /// observation is detached; one chat-actor step closes the slot, which
-    /// fences the turn that runs, drops its reservation, and refuses the open
-    /// requests before it suspends; the task-graph observer is stopped; then
-    /// the window's tasks are cancelled and the runtime forgets the window.
+    /// observation is detached; one chat-actor step takes live voice off it and
+    /// closes the slot, which fences the turn that runs, drops its reservation,
+    /// and refuses the open requests before it suspends; the task-graph
+    /// observer is stopped; then the window's tasks are cancelled and the
+    /// runtime forgets the window, whose voice goes to another one.
+    /// Closing the Live session stops Live (``ZenLiveController/stop()``).
     public func close() async {
         guard !isClosed else { return }
+        guard !isLive else {
+            await runtime?.live.stop()
+            return
+        }
         runtime?.windowDidStartClosing()
         let detach = closeAtOnce()
-        await ZenWindowSteps.close(sessionHost, slotID: slotID)
+        await ZenWindowSteps.close(sessionHost, slotID: slotID, voiceHost: voiceHost)
         cancelWork()
         await detach?.value
         runtime?.windowDidClose(self)
@@ -42,12 +48,13 @@ extension ZenWindowSession {
 
     /// The steps ``close()`` and ``markClosed()`` take at once, in this order
     /// and before anything suspends: the window is closed, so it writes
-    /// nothing from now on; its queue is dropped; the indicator of a sidebar
-    /// load is cleared; and its shared-chat observation is stopped. Returns
-    /// the observation's detach.
+    /// nothing from now on; Live no longer guides it; its queue is dropped; the
+    /// indicator of a sidebar load is cleared; and its shared-chat observation
+    /// is stopped. Returns the observation's detach.
     @discardableResult
     private func closeAtOnce() -> Task<Void, Never>? {
         isClosed = true
+        runtime?.live.sessionDidClose(self)
         queuedLines = []
         dismissStopQuestion()
         clearSavedSessionLoad()

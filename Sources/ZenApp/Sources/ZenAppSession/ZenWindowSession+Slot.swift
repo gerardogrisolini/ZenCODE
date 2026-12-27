@@ -92,6 +92,7 @@ extension ZenWindowSession {
             reviewStopQuestion()
         }
         followPendingSubAgentsIfNeeded()
+        lines.update(with: snapshot.pendingRequests, runsTurn: isLineInTurn)
         let firstRequest = snapshot.pendingRequests.first
         if pendingRequest != firstRequest {
             // A request keeps its anchor for as long as it waits: it has one
@@ -138,6 +139,7 @@ extension ZenWindowSession {
             currentSavedSessionName = snapshot.savedSession.savedSessionName
         }
         settleSavedSessionLoad()
+        runtime?.live.notices.sessionDidChange(self, to: snapshot)
     }
 
     /// Publishes the block still streaming, each part on its own.

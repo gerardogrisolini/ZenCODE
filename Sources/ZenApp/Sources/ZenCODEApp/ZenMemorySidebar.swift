@@ -110,7 +110,7 @@ private struct ZenMemorySidebarList: View {
                     ProgressView()
                         .controlSize(.small)
                     Text("Loading…")
-                        .font(.callout)
+                        .font(ZenFonts.text)
                         .foregroundStyle(palette.systemMessage)
                 }
                 .padding(12)
@@ -155,7 +155,7 @@ private struct ZenMemorySidebarList: View {
     private func placeholder(_ text: String, color: Color) -> some View {
         VStack(spacing: 8) {
             Text(text)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(color)
                 .multilineTextAlignment(.center)
             if let status = model.status, status.entryID == nil {
@@ -187,11 +187,11 @@ private struct ZenMemorySearchField: View {
                 .accessibilityHidden(true)
             TextField("Search memory...", text: Binding(get: { model.query }, set: { model.setQuery($0) }))
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .accessibilityLabel("Search memory")
             if let counter = ZenMemoryEntryText.counter(model.count, search: model.listedSearch) {
                 Text(counter)
-                    .font(.subheadline.monospacedDigit())
+                    .font(ZenFonts.small.monospacedDigit())
                     .foregroundStyle(palette.textMuted)
                     .fixedSize()
             }
@@ -239,13 +239,12 @@ private struct ZenMemoryListFooter: View {
         if let error = model.pageError {
             VStack(alignment: .leading, spacing: 6) {
                 Text(ZenTranscriptText.inline(error) ?? "The next entries could not be read.")
-                    .font(.subheadline)
+                    .font(ZenFonts.small)
                     .foregroundStyle(palette.failureMessage)
                 Button("Retry") {
                     model.retryNextPage()
                 }
                 .buttonStyle(.zenGlass)
-                .controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -331,7 +330,7 @@ private struct ZenMemoryEntryCard: View {
                 }
                 .font(ZenFonts.mono)
                 Text(ZenMemoryEntryText.subtitle(of: entry, timeZone: .current))
-                    .font(.subheadline)
+                    .font(ZenFonts.small)
                     .foregroundStyle(palette.textMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -371,7 +370,7 @@ private struct ZenMemoryEntryDetails: View {
                     }
                 }
             }
-            .font(.subheadline)
+            .font(ZenFonts.small)
 
             writes
         }
@@ -412,7 +411,6 @@ private struct ZenMemoryEntryDetails: View {
                 }
             }
             .buttonStyle(.zenGlass)
-            .controlSize(.small)
             .disabled(model.write != nil)
         }
         if let status = model.status, status.entryID == entry.id {
@@ -429,7 +427,7 @@ private struct ZenMemoryStatusText: View {
 
     var body: some View {
         Text(ZenTranscriptText.inline(status.text) ?? "")
-            .font(.subheadline)
+            .font(ZenFonts.small)
             .foregroundStyle(status.isFailure ? palette.failureMessage : palette.statusSuccess)
             .fixedSize(horizontal: false, vertical: true)
     }

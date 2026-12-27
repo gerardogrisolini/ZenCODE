@@ -20,8 +20,9 @@ import ZenCODECore
 /// window in its folder, then its saved sessions.
 struct ZenSidebarProjectGroup: View {
     let window: ZenWorkspaceWindow
+    let live: ZenLiveController
     let project: ZenSidebarProject
-    /// The selected session of the window.
+    /// The session on screen; `nil` when there is none, or it is Live.
     let session: ZenWindowSession?
     /// The filter is not blank.
     let isFiltering: Bool
@@ -44,6 +45,7 @@ struct ZenSidebarProjectGroup: View {
                 let title = openSession.sessionTitle ?? "New session"
                 ZenOpenSessionRow(
                     session: openSession,
+                    live: live,
                     title: title,
                     showsIdentifier: openSession.sessionTitle == nil || (sessionsByTitle[title]?.count ?? 0) > 1,
                     isCurrent: openSession === session,
@@ -63,7 +65,7 @@ struct ZenSidebarProjectGroup: View {
             }
             if project.sessions.isEmpty, project.saved.isEmpty {
                 Text(isFiltering ? "No matching saved sessions" : "No sessions")
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
             }
         } label: {
@@ -87,11 +89,11 @@ struct ZenSidebarProjectGroup: View {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
-                        .font(.callout)
+                        .font(ZenFonts.text)
                         .lineLimit(1)
                     if project.sharesName {
                         Text(path)
-                            .font(.subheadline)
+                            .font(ZenFonts.small)
                             .foregroundStyle(palette.textMuted)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -231,14 +233,14 @@ struct ZenSidebarProjectGroup: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(summary.name)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textPrimary)
                     .fontWeight(isCurrent ? .semibold : .regular)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if isLoaded {
                     Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
+                        .font(ZenFonts.glyph)
                         .foregroundStyle(palette.accent)
                         .accessibilityLabel("Loaded")
                 }
@@ -253,7 +255,7 @@ struct ZenSidebarProjectGroup: View {
                     Text(ZenStatusFormatting.modelDisplayName(modelID))
                 }
             }
-            .font(.subheadline)
+            .font(ZenFonts.small)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -269,9 +271,11 @@ struct ZenSidebarProjectGroup: View {
 
 /// One session of a system window, identified independently of its title.
 /// The current session shows a checkmark; every other one shows a button that
-/// closes it with `/exit`, disabled while the session would refuse the line.
+/// closes it with `/exit`, disabled while the session would refuse the line. A
+/// session that Live guides says so.
 private struct ZenOpenSessionRow: View {
     let session: ZenWindowSession
+    let live: ZenLiveController
     let title: String
     let showsIdentifier: Bool
     let isCurrent: Bool
@@ -289,13 +293,13 @@ private struct ZenOpenSessionRow: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
-                            .font(.callout)
+                            .font(ZenFonts.text)
                             .foregroundStyle(palette.textPrimary)
                             .fontWeight(isCurrent ? .semibold : .regular)
                             .lineLimit(1)
                         if showsIdentifier {
                             Text("Session \(String(session.id.uuidString.prefix(8)))")
-                                .font(.subheadline)
+                                .font(ZenFonts.small)
                                 .foregroundStyle(palette.textMuted)
                         }
                     }
@@ -306,15 +310,22 @@ private struct ZenOpenSessionRow: View {
             }
             .buttonStyle(.plain)
             .help(title)
+            if live.guidedSessionIDs.contains(session.id) {
+                Image(systemName: "waveform")
+                    .font(ZenFonts.glyph)
+                    .foregroundStyle(palette.textMuted)
+                    .accessibilityLabel("Guided by Live")
+                    .help("Guided by Live")
+            }
             if isCurrent {
                 Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
+                    .font(ZenFonts.glyph)
                     .foregroundStyle(palette.accent)
                     .accessibilityLabel("Current session")
             } else {
                 closeButton
             }
-            activity
+            ZenSessionActivityMark(session: session)
         }
     }
 
@@ -325,7 +336,7 @@ private struct ZenOpenSessionRow: View {
         let refuses = session.refusesNow(ZenAppCommands.exit.command)
         return Button(action: close) {
             Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
+                .font(ZenFonts.glyph)
                 .frame(width: 12, height: 12)
         }
         .buttonStyle(.zenGlass(palette.textMuted))
@@ -337,9 +348,15 @@ private struct ZenOpenSessionRow: View {
             ? "Wait for the current line to finish before closing this session"
             : "Close this session (/exit)")
     }
+}
 
-    @ViewBuilder
-    private var activity: some View {
+/// At the end of a session's row: it waits for the operator, or works.
+struct ZenSessionActivityMark: View {
+    let session: ZenWindowSession
+
+    @Environment(\.zenPalette) private var palette
+
+    var body: some View {
         if session.pendingRequest != nil {
             Image(systemName: "exclamationmark.bubble")
                 .foregroundStyle(palette.accent)

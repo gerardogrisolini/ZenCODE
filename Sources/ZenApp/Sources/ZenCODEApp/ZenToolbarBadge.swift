@@ -50,10 +50,10 @@ struct ZenUnreadCountBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .bold).monospacedDigit())
+            .font(ZenFonts.glyph.monospacedDigit())
             .foregroundStyle(palette.surface)
             .padding(.horizontal, 4)
-            .frame(minWidth: 14, minHeight: 14)
+            .frame(minWidth: 16, minHeight: 16)
             .background(palette.accent, in: Capsule())
             .fixedSize()
             .accessibilityHidden(true)

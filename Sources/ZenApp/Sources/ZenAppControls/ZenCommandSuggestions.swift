@@ -223,10 +223,10 @@ struct ZenCommandSuggestionList: View {
     private func row(_ suggestion: ZenSuggestionRow, isHighlighted: Bool) -> some View {
         HStack(spacing: 10) {
             Text(suggestion.title)
-                .font(.callout.weight(.medium))
+                .font(ZenFonts.text.weight(.medium))
                 .foregroundStyle(palette.accent)
             Text(suggestion.summary)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.suggestion)
                 .lineLimit(1)
                 .truncationMode(.tail)

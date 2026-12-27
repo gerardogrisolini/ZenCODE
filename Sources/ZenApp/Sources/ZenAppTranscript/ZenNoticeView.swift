@@ -75,10 +75,10 @@ public struct ZenWorkflowNoticeView: View {
             Image(systemName: icon)
                 .foregroundStyle(iconColor)
             Text(AttributedString.zen(runs(for: text)))
-                .font(.callout)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(ZenFonts.text)
     }
 
     private func runs(for text: String) -> [ZenTextRun] {

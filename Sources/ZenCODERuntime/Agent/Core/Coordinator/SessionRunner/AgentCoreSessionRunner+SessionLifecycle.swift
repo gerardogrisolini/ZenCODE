@@ -401,6 +401,18 @@ extension AgentCoreSessionRunner {
                 try await updateSessionOptions(configuration: configuration)
                 return
             }
+            // The first typed prompt locks the response language, which changes
+            // the system prompt alone. A live session takes it in place: a new
+            // one would close its voice.
+            if existing.matchesRuntime(configuration),
+               existing.dynamicContext == configuration.dynamicContext,
+               existing.cacheKey == configuration.cacheKey,
+               existing.sessionRevision == configuration.sessionRevision,
+               existing.allowedToolNames == configuration.allowedToolNames,
+               await backend.holdsLiveSession(id: configuration.sessionID) {
+                try await updateSessionOptions(configuration: configuration)
+                return
+            }
         }
         try await createSession(configuration: configuration)
     }

@@ -71,7 +71,7 @@ public struct ZenFileChangeSummaryView: View {
         }
         runs.append(ZenTextRun(text: String(remaining), color: palette.fileHint))
         return Text(AttributedString.zen(runs))
-            .font(.subheadline)
+            .font(ZenFonts.mono)
     }
 }
 

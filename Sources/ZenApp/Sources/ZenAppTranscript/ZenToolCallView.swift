@@ -133,7 +133,7 @@ struct ZenToolCallDetailsView: View {
         let parts = [action, title == call.name ? nil : title].compactMap(\.self)
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))
-                .font(.subheadline.weight(.semibold))
+                .font(ZenFonts.mono.weight(.semibold))
                 .foregroundStyle(palette.toolLabel)
         }
     }
@@ -181,7 +181,7 @@ struct ZenToolCallDetailsView: View {
                 }
                 if items.count > 100 {
                     Text("… \(items.count - 100) more")
-                        .font(.subheadline)
+                        .font(ZenFonts.mono)
                         .foregroundStyle(palette.textMuted)
                 }
             }

@@ -67,7 +67,7 @@ public struct ZenChoicePopover: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(state.title)
-                .font(.title3.weight(.semibold))
+                .font(ZenFonts.title)
                 .foregroundStyle(palette.textPrimary)
             searchField
             list
@@ -102,7 +102,7 @@ public struct ZenChoicePopover: View {
                 .foregroundStyle(palette.textMuted)
             TextField("Search", text: $state.query)
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.textPrimary)
                 .focused($focus, equals: .search)
                 .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in
@@ -133,14 +133,14 @@ public struct ZenChoicePopover: View {
                 LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
                     if state.visibleItems.isEmpty {
                         Text(state.items.isEmpty ? "No selectable items." : "No matches.")
-                            .font(.callout)
+                            .font(ZenFonts.text)
                             .foregroundStyle(palette.textMuted)
                             .padding(8)
                     }
                     ForEach(state.sections) { section in
                         if let title = section.title {
                             Text(title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(ZenFonts.small.weight(.semibold))
                                 .foregroundStyle(palette.textMuted)
                                 .padding(.horizontal, 8)
                                 .padding(.top, section.id == 0 ? 0 : 8)
@@ -223,18 +223,18 @@ public struct ZenChoicePopover: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textPrimary)
                 if let detail = item.detail, !detail.isEmpty {
                     Text(detail)
-                        .font(.subheadline)
+                        .font(ZenFonts.small)
                         .foregroundStyle(palette.textSecondary)
                 }
             }
             Spacer(minLength: 8)
             if item.isCurrent {
                 Text("current")
-                    .font(.subheadline.weight(.medium))
+                    .font(ZenFonts.small.weight(.medium))
                     .foregroundStyle(palette.accent)
             }
         }
@@ -273,7 +273,7 @@ public struct ZenChoicePopover: View {
     private var footer: some View {
         HStack(spacing: 10) {
             Text(hint)
-                .font(.subheadline)
+                .font(ZenFonts.small)
                 .foregroundStyle(palette.textMuted)
                 .lineLimit(2)
             Spacer(minLength: 8)

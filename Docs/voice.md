@@ -72,9 +72,10 @@ These models are not supported as live models:
 
 `/voice` works with every agent profile and is available while a prompt is
 running. It exists only in the interactive terminal and in the macOS app, where
-one live voice follows the session on screen (see [app.md](app.md#voice)): it is
-not a Telegram command, and `zen -p`, `--jsonl` and ACP do not have it. Outside
-the interactive terminal, `/voice on` says
+one live voice follows the session on screen (see [app.md](app.md#voice)). While
+[Live](app.md#live) runs, the voice stays on it, and the other sessions refuse
+`/voice`. It is not a Telegram command, and `zen -p`, `--jsonl` and ACP do not
+have it. Outside the interactive terminal, `/voice on` says
 `ZenCODE: /voice is available only in the interactive terminal.` `Esc` stops the
 spoken answer.
 
@@ -118,15 +119,22 @@ does not start again by itself: not after `/sessions new` or
 loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
-between does not cancel the choice, even if you enable text-to-speech. A live
-voice that paused itself is not stopped: it is still on and `/voice resume` is
-enough.
+between does not cancel the choice, even if you enable text-to-speech. In the
+app, starting [Live](app.md#live) turns voice on too, until Live stops: then a
+`/voice off` given before still holds, and one given in Live, like an error of
+its voice, holds for the live session the voice goes back to or, on a text
+model, for the model Live ran on. A live voice that paused itself is not
+stopped: it is still on and `/voice resume` is enough. In
+the app, a voice paused before Live, or in Live, also comes back paused when
+Live stops, unless the session on screen uses a text model (see
+[Live and the voice](app.md#live-and-the-voice)).
 
 Live voice belongs to the current terminal session; in the app, one live voice
-serves the whole app (see [app.md](app.md#voice)). It does not depend on the
-active agent and stays on across `/agents` and `/sessions` switches while the
-model is live. It ends with `/voice off` or `/exit`. It is never saved, so every
-new `zen` starts live voice again by itself when its model is live, and a
+serves the whole app (see [app.md](app.md#voice)), and while
+[Live](app.md#live) runs it stays on Live. It does not depend on the active
+agent and stays on across `/agents` and `/sessions` switches while the model is
+live. It ends with `/voice off` or `/exit`. It is never saved, so every new
+`zen` starts live voice again by itself when its model is live, and a
 `/voice off` is forgotten.
 
 ### What the interface shows
@@ -373,6 +381,7 @@ with a Gemini Live model at a `/think` level of `low` or higher (see
 Tool calls for typed prompts use the usual tool lines. A prompt typed while a
 voice answer is running waits for it to end. If that answer lasts more than 30
 seconds, the prompt fails with `The live voice answer is still running; send the prompt again when it ends.`
+The voice answer goes on: the model did not receive the prompt.
 
 Voice turns appear in the chat like typed turns, as they happen: what you said
 as your prompt, the provider's spoken answer as assistant text, its reasoning
@@ -383,7 +392,8 @@ also when it is JSON.
 
 A voice turn is a chat turn in everything else too:
 
-- It is kept in the session history and saved with the session. A saved session
+- It is kept in the session history and saved with the session (the
+  [Live](app.md#live) session of the macOS app is never saved). A saved session
   that you load shows the voice turns like the typed ones (the phrase you said,
   the answer, the tool calls with their result), and they enter the checkpoint
   tree. A known limit: a voice turn without a phrase of yours, because the model
@@ -411,7 +421,9 @@ live model's instructions add that every agent it creates needs a profile with a
 text-model binding. How it delegates follows its profile, as for any session:
 the Assistant hands each request to a
 [delegated coordinator](agents.md#delegated-coordinator), every other session
-delegates by name (see [Sub-Agents](agents.md#sub-agents)).
+delegates by name (see [Sub-Agents](agents.md#sub-agents)). [Live](app.md#live)
+in the macOS app is the exception: it has no sub-agents, and delegates to the
+sessions of the app.
 Attachments are rejected with `Live models do not accept attachments.`
 
 
@@ -583,7 +595,11 @@ normally absent).
 - Live voice never writes microphone audio or the provider's spoken answers to
   disk.
 - Transcribed prompts and live voice turns are part of the conversation, like
-  typed prompts, and are saved with the session.
+  typed prompts, and are saved with the session, except in
+  [Live](app.md#live), which is never saved.
+- [Live](app.md#live), in the macOS app, also sends the provider of its model
+  what it reads in your other sessions, even when they use another provider
+  (see [What Live sends to the provider](app.md#what-live-sends-to-the-provider)).
 - A Telegram voice note is downloaded to a private temporary file (mode `0600`)
   that is deleted after transcription. On Linux it is decoded into a private
   temporary directory (mode `0700`), deleted when the transcription ends,

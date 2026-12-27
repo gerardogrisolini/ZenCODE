@@ -9,6 +9,7 @@
 //  choices.
 //
 
+import AppKit
 import Foundation
 import SwiftUI
 import ZenAppTheme
@@ -70,7 +71,7 @@ enum ZenConsentKeyAction: Equatable {
     /// ← or →: moves the focus by `delta`.
     case moveFocus(by: Int)
     /// Any other key, Space included: typing meant for the composer. It
-    /// restarts the grace period (``ZenConsentGuard/noteTyping()``) and is
+    /// restarts the grace period (``ZenConsentGuard/hold()``) and is
     /// not handled.
     case typing
 
@@ -156,10 +157,11 @@ struct ZenConsentContent: Equatable {
 /// choose, as in the terminal. The sheet answers once.
 ///
 /// Return and clicks are ignored for 0.5 s after the sheet appears, after
-/// its request changes, and after any key it does not handle (a typist must
-/// pause before Return answers), and key repeats always are, so a keystroke
-/// meant for the composer cannot approve a call; the focused button looks
-/// disabled meanwhile. Esc denies at once (``ZenConsentGuard``).
+/// its request changes, after its window becomes the key one, and after any
+/// key it does not handle (a typist must pause before Return answers), and key
+/// repeats always are, so a keystroke meant for the composer or for another
+/// app cannot approve a call; the focused button looks disabled meanwhile. Esc
+/// denies at once (``ZenConsentGuard``).
 public struct ZenConsentSheet: View {
     @Environment(\.zenPalette) private var palette
     private let request: AgentToolAuthorizationRequest
@@ -225,7 +227,7 @@ public struct ZenConsentSheet: View {
         // again and the key goes on unhandled.
         .onKeyPress(phases: [.down, .repeat]) { press in
             if ZenConsentKeyAction(press.key) == .typing {
-                noteTyping()
+                holdForGracePeriod()
             }
             return .ignored
         }
@@ -242,6 +244,12 @@ public struct ZenConsentSheet: View {
             restartGracePeriod()
             focusedChoice = .defaultChoice
             isFocused = true
+        }
+        // The notification comes before the window gets any key; the environment
+        // (`appearsActive`) says it only with the next update. Another window
+        // that becomes the key one holds the sheet too, which is harmless.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            holdForGracePeriod()
         }
         .task(id: graceGeneration) {
             isArmed = consentGuard.isArmed
@@ -266,10 +274,10 @@ public struct ZenConsentSheet: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(content.title)
-                    .font(.title3.weight(.semibold))
+                    .font(ZenFonts.title)
                     .foregroundStyle(palette.permissionTitle)
                 Text(content.question)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textSecondary)
             }
         }
@@ -307,7 +315,7 @@ public struct ZenConsentSheet: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Text("Return: \(focusedChoice.title) · Esc: Deny")
-                .font(.subheadline)
+                .font(ZenFonts.small)
                 .foregroundStyle(palette.permissionMetadata)
             Spacer(minLength: 12)
             ForEach(ZenConsentChoice.allCases) { choice in
@@ -338,8 +346,8 @@ public struct ZenConsentSheet: View {
         disarmForGracePeriod()
     }
 
-    private func noteTyping() {
-        consentGuard.noteTyping()
+    private func holdForGracePeriod() {
+        consentGuard.hold()
         disarmForGracePeriod()
     }
 
@@ -362,8 +370,6 @@ public struct ZenConsentSheet: View {
 private struct ZenConsentCommandText: View {
     let line: AttributedString
 
-    /// The line height of ``ZenFonts/mono`` (15 points at the callout size).
-    @ScaledMetric(relativeTo: .callout) private var lineHeight: CGFloat = 15
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
@@ -375,7 +381,7 @@ private struct ZenConsentCommandText: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: ZenConsentContent.commandHeight(contentHeight: contentHeight, lineHeight: lineHeight))
+        .frame(height: ZenConsentContent.commandHeight(contentHeight: contentHeight, lineHeight: ZenFonts.monoLineHeight))
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, height in
             contentHeight = height
         }

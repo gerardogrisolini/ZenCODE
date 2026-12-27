@@ -28,9 +28,9 @@ enum ZenConsentTrigger: Equatable, Sendable {
 /// default, Return chooses and Esc denies. On top of them:
 /// - Return and clicks answer only once the grace period
 ///   (``defaultGracePeriod``, 0.5 s) has passed since the sheet appeared,
-///   since its request changed, or since the last key it does not handle
-///   (``noteTyping()``); earlier ones are ignored, so a typist must pause
-///   before Return answers.
+///   since its request changed, or since the last key it does not handle or
+///   its window became the key one (``hold()``); earlier ones are ignored, so
+///   a typist must pause before Return answers.
 /// - Key repeats never answer, whenever they arrive.
 /// - Esc denies at once, even during the grace period.
 /// - The sheet answers once per request.
@@ -42,7 +42,7 @@ struct ZenConsentGuard {
     let gracePeriod: Duration
     private let now: @Sendable () -> ContinuousClock.Instant
     /// When the grace period last started: the sheet appeared, changed
-    /// request, or received a key it does not handle.
+    /// request, or was held (``hold()``).
     private(set) var presentedAt: ContinuousClock.Instant
     /// Whether the sheet has answered its request.
     private(set) var hasDecided = false
@@ -67,9 +67,10 @@ struct ZenConsentGuard {
     }
 
     /// The sheet received a key it does not handle (typing meant for the
-    /// composer): the grace period starts again, so Return answers only
-    /// after a pause of ``gracePeriod``. The answer, if any, stays.
-    mutating func noteTyping() {
+    /// composer), or its window became the key one (a Return typed in another
+    /// app may land on it): the grace period starts again, so Return answers
+    /// only after a pause of ``gracePeriod``. The answer, if any, stays.
+    mutating func hold() {
         presentedAt = now()
     }
 

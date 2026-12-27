@@ -29,17 +29,19 @@ import ZenCODECore
 /// host's runner and on the runner of every session, and every open session
 /// shows it. It is never persisted: each launch starts in the default mode.
 ///
-/// Live voice (`/voice`) is app-wide too: one ``VoiceModeSession`` (one
-/// microphone) for every session, with one state (``voiceState``) that every
-/// session shows. It follows the active session (``activeVoiceWindowID``), the
-/// last one that the window showed (``windowDidBecomeActive(_:)``) or that ran
-/// `/voice`, and runs while that session's model is a live voice model; the
-/// other sessions get none of it. It is never persisted: each launch starts
-/// with live voice off.
+/// Live voice (`/voice`) is app-wide too: one microphone, with one state
+/// (``voiceState``) that every session shows. It follows the active session
+/// (``activeVoiceWindowID``), the last one that the window showed
+/// (``windowDidBecomeActive(_:)``) or that ran `/voice`, and runs while that
+/// session's model is a live voice model; the other sessions get none of it.
+/// While Live runs it stays on the Live session. It is never persisted: each
+/// launch starts with live voice off.
 ///
 /// The app has one window (``ZenWorkspaceWindow``), which hosts every session;
 /// what the runtime calls a window is one session of it
-/// (``ZenWindowSession``).
+/// (``ZenWindowSession``). The Live session (``live``) is not one of them: it
+/// runs on a host of its own, so no other session has its tools, and shares
+/// only the access mode and live voice with them.
 @MainActor
 @Observable
 public final class ZenAppRuntime {
@@ -52,6 +54,15 @@ public final class ZenAppRuntime {
     public private(set) var shell: ChatShellSnapshot
     /// The projects the app knows, and their saved sessions.
     public let projects: ZenProjectRegistry
+    /// The live models the app can talk with.
+    public let liveModels: ZenLiveModels
+    /// The Live session of the app.
+    public let live: ZenLiveController
+    /// What the `sessions.*` tools of Live do.
+    @ObservationIgnored let liveTools = ZenLiveSessionTools()
+    /// The container of the app's window, which registers itself; whoever
+    /// opened the window owns it.
+    @ObservationIgnored weak var workspaceWindow: ZenWorkspaceWindow?
     /// ``shutdown()`` ran.
     public internal(set) var isShutDown = false
     /// The app's access mode for `local.exec` and the destructive direct
@@ -74,7 +85,7 @@ public final class ZenAppRuntime {
     /// How the worktree of a `--worktree` launch is closed before the app
     /// quits; `nil` without one. Its decision shuts this runtime down first.
     public private(set) var worktreeClosure: ZenWorktreeClosure?
-    /// The session's state, from its stream.
+    /// The state of voice mode, as the voice context last published it.
     var voiceSessionState = VoiceModeSessionState.off
     /// Whether the controller plays a spoken answer, as it last reported.
     var isVoiceSpeaking = false
@@ -85,7 +96,7 @@ public final class ZenAppRuntime {
     /// runner follows (``ZenWindowSession/runner``, the sibling each slot
     /// runs its sessions on).
     @ObservationIgnored let runner: AgentCoreSessionRunner
-    /// The open sessions, in the order they opened.
+    /// The open sessions, in the order they opened, without the Live one.
     var windows: [ZenWindowSession] = []
     @ObservationIgnored var workspaceOpenings: [String: Int] = [:]
     @ObservationIgnored var sessionsClosing = 0
@@ -110,7 +121,9 @@ public final class ZenAppRuntime {
     @ObservationIgnored let cronCommand = ChannelCronCommand()
     /// The sessions that became active, the most recent last.
     @ObservationIgnored private var voiceActivations: [UUID] = []
-    @ObservationIgnored var voiceStateObservation: Task<Void, Never>?
+    /// The Live session voice mode stays on, from when Live gets it until it
+    /// stops; `nil` otherwise.
+    @ObservationIgnored private var liveVoiceID: UUID?
     @ObservationIgnored var voiceUpdateObservation: Task<Void, Never>?
 
     /// `true` once the provider-key migration ran in this process.
@@ -215,12 +228,16 @@ public final class ZenAppRuntime {
     ///   - openExternal: Opens a file or URL for `/open`.
     ///   - opensLaunchWorkspace: Whether ``launchWorkspace`` is the working
     ///     directory of `configuration`; `false` leaves it `nil`.
+    ///   - makeVoiceSession: A new voice mode, one for the app and one for each
+    ///     start of Live; those with a controller of their own need no
+    ///     microphone.
     public init(
         configuration: AgentConfiguration,
         featureRuntime: SwiftFeatureRuntime?,
         userHomeDirectoryURL: URL?,
         openExternal: @escaping @Sendable (ChatOpenTarget) async throws -> Void,
-        opensLaunchWorkspace: Bool = true
+        opensLaunchWorkspace: Bool = true,
+        makeVoiceSession: @escaping @Sendable () -> VoiceModeSession = { VoiceModeSession() }
     ) async {
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let runner = ChatSessionRuntimeFactory.makeSessionRunner(
@@ -243,12 +260,13 @@ public final class ZenAppRuntime {
         )
         let shell = await sessionHost.shellSnapshot
         let accessMode = await runner.localExecAccessMode()
-        let voiceSession = VoiceModeSession()
-        let voice = await ZenAppVoice(session: voiceSession)
-        let voiceStates = await voiceSession.stateUpdates()
+        let voice = await ZenAppVoice(makeSession: makeVoiceSession)
         let projects = ZenProjectRegistry(directoryURL: ZenProjectRegistry.defaultDirectoryURL)
         await projects.reload()
         self.projects = projects
+        let liveModels = ZenLiveModels(environment: environment)
+        self.liveModels = liveModels
+        self.live = ZenLiveController(models: liveModels)
         self.launchWorkspace = opensLaunchWorkspace ? configuration.workingDirectory : nil
         self.sessionHost = sessionHost
         self.authorizer = authorizer
@@ -264,8 +282,13 @@ public final class ZenAppRuntime {
                 shutdown: { [weak self] in await self?.shutdown() }
             )
         }
+        live.runtime = self
+        liveTools.runtime = self
+        live.toolHandler = { [liveTools] call in await liveTools.run(call) }
         observeShell()
-        observeVoice(states: voiceStates)
+        observeVoice()
+        // In the background: the launch does not wait for the check.
+        liveModels.refresh()
     }
 
     private func observeShell() {
@@ -293,8 +316,13 @@ public final class ZenAppRuntime {
     /// for the first line. The session starts clean, as a first launch of the
     /// app on `workspace` would: from the defaults of that folder's project
     /// (its default agent, unless the launch asked for one), never from the
-    /// selection of another session.
-    public func openWindow(workspace: URL) async throws -> ZenWindowSession {
+    /// selection of another session. `agent` and the model `modelID` replace
+    /// those defaults, as `/agents` and `/models` would.
+    public func openWindow(
+        workspace: URL,
+        agent: AgentProfile? = nil,
+        modelID: String? = nil
+    ) async throws -> ZenWindowSession {
         guard !isShutDown else { throw ChatSessionHostError.shutDown }
         let path = Self.workspacePath(workspace)
         guard canOpenWorkspace(at: path) else { throw MenuWorktreeError.closing }
@@ -308,7 +336,12 @@ public final class ZenAppRuntime {
             worktreeOperationDidEnd()
             evaluateMenuWorktreeClosures()
         }
-        let window = try await ZenWindowSession.open(runtime: self, workspace: workspace)
+        let window = try await ZenWindowSession.open(
+            runtime: self,
+            workspace: workspace,
+            agent: agent,
+            modelID: modelID
+        )
         guard !isShutDown else {
             await window.close()
             throw ChatSessionHostError.shutDown
@@ -351,11 +384,14 @@ public final class ZenAppRuntime {
     func windowDidClose(_ window: ZenWindowSession) {
         sessionsClosing -= 1
         windows.removeAll { $0 === window }
-        voiceActivations.removeAll { $0 == window.id }
-        let fallback = voiceActivations.last.flatMap { id in windows.first { $0.id == id } }
-        voice.sink.post(.windowClosed(window.voiceHost, fallback: fallback?.voiceHost))
+        voice.sink.post(.windowClosed(window.voiceHost, fallbacks: voiceFallbacks(closing: window)))
         worktreeOperationDidEnd()
         evaluateMenuWorktreeClosures()
+    }
+
+    /// Every open session: the windows and, while it runs, the Live one.
+    var openSessions: [ZenWindowSession] {
+        windows + [live.session].compactMap(\.self)
     }
 
     // MARK: - Voice mode
@@ -365,22 +401,58 @@ public final class ZenAppRuntime {
     /// session stops, and `window`'s model decides whether it starts again.
     /// The UI calls it whenever the app's window becomes the key one or shows
     /// another session; nothing happens for the session live voice follows
-    /// already, for a closed one, and after ``shutdown()``. Returns at once;
-    /// the switch runs in the order it was asked, after the voice work asked
-    /// before it.
+    /// already, for a closed one, and after ``shutdown()``. While Live runs
+    /// live voice stays on it: the activation only tells where it goes back
+    /// to. Returns at once; the switch runs in the order it was asked, after
+    /// the voice work asked before it.
     public func windowDidBecomeActive(_ window: ZenWindowSession) {
-        guard !isShutDown, !window.isClosed, windows.contains(where: { $0 === window }) else { return }
+        guard !isShutDown, !window.isClosed, openSessions.contains(where: { $0 === window }) else { return }
         noteVoiceActivation(of: window)
+        guard liveVoiceID == nil || liveVoiceID == window.id else { return }
         voice.sink.post(.activate(window.voiceHost))
     }
 
     /// Runs `line`, a `/voice` line of `window`: the window becomes the one
     /// voice mode follows first, then the session runs the command. Returns
-    /// once it ran.
+    /// once it ran. While Live runs, the line of another session changes
+    /// nothing and says so.
     func runVoiceCommand(_ line: String, from window: ZenWindowSession) async {
         guard !isShutDown, !window.isClosed else { return }
+        guard liveVoiceID == nil || liveVoiceID == window.id else {
+            await window.appendLocal(.local(
+                text: "Live is using the voice. Stop Live first to use /voice here.",
+                isFailure: true
+            ))
+            return
+        }
         noteVoiceActivation(of: window)
         await voice.sink.perform(.command(line, host: window.voiceHost))
+    }
+
+    /// Live started with `session`: voice mode follows it from now on.
+    func liveSessionDidStart(_ session: ZenWindowSession) {
+        noteVoiceActivation(of: session)
+        liveVoiceID = session.id
+        voice.sink.post(.liveDidStart(session.voiceHost))
+    }
+
+    /// Moves voice mode from `session`, the Live one, back to the most recent
+    /// active session, and returns once it did: live voice that loses its
+    /// session first would take it for a failure. Whether it runs there is
+    /// decided in the voice context (``ZenAppVoice/liveWillEnd(_:fallbacks:)``).
+    func liveSessionWillEnd(_ session: ZenWindowSession) async {
+        // `perform` posts before it suspends: a session shown from here on
+        // takes the voice after Live gave it back.
+        liveVoiceID = nil
+        await voice.sink.perform(.liveWillEnd(session.voiceHost, fallbacks: voiceFallbacks(closing: session)))
+    }
+
+    /// Forgets the activations of `window`, which closes; the active sessions
+    /// left, the most recent first.
+    private func voiceFallbacks(closing window: ZenWindowSession) -> [ZenWindowVoiceHost] {
+        voiceActivations.removeAll { $0 == window.id }
+        let open = openSessions.filter { !$0.isClosed }
+        return voiceActivations.reversed().compactMap { id in open.first { $0.id == id }?.voiceHost }
     }
 
     private func noteVoiceActivation(of window: ZenWindowSession) {
@@ -388,16 +460,8 @@ public final class ZenAppRuntime {
         voiceActivations.append(window.id)
     }
 
-    /// Follows the session's state and what the voice context reports.
-    private func observeVoice(states: AsyncStream<VoiceModeSessionState>) {
-        voiceStateObservation = Task { [weak self] in
-            for await state in states {
-                guard let self else { return }
-                if self.voiceSessionState != state {
-                    self.voiceSessionState = state
-                }
-            }
-        }
+    /// Follows what the voice context reports.
+    private func observeVoice() {
         let updates = voice.sink.updates
         voiceUpdateObservation = Task { [weak self] in
             for await update in updates {
@@ -407,9 +471,12 @@ public final class ZenAppRuntime {
                     if self.isVoiceSpeaking != isSpeaking {
                         self.isVoiceSpeaking = isSpeaking
                     }
-                case let .activeWindow(id):
-                    if self.activeVoiceWindowID != id {
-                        self.activeVoiceWindowID = id
+                case let .mode(state, windowID):
+                    if self.voiceSessionState != state {
+                        self.voiceSessionState = state
+                    }
+                    if self.activeVoiceWindowID != windowID {
+                        self.activeVoiceWindowID = windowID
                     }
                 }
             }

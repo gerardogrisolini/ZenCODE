@@ -204,6 +204,13 @@ extension AgentCoreBackend {
         return backend is RealtimeGenerationClient
     }
 
+    /// Whether the active backend is a live client that holds the session
+    /// `id`. Unlike ``supportsRealtimeVoice()`` it never resolves a backend, so
+    /// a turn that ends during a shutdown or a model change creates none.
+    func holdsLiveSession(id: String) async -> Bool {
+        await (activeBackend as? RealtimeGenerationClient)?.snapshotSession(id: id) != nil
+    }
+
     private func ensureSessionExists(
         sessionID: String,
         backend: any AgentRuntimeBackend

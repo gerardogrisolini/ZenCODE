@@ -38,16 +38,20 @@ import ZenCODECore
 /// what a click does and enabled only while voice mode is on, runs
 /// `/voice pause` or `/voice resume`. Like the items below them they run
 /// the command in the key window, with its conversation selected first
-/// (``ZenWindowSession/run(_:)``), and have no shortcut.
+/// (``ZenWindowSession/run(_:)``), and have no shortcut. Both are disabled
+/// while Live keeps the voice from the session on screen
+/// (``ZenWorkspaceWindow/isVoiceHeldByLive``).
 ///
 /// The File menu has no New Window item: the app has one window, which works
 /// on several projects, added by its Add Project button
 /// (``ZenFolderPanel/addProject(to:)``). New Session and New Session with
 /// Worktree need the folder they open in
 /// (``ZenWorkspaceWindow/newSessionWorkspace``). File > Close Session
-/// runs `/exit` in the key window's selected session, as if it were typed, so
+/// runs `/exit` in the session the key window shows, as if it were typed, so
 /// it is refused while a turn runs; it has no shortcut, ⌘W stays the system's
-/// Close Window.
+/// Close Window. With Live on screen the commands act on it, so Close Session
+/// stops it, and Agents, Models, Tools, and Tasks, which Live does not have,
+/// are disabled.
 ///
 /// The commands exist before the window, so they give the launcher the action
 /// that opens it (``ZenAppLauncher/showWindow``).
@@ -98,6 +102,9 @@ struct ZenMenuCommands: Commands {
         }
 
         CommandMenu("Session") {
+            let isLiveOrMissing = session?.isLive != false
+            // Live keeps the voice: `/voice` elsewhere would only be refused.
+            let lacksVoice = session == nil || workspaceWindow?.isVoiceHeldByLive == true
             Button("Stop") {
                 session?.stop()
             }
@@ -132,7 +139,7 @@ struct ZenMenuCommands: Commands {
                     session?.run(isOn ? ZenSessionCommand.voiceOn : ZenSessionCommand.voiceOff)
                 }
             ))
-            .disabled(session == nil)
+            .disabled(lacksVoice)
 
             Button(session?.voiceState.isPaused == true ? "Resume Voice" : "Pause Voice") {
                 guard let session else { return }
@@ -140,26 +147,30 @@ struct ZenMenuCommands: Commands {
                     session.voiceState.isPaused ? ZenSessionCommand.voiceResume : ZenSessionCommand.voicePause
                 )
             }
-            .disabled(session?.voiceState.isOn != true)
+            .disabled(lacksVoice || session?.voiceState.isOn != true)
 
             Divider()
 
             Group {
                 Button("Agents…") { session?.run(ZenSessionCommand.agents) }
+                    .disabled(isLiveOrMissing)
 
                 Divider()
 
                 Button("Models…") { session?.run(ZenSessionCommand.models) }
+                    .disabled(isLiveOrMissing)
                 Button("Thinking…") { session?.run(ZenSessionCommand.thinking) }
 
                 Divider()
 
                 Button("Tools…") { session?.run(ZenSessionCommand.tools) }
+                    .disabled(isLiveOrMissing)
                 Button("Skills…") { session?.run(ZenSessionCommand.skills) }
 
                 Divider()
 
                 Button("Tasks") { session?.run(ZenSessionCommand.tasks) }
+                    .disabled(isLiveOrMissing)
                 Button("Changes") { session?.run(ZenSessionCommand.changes) }
                 Button("Undo Changes") { session?.run(ZenSessionCommand.undo) }
 

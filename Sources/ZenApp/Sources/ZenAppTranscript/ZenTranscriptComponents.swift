@@ -74,7 +74,7 @@ struct ZenStreamingIndicator: View {
 
     var body: some View {
         Image(systemName: "ellipsis")
-            .font(.callout.weight(.semibold))
+            .font(ZenFonts.text.weight(.semibold))
             .foregroundStyle(color ?? palette.accent)
             .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
             .accessibilityLabel("Streaming")
@@ -96,7 +96,7 @@ struct ZenToolStatusGlyph: View {
                     .symbolEffect(.pulse, options: .repeat(.continuous))
             } else {
                 Text(status.glyph)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .fontWeight(.bold)
             }
         }
@@ -128,7 +128,7 @@ public struct ZenDisclosureChevron: View {
 
     public var body: some View {
         Image(systemName: "chevron.right")
-            .font(.caption2.weight(.bold))
+            .font(ZenFonts.glyph)
             .foregroundStyle(palette.textMuted)
             .rotationEffect(.degrees(isExpanded ? 90 : 0))
             .frame(width: 12)
@@ -149,7 +149,7 @@ struct ZenShowMoreButton: View {
             Text(isShowingAll
                 ? "Show less"
                 : "Show \(hiddenLineCount) more line\(hiddenLineCount == 1 ? "" : "s")")
-                .font(.subheadline.weight(.medium))
+                .font(ZenFonts.mono.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)
@@ -176,7 +176,7 @@ struct ZenDetailLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.subheadline.weight(.semibold))
+            .font(ZenFonts.mono.weight(.semibold))
             .foregroundStyle(palette.toolLabel)
     }
 }

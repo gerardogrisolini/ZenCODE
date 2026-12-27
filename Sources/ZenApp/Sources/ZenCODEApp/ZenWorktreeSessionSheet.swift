@@ -27,13 +27,13 @@ struct ZenWorktreeSessionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("New Session with Worktree")
-                .font(.headline)
+                .font(ZenFonts.title)
             Text(verbatim: "Enter the name of the worktree to create or reuse in \(request.repository.lastPathComponent).")
-                .font(.callout)
+                .font(ZenFonts.text)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Worktree name", text: $request.name)
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .glassEffect(.regular, in: .rect(cornerRadius: 10))
@@ -42,7 +42,7 @@ struct ZenWorktreeSessionSheet: View {
                 .onSubmit { confirm() }
             if let error = blockedMessage ?? request.errorMessage {
                 Text(error)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
             }

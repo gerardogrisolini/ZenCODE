@@ -162,7 +162,7 @@ struct ZenWorktreeClosureView: View {
                     .font(.system(size: 36))
                     .foregroundStyle(palette.accent)
                 Text(verbatim: "Worktree \(worktree.name)")
-                    .font(.title3.weight(.semibold))
+                    .font(ZenFonts.title)
                     .foregroundStyle(palette.textPrimary)
                 Text(verbatim: ZenWindowRoot.abbreviatedPath(of: worktree.directory))
                     .font(ZenFonts.mono)
@@ -172,12 +172,12 @@ struct ZenWorktreeClosureView: View {
             }
             if inspection?.hasUncommittedChanges == true {
                 Text("Uncommitted changes will be committed first")
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
             }
             if let loadFailure = closure.loadFailure {
                 Text(verbatim: loadFailure)
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.failureMessage)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
@@ -185,7 +185,7 @@ struct ZenWorktreeClosureView: View {
             }
             if !closure.canModifyWorktree {
                 Text("Wait for the current worktree operation to finish before merging or removing.")
-                    .font(.callout)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(.center)
             }
@@ -226,7 +226,7 @@ struct ZenWorktreeClosureView: View {
                 .controlSize(.large)
                 .tint(palette.accent)
             Text(verbatim: Self.progressText(for: action))
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.textMuted)
         }
         .padding(.vertical, 24)

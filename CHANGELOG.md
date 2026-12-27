@@ -18,15 +18,38 @@ Release tags follow the strict `vX.Y.Z` contract described in
   project unless another folder with the same name uses them, and never deletes
   the folder, its saved sessions, or its memory. See "Projects" in
   `Docs/app.md`.
+- **macOS app:** **Live** is a voice session that drives the other sessions of
+  the app: the `Assistant`, on a live model, opens sessions in your projects,
+  sends them prompts, reads their answers, answers as you say the menus and
+  questions of their turns and of what it sends, and tells you when they finish
+  or need you. Only you approve consents. Its row is in the sidebar when a live
+  model is configured. What it reads in your sessions goes to the provider of
+  its model. See "Live" in `Docs/app.md`.
 
 ### Changed
 
-- **macOS app:** the text has one size across the app, the one of the file-change
-  summary, and hints, labels, and counters are one point smaller (they were two
-  or three). Markdown headings are smaller, in proportion to the text.
+- **macOS app:** the text is larger. The conversation has one size, 14 points,
+  for everything it shows: prompts, answers with their headings, reasoning, code,
+  tool calls, cards, labels, the composer, and the status line. The sidebars, the
+  popovers, and the dialogs use the same size, with 13 points for their secondary
+  lines. The `Tasks`, `Sub-Agents`, and context compaction cards and the status
+  line are in the system font, no longer partly monospaced.
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
   terminal for inline code, headings, links, and code blocks, instead of one
   gray, and is no longer in italics, here and in the sub-agent card.
+- **macOS app:** a task in the `Tasks` card no longer repeats its open
+  dependencies after `waits for`: `depends on` already lists them.
+
+### Fixed
+
+- **Live voice:** a typed prompt whose answer calls a tool no longer stops live
+  voice with `the session ended`, nor cuts off the answer being spoken, and the
+  provider keeps the conversation. The same holds for a prompt stopped while a
+  tool runs, and for one that fails because a voice answer is still running.
+- **Live voice:** the first typed prompt of a session no longer stops live voice.
+- **macOS app:** closing the active session while live voice runs moves live voice
+  to the next session also when that one uses the same live model. It stayed off
+  until `/voice on`.
 
 ## [12.1.0] - 2026-12-27
 

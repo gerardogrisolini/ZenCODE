@@ -14,7 +14,7 @@ extension ZenWindowSession {
     // MARK: - Texts
 
     /// The ending of a turn the operator stopped.
-    static let turnCancelledText = "Turn cancelled."
+    nonisolated static let turnCancelledText = "Turn cancelled."
     /// The mentions of a room without agents: `@coordinator` and `@all`.
     nonisolated static let emptyMentionSuggestions = SharedChatMentionParser.suggestions(for: [], handleMap: [:])
 

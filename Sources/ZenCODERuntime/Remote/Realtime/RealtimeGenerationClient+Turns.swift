@@ -14,22 +14,78 @@ extension RealtimeGenerationClient {
     // dispatch. Both access this mailbox on the client actor.
     final class TextTurn {
         let id = UUID()
-        let userMessage: AgentRuntimeMessage
         let events: AsyncStream<RealtimeConnectionEvent>
         let continuation: AsyncStream<RealtimeConnectionEvent>.Continuation
         var connectionGeneration: UInt64?
         var lastEventAt = ContinuousClock.now
         var terminal: RealtimeConnectionEvent?
         var didRecordHistory = false
-        var text = ""
+        /// The model wrote some text, in any round of the turn.
+        var hasText = false
         /// The next utterance of an interaction still in progress starts a
         /// paragraph of its own.
         var separatesNextUtterance = false
+        /// The server finished a round of tools and sends nothing more for the
+        /// turn until it is asked to continue.
+        var awaitsContinuation = false
         let tools = TurnTools()
 
+        /// The turn as the history records it, in the shape of
+        /// `AgentCorePromptTurnRecorder`: the prompt, then for each round of
+        /// tools an assistant message with its text and its calls and one
+        /// message per result. The reasoning joins none of them.
+        fileprivate var messages: [AgentRuntimeMessage]
+        /// The deltas of the text that follows the last round. The pump adds
+        /// them and can be ahead of sendPrompt: a call sendPrompt runs takes
+        /// only the text sendPrompt already delivered.
+        fileprivate var pendingText: [String] = []
+        private var deliveredTextCount = 0
+        /// Index in `messages` of the assistant message the next call joins;
+        /// `nil` once the model writes or reasons again.
+        private var openRoundIndex: Int?
+        /// Index in the session's history of the first of `messages`, once
+        /// the turn was recorded there.
+        fileprivate var historyIndex: Int?
+
         init(userMessage: AgentRuntimeMessage) {
-            self.userMessage = userMessage
+            messages = [userMessage]
             (events, continuation) = AsyncStream.makeStream()
+        }
+
+        /// sendPrompt delivered the next delta of the text.
+        fileprivate func didDeliverText() {
+            deliveredTextCount += 1
+            openRoundIndex = nil
+        }
+
+        /// sendPrompt delivered some reasoning.
+        fileprivate func didDeliverThought() {
+            openRoundIndex = nil
+        }
+
+        /// Adds a call that starts, answered as one that did not run until
+        /// its result replaces that answer: a text model used later refuses a
+        /// history with an unanswered call. Returns the index of the answer.
+        fileprivate func addToolCall(_ toolCall: DirectAgentToolCall) -> Int {
+            let runtimeToolCall = AgentRuntimeToolCall(toolCall)
+            if let openRoundIndex {
+                let round = messages[openRoundIndex]
+                messages[openRoundIndex] = round.replacing(toolCalls: round.toolCalls + [runtimeToolCall])
+            } else {
+                openRoundIndex = messages.count
+                messages.append(AgentRuntimeMessage(
+                    role: .assistant,
+                    content: pendingText.prefix(deliveredTextCount).joined(),
+                    toolCalls: [runtimeToolCall]
+                ))
+                pendingText.removeFirst(deliveredTextCount)
+                deliveredTextCount = 0
+            }
+            let message = RemoteToolBatchDispatcher.cancelledBeforeDispatchMessage
+            messages.append(AgentRuntimeMessage(
+                result: DirectAgentToolResult(output: message, summary: message, status: .failed), of: toolCall
+            ))
+            return messages.count - 1
         }
     }
 
@@ -195,10 +251,12 @@ extension RealtimeGenerationClient {
             switch event {
             case let .event(.outputTranscription(delta)):
                 text += delta
+                turn.didDeliverText()
                 await onEvent(.content(delta))
             case let .event(.thought(delta)):
                 // Reasoning is shown as thinking: it joins neither the answer
                 // nor the history.
+                turn.didDeliverThought()
                 await onEvent(.thought(delta))
             case let .event(.toolCalls(calls)):
                 for call in calls {
@@ -220,7 +278,10 @@ extension RealtimeGenerationClient {
             case .event(.toolRoundComplete):
                 // FIFO delivery means all preceding calls have either queued
                 // their results or been cancelled by the server.
-                if turn.terminal == nil { try await continueAfterToolRound(sessionID: lease.id, live: live) }
+                if turn.terminal == nil {
+                    turn.awaitsContinuation = false
+                    try await continueAfterToolRound(sessionID: lease.id, live: live)
+                }
             case .event(.turnComplete), .event(.interrupted):
                 return DirectAgentResponse(
                     text: text,
@@ -248,6 +309,7 @@ extension RealtimeGenerationClient {
         let local = live.catalog.localToolCall(from: call.directToolCall)
         turn.tools.inFlightCallID = call.id
         defer { turn.tools.inFlightCallID = nil }
+        let resultIndex = turn.addToolCall(local)
         await onEvent(.toolCallStarted(local))
         try Task.checkCancellation()
         guard let session = currentSession(for: lease) else { throw RealtimeGenerationClientError.missingSession }
@@ -255,6 +317,7 @@ extension RealtimeGenerationClient {
         guard turn.terminal == nil else { return }
 
         let result = await executeRealtimeTool(call, local: local, session: session)
+        recordToolResult(AgentRuntimeMessage(result: result, of: local), at: resultIndex, turn: turn, lease: lease)
         await onEvent(.toolCallCompleted(local, result))
         try Task.checkCancellation()
         guard currentSession(for: lease) != nil else { throw RealtimeGenerationClientError.missingSession }
@@ -297,7 +360,8 @@ extension RealtimeGenerationClient {
                 turn.separatesNextUtterance = false
                 delta = "\n\n" + delta
             }
-            turn.text += delta
+            if !delta.isEmpty { turn.hasText = true }
+            turn.pendingText.append(delta)
             turn.continuation.yield(.event(.outputTranscription(delta)))
         case .thought:
             turn.continuation.yield(.event(event))
@@ -307,11 +371,12 @@ extension RealtimeGenerationClient {
         case let .toolCallCancellation(ids):
             turn.tools.cancel(ids)
         case .toolRoundComplete:
+            turn.awaitsContinuation = true
             turn.continuation.yield(.event(event))
         case .utteranceComplete:
             // The interaction goes on: the turn ends only with turnComplete
             // or an interruption, and the next utterance is a new paragraph.
-            turn.separatesNextUtterance = !turn.text.isEmpty
+            turn.separatesNextUtterance = turn.hasText
         case .turnComplete, .interrupted:
             endTextTurn(turn, lease: lease, terminal: .event(event))
         case .failure:
@@ -334,12 +399,26 @@ extension RealtimeGenerationClient {
     private func recordTextTurn(_ turn: TextTurn, lease: SessionLease, finished: Bool) {
         guard !turn.didRecordHistory else { return }
         turn.didRecordHistory = true
-        _ = mutateSession(for: lease) { session in
-            session.history.append(turn.userMessage)
-            if finished || !turn.text.isEmpty {
-                session.history.append(AgentRuntimeMessage(role: .assistant, content: turn.text))
-            }
+        let text = turn.pendingText.joined()
+        // A finished turn without tools records its answer even when empty.
+        if !text.isEmpty || (finished && turn.messages.count == 1) {
+            turn.messages.append(AgentRuntimeMessage(role: .assistant, content: text))
         }
+        _ = mutateSession(for: lease) { session in
+            turn.historyIndex = session.history.count
+            session.history += turn.messages
+        }
+    }
+
+    /// Records the result of a tool, also in the history when the turn was
+    /// recorded while the tool was running.
+    private func recordToolResult(
+        _ message: AgentRuntimeMessage, at index: Int, turn: TextTurn, lease: SessionLease
+    ) {
+        turn.messages[index] = message
+        guard let historyIndex = turn.historyIndex else { return }
+        // The history of a session only grows, so the index still holds.
+        _ = mutateSession(for: lease) { $0.history[historyIndex + index] = message }
     }
 
     private func textTurnFailure(_ turn: TextTurn) -> RealtimeFailure? {
@@ -379,15 +458,21 @@ extension RealtimeGenerationClient {
               let live = liveConnections[lease.id], turn.connectionGeneration == live.generation,
               !live.retiring else { return }
         endTextTurn(turn, lease: lease, terminal: .closed(nil))
-        let generation = live.generation
-        let timeout = timing.turnIdleTimeout
-        live.drainDeadline = Task(name: "Cancelled live turn deadline") { [weak self] in
-            guard (try? await Task.sleep(for: timeout)) != nil else { return }
-            await self?.expireCancelledTurn(lease: lease, generation: generation)
+        // A round that waits for its results is never continued now: the server
+        // has nothing left to finish, and the voice or the next prompt need not
+        // wait for it.
+        let drains = !turn.awaitsContinuation
+        if drains {
+            let generation = live.generation
+            let timeout = timing.turnIdleTimeout
+            live.drainDeadline = Task(name: "Cancelled live turn deadline") { [weak self] in
+                guard (try? await Task.sleep(for: timeout)) != nil else { return }
+                await self?.expireCancelledTurn(lease: lease, generation: generation)
+            }
+            await cancelResponseIfActive(live)
         }
-        await cancelResponseIfActive(live)
         for id in turn.tools.pendingCalls.keys.sorted() {
-            guard liveConnections[lease.id] === live, live.drainDeadline != nil, !live.retiring,
+            guard liveConnections[lease.id] === live, !drains || live.drainDeadline != nil, !live.retiring,
                   let call = turn.tools.pendingCalls.removeValue(forKey: id) else { continue }
             try? await sendToolResult(call, output: RemoteToolBatchDispatcher.cancelledBeforeDispatchMessage, to: live.connection)
         }
@@ -395,7 +480,9 @@ extension RealtimeGenerationClient {
 
     func handleCancelledTurnEvent(_ event: RealtimeServerEvent, live: LiveConnection) async {
         switch event {
-        case .turnComplete, .interrupted:
+        case .turnComplete, .interrupted, .toolRoundComplete:
+            // A round of tools that ended before the cancellation reached the
+            // server is not continued: the turn is over there too.
             live.drainDeadline?.cancel()
             live.drainDeadline = nil
         case .responseStarted:

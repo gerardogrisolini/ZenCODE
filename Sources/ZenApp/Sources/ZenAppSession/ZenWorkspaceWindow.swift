@@ -30,6 +30,11 @@ import ZenCODECore
 /// once the last session closed, the window asks to close
 /// (``closeRequested``). When the system window closes, ``close()`` closes
 /// every session, also one still opening.
+///
+/// The window can show the Live session instead (``showLive()``), which is
+/// never one of ``sessions`` nor the selected one: what acts on the selected
+/// session or on its folder does so with Live on screen too. Live keeps the
+/// window open once its last session closed, and stops with the window.
 @MainActor
 @Observable
 public final class ZenWorkspaceWindow {
@@ -38,21 +43,25 @@ public final class ZenWorkspaceWindow {
     public let workspace: URL?
     /// The open sessions of the window, in the order they opened.
     public private(set) var sessions: [ZenWindowSession] = []
-    /// The session the window shows; `nil` before the first one opened, and
-    /// once none is left.
+    /// The session the window shows, unless it shows Live (``isShowingLive``);
+    /// `nil` before the first one opened, and once none is left.
     public private(set) var selectedSession: ZenWindowSession?
+    /// ``showLive()`` ran, and no session was selected since; kept once Live
+    /// stopped.
+    private var showsLive = false
     /// A session of the window is opening (``openFirstSession()``,
     /// ``openNewSession(in:)``).
     public private(set) var isOpeningSession = false
     /// Why a window with no session could not open one; `nil` otherwise, and
     /// cleared by the next opening. A window with a session shows the failure
-    /// as a row of the selected session instead.
+    /// as a row of the session on screen instead.
     public private(set) var openFailure: String?
     /// The folder ``openFailure`` is about.
     public private(set) var openFailureWorkspace: URL?
     /// The last session of the window is closing: `true` from when
     /// ``closeSession(_:)`` removes it until a session joins the window, so no
-    /// placeholder shows while the window is about to close.
+    /// placeholder shows while the window is about to close. While Live is
+    /// active the window waits for its end to close.
     public private(set) var isClosingLastSession = false
     /// The last session of the window closed (`/exit`, ``closeSession(_:)``):
     /// the shell closes the window. ``close()`` does not set it.
@@ -65,6 +74,12 @@ public final class ZenWorkspaceWindow {
     /// shell tells the runtime when the window is the key one
     /// (``ZenAppRuntime/windowDidBecomeActive(_:)``).
     @ObservationIgnored public var selectionDidChange: (@MainActor (ZenWindowSession?) -> Void)?
+    /// Brings the system window forward, set by the shell: Live shows a
+    /// session with it (`sessions.show`).
+    @ObservationIgnored public var bringToFront: (@MainActor () -> Void)?
+    /// Whether the user is writing in a field of the app, set by the shell: Live
+    /// then leaves the screen as it is.
+    @ObservationIgnored public var isUserTyping: (@MainActor () -> Bool)?
 
     @ObservationIgnored private let runtime: ZenAppRuntime
     /// ``openFirstSession()`` ran.
@@ -84,10 +99,14 @@ public final class ZenWorkspaceWindow {
     @ObservationIgnored private var openingsDidEnd: [CheckedContinuation<Void, Never>] = []
     /// The saved sessions a new session is opening for.
     @ObservationIgnored private var savedSessionOpenings: Set<SavedSessionOpening> = []
+    /// Waits, with no session left, for Live to end before asking to close;
+    /// `nil` when nothing does.
+    @ObservationIgnored private(set) var liveEndWait: Task<Void, Never>?
 
     public init(runtime: ZenAppRuntime, workspace: URL?) {
         self.runtime = runtime
         self.workspace = workspace
+        runtime.workspaceWindow = self
     }
 
     // MARK: - Opening
@@ -128,7 +147,7 @@ public final class ZenWorkspaceWindow {
     /// (``ZenAppRuntime/openWindow(workspace:)``),
     /// adds it after the others, and selects it. It opens also while other
     /// sessions of the window generate or are driven from Telegram. On a
-    /// failure the selected session shows it as an error row.
+    /// failure the session on screen shows it as an error row.
     ///
     /// - Returns: The new session; `nil` when there is no folder, when it could
     ///   not open, or when the window closed meanwhile (the session is closed
@@ -137,19 +156,16 @@ public final class ZenWorkspaceWindow {
     public func openNewSession(in workspace: URL? = nil) async -> ZenWindowSession? {
         guard !isClosed, !isClosingWindow, !closeRequested,
               let workspace = workspace ?? newSessionWorkspace else { return nil }
-        beginOpening()
-        defer { endOpening() }
         do {
-            let session = try await runtime.openWindow(workspace: workspace)
-            guard !isClosed, !isClosingWindow else {
-                await session.close()
-                return nil
+            let session = try await openSession(in: workspace)
+            if let session {
+                select(session)
             }
-            add(session, selecting: true)
             return session
         } catch {
             guard !isClosed else { return nil }
-            let shown = selectedSession.flatMap { $0.isClosed ? nil : $0 } ?? sessions.last { !$0.isClosed }
+            let shown = (shownSession ?? selectedSession).flatMap { $0.isClosed ? nil : $0 }
+                ?? sessions.last { !$0.isClosed }
             if let shown {
                 // The row names the folder when its session is of another one.
                 let path = workspace.standardizedFileURL.path
@@ -168,12 +184,80 @@ public final class ZenWorkspaceWindow {
         }
     }
 
+    /// Opens a new session of `workspace` as ``openNewSession(in:)`` does, but
+    /// what is on screen stays, Live too: the session is selected only when
+    /// none was. It throws the failure instead of showing it. The session
+    /// starts with `agent` and the model `modelID`, by default those of the
+    /// folder (``ZenAppRuntime/openWindow(workspace:agent:modelID:)``).
+    ///
+    /// - Returns: The new session; `nil` when the window closed meanwhile (the
+    ///   session is closed then).
+    func openSession(
+        in workspace: URL,
+        agent: AgentProfile? = nil,
+        modelID: String? = nil
+    ) async throws -> ZenWindowSession? {
+        beginOpening()
+        defer { endOpening() }
+        let session = try await runtime.openWindow(workspace: workspace, agent: agent, modelID: modelID)
+        guard !isClosed, !isClosingWindow else {
+            await session.close()
+            return nil
+        }
+        add(session, selecting: selectedSession == nil)
+        return session
+    }
+
     // MARK: - Selection
 
-    /// Shows `session`; nothing for a session that is not of this window.
+    /// Shows `session`, also in place of Live; nothing for a session that is
+    /// not of this window.
     public func select(_ session: ZenWindowSession) {
         guard sessions.contains(where: { $0 === session }) else { return }
+        if showsLive {
+            runtime.live.session?.dismissStopQuestion()
+            showsLive = false
+        }
         setSelection(session)
+    }
+
+    // MARK: - Live
+
+    /// The window shows Live, or its start: from ``showLive()`` until a session
+    /// is selected (``select(_:)``) or Live stops, however it does.
+    public var isShowingLive: Bool {
+        guard showsLive else { return false }
+        return switch runtime.live.state {
+        case .starting, .running: true
+        case .off, .stopping: false
+        }
+    }
+
+    /// The session on screen: the Live one while the window shows it (`nil`
+    /// while it starts), else ``selectedSession``.
+    public var shownSession: ZenWindowSession? {
+        isShowingLive ? runtime.live.session : selectedSession
+    }
+
+    /// Live runs and another session is on screen: Live keeps the voice, so a
+    /// `/voice` line there would only be refused.
+    public var isVoiceHeldByLive: Bool {
+        runtime.live.session != nil && !isShowingLive
+    }
+
+    /// Shows Live, and starts it when it is off; nothing while it stops.
+    /// ``selectedSession`` stays, and shows again when Live stops.
+    public func showLive() {
+        let live = runtime.live
+        guard !isClosed, !isClosingWindow, !closeRequested, live.state != .stopping else { return }
+        selectedSession?.dismissStopQuestion()
+        showsLive = true
+        guard live.state == .off else { return }
+        Task {
+            // The window may have closed meanwhile.
+            guard !isClosed, !isClosingWindow else { return }
+            await live.start()
+        }
     }
 
     // MARK: - Projects
@@ -270,14 +354,15 @@ public final class ZenWorkspaceWindow {
     /// of a folder with the same project name, that shows it or is loading it
     /// comes first and is selected, one in that folder before the others. Else
     /// it loads into the selected session when that one is of the folder
-    /// (``ZenWindowSession/loadSavedSession(named:)``), else into a new
-    /// session opened there. A new session busy with its startup offer refuses
-    /// the load, as any busy session does.
+    /// (``ZenWindowSession/loadSavedSession(named:)``), which shows, else into
+    /// a new session opened there. A new session busy with its startup offer
+    /// refuses the load, as any busy session does.
     public func showSavedSession(named name: String, in workspace: URL) {
         switch savedSessionRoute(named: name, in: workspace) {
         case let .select(session):
             select(session)
         case let .load(session):
+            select(session)
             session.loadSavedSession(named: name)
         case .open:
             openSavedSession(named: name, in: workspace)
@@ -338,25 +423,50 @@ public final class ZenWorkspaceWindow {
     /// Closes `session` (``ZenWindowSession/close()``) and removes it from
     /// the window. When it was the selected one, the session after it is
     /// selected, else the one before it. Once no session is left the window
-    /// asks to close (``closeRequested``). Nothing for a session that is not
-    /// of this window.
+    /// asks to close (``closeRequested``); while Live is active it shows Live
+    /// instead, and asks to close when Live stops. Nothing for a session that
+    /// is not of this window.
     public func closeSession(_ session: ZenWindowSession) async {
         guard let index = sessions.firstIndex(where: { $0 === session }) else { return }
         session.closeRequestHandler = nil
         sessions.remove(at: index)
         if sessions.isEmpty {
             isClosingLastSession = true
+            if runtime.live.isActive {
+                showsLive = true
+            }
         }
         if selectedSession === session {
             let next = index < sessions.count ? sessions[index] : sessions.last
             setSelection(next)
         }
         await session.close()
-        if sessions.isEmpty, openingCount > 0, !isClosed, !isClosingWindow {
-            await waitForOpenings()
+        // Other sessions are left: nothing to ask.
+        guard sessions.isEmpty else { return }
+        guard runtime.live.isActive else { return await requestCloseOnceEmpty() }
+        // The wait for the end of Live runs on its own, so that this returns;
+        // one at a time.
+        guard liveEndWait == nil else { return }
+        liveEndWait = Task {
+            await requestCloseOnceEmpty()
+            liveEndWait = nil
         }
-        if sessions.isEmpty, !isClosed, !isClosingWindow, !closeRequested {
-            closeRequested = true
+    }
+
+    /// Asks to close (``closeRequested``) when no session is left, once none
+    /// is opening and Live is off; nothing when one joins the window first.
+    private func requestCloseOnceEmpty() async {
+        let live = runtime.live
+        while sessions.isEmpty, !isClosed, !isClosingWindow, !closeRequested {
+            if openingCount > 0 {
+                await waitForOpenings()
+            } else if live.isActive {
+                for await isActive in Observations({ live.isActive }) where !isActive {
+                    break
+                }
+            } else {
+                closeRequested = true
+            }
         }
     }
 
@@ -366,8 +476,8 @@ public final class ZenWorkspaceWindow {
     }
 
     /// The system window closes: closes every session of the window, also
-    /// one still opening, and returns once they all closed. It does not set
-    /// ``closeRequested``. A second call does nothing.
+    /// one still opening, stops Live, and returns once they all closed. It does
+    /// not set ``closeRequested``. A second call does nothing.
     public func close() async {
         guard !isClosed else { return }
         isClosed = true
@@ -376,13 +486,18 @@ public final class ZenWorkspaceWindow {
             sessions = []
         }
         setSelection(nil)
+        showsLive = false
         for session in closing {
             session.closeRequestHandler = nil
         }
-        await withTaskGroup(of: Void.self) { group in
-            for session in closing {
-                group.addTask { await session.close() }
-            }
+        // A close marks its session closed before it first suspends, and an
+        // immediate task runs up to there at once: every session is marked
+        // before Live stops and leaves the voice, which then goes to none of
+        // them.
+        let closings = closing.map { session in Task.immediate { await session.close() } }
+        await runtime.live.stop()
+        for closing in closings {
+            await closing.value
         }
         // A session still opening closes as soon as it opens.
         if openingCount > 0 { await waitForOpenings() }

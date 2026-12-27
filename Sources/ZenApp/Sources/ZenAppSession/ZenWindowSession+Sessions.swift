@@ -70,7 +70,7 @@ extension ZenWindowSession {
         appendLocalNow(.local(
             text: ZenLineRoute.generatingCommandMessage(
                 for: command,
-                registry: ZenAppCommands.registry,
+                registry: commands.registry,
                 context: commandContext
             ),
             isFailure: true

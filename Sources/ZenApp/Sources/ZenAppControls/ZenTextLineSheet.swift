@@ -37,7 +37,7 @@ public struct ZenTextLineSheet: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(prompt)
-                .font(.headline)
+                .font(ZenFonts.title)
                 .foregroundStyle(palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Answer", text: $text)

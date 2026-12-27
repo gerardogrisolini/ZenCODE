@@ -29,16 +29,7 @@ extension ZenWindowSession {
     /// not stop a turn the chat runs. Without a turn nothing is asked.
     public func stop() {
         guard !isClosed, stopRequest == nil else { return }
-        let target: ZenStopRequest.Target
-        if isDrivenFromTelegram {
-            return stopWithoutTurn()
-        } else if let promptID = adoptedTelegramPromptID {
-            target = .adoptedTelegramTurn(promptID)
-        } else if let lineStop, let turn = lineStop.turn {
-            target = .line(lineStop, lineTask, turn: turn)
-        } else {
-            return stopWithoutTurn()
-        }
+        guard let target = stopTarget else { return stopWithoutTurn() }
         let request = ZenStopRequest(
             target: target,
             epoch: current.epoch,
@@ -48,6 +39,59 @@ extension ZenWindowSession {
         stopRequest = request
         stopTask = Task { [weak self] in
             await self?.decideStop(request)
+        }
+    }
+
+    /// The stop of Live: ends the turn at once with
+    /// ``ZenStopChoice/includingSubAgents``, without ``stopQuestion``, which goes
+    /// if it is on screen, and returns once it did. The queue is kept. Without a
+    /// turn it ends the line that runs, if any, and leaves the sub-agents and
+    /// their requests alone.
+    func stopWithoutAsking() async -> ZenLiveStop {
+        guard !isClosed else { return .nothing }
+        lines.exclusive?.isStoppedByLive = true
+        guard let target = stopTarget else { return await stopLineAlone() }
+        dismissStopQuestion()
+        let request = ZenStopRequest(
+            target: target,
+            epoch: current.epoch,
+            sessionID: current.sessionID,
+            requestsAhead: []
+        )
+        let task = Task { [weak self] () -> Void in
+            await self?.applyStop(.includingSubAgents, to: request, byUser: false)
+        }
+        stopTask = task
+        await task.value
+        return .turn
+    }
+
+    /// Ends the line that runs no turn: it starts none, and while it waits for
+    /// an answer it is cancelled, which refuses its own requests alone. A
+    /// command at work is not cut short.
+    private func stopLineAlone() async -> ZenLiveStop {
+        guard let lineStop, let line = lines.exclusive else { return .nothing }
+        lineStop.request()
+        let requestIDs = lines.exclusiveRequestIDs
+        guard !requestIDs.isEmpty else { return .line(line.text, wasWaiting: false) }
+        lineTask?.cancel()
+        for id in requestIDs {
+            await ZenWindowSteps.answer(id, with: nil, in: sessionHost, slotID: slotID)
+        }
+        return .line(line.text, wasWaiting: true)
+    }
+
+    /// The turn a stop is about; `nil` when none runs, and while Telegram
+    /// drives the slot.
+    private var stopTarget: ZenStopRequest.Target? {
+        if isDrivenFromTelegram {
+            nil
+        } else if let promptID = adoptedTelegramPromptID {
+            .adoptedTelegramTurn(promptID)
+        } else if let lineStop, let turn = lineStop.turn {
+            .line(lineStop, lineTask, turn: turn)
+        } else {
+            nil
         }
     }
 
@@ -165,7 +209,7 @@ extension ZenWindowSession {
 
     /// Stops what `choice` says of the turn of `request`. Nothing when the
     /// window runs another session, is closed, or passed to Telegram.
-    private func applyStop(_ choice: ZenStopChoice, to request: ZenStopRequest) async {
+    private func applyStop(_ choice: ZenStopChoice, to request: ZenStopRequest, byUser: Bool = true) async {
         guard !isClosed, !isDrivenFromTelegram, current.epoch == request.epoch else { return }
         var line: Task<Void, Never>?
         var promptID: UUID?
@@ -180,6 +224,9 @@ extension ZenWindowSession {
             }
         case let .adoptedTelegramTurn(adoptedPromptID):
             promptID = adoptedPromptID
+        }
+        if byUser, promptID != nil {
+            runtime?.live.notices.userStopsTurn(of: self)
         }
         if await ZenWindowSteps.stopTurn(promptID, choice: choice, in: sessionHost, slotID: slotID) {
             line?.cancel()

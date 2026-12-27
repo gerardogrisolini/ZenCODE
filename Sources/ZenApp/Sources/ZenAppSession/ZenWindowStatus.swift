@@ -71,9 +71,12 @@ public struct ZenStartupSummary: Equatable, Sendable {
 public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
     public let id: UUID = UUID()
     public let text: String
+    /// Who sent it: it runs as theirs.
+    let origin: ZenLineOrigin
 
-    public init(text: String) {
+    init(text: String, origin: ZenLineOrigin) {
         self.text = text
+        self.origin = origin
     }
 }
 

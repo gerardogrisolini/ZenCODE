@@ -119,6 +119,10 @@ import ZenCODECore
 /// Stop (``stop()``) during a turn asks first (``stopQuestion``), and what to
 /// stop while sub-agents of the session work, as the terminal's Esc.
 ///
+/// The Live session (``isLive``, ``ZenLiveController``) is a session too, with
+/// a host, an authorizer, and commands of its own: it is not one of the
+/// window's and is never saved.
+///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.
 @MainActor
@@ -143,6 +147,10 @@ public final class ZenWindowSession: Identifiable {
     /// the host's runner. The host owns it and shuts it down when the slot
     /// closes or the host shuts down.
     public nonisolated let runner: AgentCoreSessionRunner
+    /// The Live session of the app (``ZenLiveController/session``).
+    public nonisolated let isLive: Bool
+    /// The slash commands of the session.
+    nonisolated let commands: ZenAppCommands
     /// Runs once when ``closeRequested`` becomes `true`: the window that
     /// hosts the session closes it (``ZenWorkspaceWindow/closeSession(_:)``).
     @ObservationIgnored var closeRequestHandler: (@MainActor (ZenWindowSession) -> Void)?
@@ -232,7 +240,7 @@ public final class ZenWindowSession: Identifiable {
     /// The facts that decide which commands the operator sees.
     public internal(set) var commandContext: ChatCommandContext = []
     /// The commands the operator sees now, in display order.
-    public internal(set) var commandDescriptors: [ChatCommandDescriptor] = ZenAppCommands.visibleDescriptors(in: [])
+    public internal(set) var commandDescriptors: [ChatCommandDescriptor]
     /// The text of the input field.
     public var draft = ""
     /// The file artifacts of the transcript's `.fileArtifacts` rows, grouped
@@ -309,9 +317,10 @@ public final class ZenWindowSession: Identifiable {
     /// observed: a view observes the properties derived from it.
     @ObservationIgnored public internal(set) var snapshot: ChatSessionSnapshot?
 
-    /// Whether the sidebar's session operations are currently admitted.
+    /// Whether the sidebar's session operations are currently admitted; never
+    /// in the Live session, which is not saved.
     public var canManageSessions: Bool {
-        !isClosed && !isLineRunningOrWaiting && !isDrivenFromTelegram
+        !isLive && !isClosed && !isLineRunningOrWaiting && !isDrivenFromTelegram
     }
 
     /// Whether the composer can pick or drop attachments. Prompts still queue
@@ -378,6 +387,8 @@ public final class ZenWindowSession: Identifiable {
     /// The stop of the exclusive line that runs, `nil` between lines; a new
     /// one for every line.
     @ObservationIgnored var lineStop: ZenLineStop?
+    /// The lines that run, and who opened the requests that wait.
+    @ObservationIgnored var lines = ZenRunningLines()
     /// The stop asked during a turn while it is being decided or its question
     /// is on screen; `nil` otherwise. Another stop waits for it.
     @ObservationIgnored var stopRequest: ZenStopRequest?
@@ -455,6 +466,9 @@ public final class ZenWindowSession: Identifiable {
         id: UUID,
         workspace: URL,
         runtime: ZenAppRuntime,
+        sessionHost: ChatSessionHost,
+        commands: ZenAppCommands,
+        isLive: Bool,
         hooks: ZenWindowHooks,
         presenter: ZenWindowPresenter,
         incarnation: ChatSessionIncarnation,
@@ -465,7 +479,10 @@ public final class ZenWindowSession: Identifiable {
         self.workspace = workspace
         self.slotID = incarnation.slotID
         self.runner = runner
-        self.sessionHost = runtime.sessionHost
+        self.sessionHost = sessionHost
+        self.commands = commands
+        self.commandDescriptors = commands.visibleDescriptors(in: [])
+        self.isLive = isLive
         self.runtime = runtime
         self.hooks = hooks
         self.presenter = presenter
@@ -476,7 +493,6 @@ public final class ZenWindowSession: Identifiable {
         )
         self.sharedChatObservation = ZenSharedChatObservation(environment: .runner(runner))
         self.voiceHost = ZenWindowVoiceHost(windowID: id, voice: runtime.voice)
-        let sessionHost = runtime.sessionHost
         let slotID = incarnation.slotID
         self.memorySidebar = ZenMemorySidebarModel(browser: {
             await sessionHost.incarnation(in: slotID)?.controller.memoryBrowser()

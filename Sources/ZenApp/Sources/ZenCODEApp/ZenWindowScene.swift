@@ -37,6 +37,8 @@ struct ZenWindowScene: View {
             }
         }
         .frame(minWidth: 720, minHeight: 480)
+        // The text of a view that sets no font of its own.
+        .font(ZenFonts.text)
         .environment(\.zenMarkdownRenderer, .zenMarkdownView)
         .environment(\.zenCodeHighlighter, .zenSyntaxHighlighter)
         .onAppear {
@@ -60,7 +62,7 @@ struct ZenLaunchingView: View {
                 .controlSize(.large)
                 .tint(palette.accent)
             Text("Starting ZenCODE…")
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.textMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,14 +98,14 @@ struct ZenLaunchFailureView: View {
                 .font(.system(size: 40))
                 .foregroundStyle(palette.failureMessage)
             Text(failure.message)
-                .font(.callout)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.failureMessage)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .frame(maxWidth: 560)
             if let hint = Self.hint(for: failure) {
                 Text(LocalizedStringKey(hint))
-                    .font(.subheadline)
+                    .font(ZenFonts.small)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(.center)
             }

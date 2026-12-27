@@ -17,8 +17,13 @@ extension AgentCoreSessionRunner {
         sessionGeneration: SessionGeneration?
     ) async -> AgentCoreSessionSnapshotRecovery {
         let recordedSnapshot = await recorder.snapshot()
+        // The provider holds the conversation of a live session, and its voice
+        // plays on that connection: rebuilding the session would end both. The
+        // live client records every turn it sent; one it did not send (a voice
+        // answer was running, an attachment) stays out of the history.
         if let backendSnapshot = await backend.snapshotSession(id: configuration.sessionID),
-           backendSnapshot.includesLikelyTurn(from: recordedSnapshot) {
+           await backend.holdsLiveSession(id: configuration.sessionID)
+            || backendSnapshot.includesLikelyTurn(from: recordedSnapshot) {
             cacheSessionSnapshot(
                 backendSnapshot,
                 baseConfiguration: configuration,

@@ -119,7 +119,7 @@ private struct ZenTabCapsule: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.callout)
+            .font(ZenFonts.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .glassEffect(
@@ -206,7 +206,7 @@ private struct ZenSubAgentTabItem: View {
                 close()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
+                    .font(ZenFonts.glyph)
                     .foregroundStyle(palette.textMuted)
                     .contentShape(Rectangle())
             }

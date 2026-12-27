@@ -22,8 +22,7 @@ import ZenCODECore
 /// `Tokens` (before → after, estimated, with the context window when it is
 /// known), `Messages` (removed and kept), and, only when attachments were
 /// removed, `Removed`, in the accent color because it is what the
-/// model no longer receives. Labels are muted and values primary, in the
-/// monospaced font of the other data rows, as in the terminal.
+/// model no longer receives. Labels are muted and values primary.
 public struct ZenContextCompactionView: View {
     private let compaction: DirectAgentContextCompaction
 
@@ -48,7 +47,7 @@ public struct ZenContextCompactionView: View {
                     }
                 }
             }
-            .font(ZenFonts.mono)
+            .font(ZenFonts.text.monospacedDigit())
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,7 +57,7 @@ public struct ZenContextCompactionView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "rectangle.compress.vertical")
-                .font(.headline)
+                .font(ZenFonts.text.bold())
                 .foregroundStyle(palette.accent)
                 .accessibilityHidden(true)
             Text(headerText)
@@ -69,10 +68,10 @@ public struct ZenContextCompactionView: View {
     /// The title in the accent color and the reason after it, in muted.
     private var headerText: AttributedString {
         var title = AttributedString(ZenContextCompactionFormatting.title)
-        title.font = .callout.bold()
+        title.font = ZenFonts.text.bold()
         title.foregroundColor = palette.accent
         var reason = AttributedString("  ·  \(ZenContextCompactionFormatting.reason(for: compaction.trigger))")
-        reason.font = .callout
+        reason.font = ZenFonts.text
         reason.foregroundColor = palette.textMuted
         title.append(reason)
         return title

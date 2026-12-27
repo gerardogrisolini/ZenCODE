@@ -21,7 +21,9 @@ struct AgentCoreSessionSnapshotRecovery {
 /// backend's, so a turn the backend holds in full would look missing from it
 /// (`includesLikelyTurn(from:)`) and the backend session would be rebuilt
 /// from this copy, without what only the backend keeps of a message (the DS4
-/// `ds4_` keys its KV prefix depends on).
+/// `ds4_` keys its KV prefix depends on). A live backend records its written
+/// turns in this same shape (`RealtimeGenerationClient.TextTurn`) and is
+/// never rebuilt from this copy while it holds the session.
 ///
 /// The events carry no round boundary: calls with no text between them are
 /// one round here, also when the model issued them in successive rounds
@@ -75,16 +77,7 @@ actor AgentCorePromptTurnRecorder {
         case let .toolCallCompleted(toolCall, result):
             recordToolCall(toolCall)
             flushAssistantIfNeeded()
-            history.append(
-                AgentRuntimeMessage(
-                    role: .tool,
-                    content: result.modelOutput,
-                    attachments: result.attachments,
-                    toolCallID: toolCall.id,
-                    toolName: toolCall.name,
-                    turnAddition: result.liveChatPrompt
-                )
-            )
+            history.append(AgentRuntimeMessage(result: result, of: toolCall))
         case .status,
              .engineStarting,
              .diagnostic,
@@ -109,11 +102,7 @@ actor AgentCorePromptTurnRecorder {
     }
 
     private func recordToolCall(_ toolCall: DirectAgentToolCall) {
-        let runtimeToolCall = AgentRuntimeToolCall(
-            id: toolCall.id,
-            name: toolCall.name,
-            argumentsJSON: toolCall.argumentsJSON
-        )
+        let runtimeToolCall = AgentRuntimeToolCall(toolCall)
         if let openRoundIndex {
             // A further call of the round already in `history`: no text came
             // between its results and this call.
@@ -157,6 +146,27 @@ actor AgentCorePromptTurnRecorder {
             content: assistantContent,
             reasoningContent: assistantReasoning,
             toolCalls: assistantToolCalls
+        )
+    }
+}
+
+extension AgentRuntimeToolCall {
+    /// The call as an assistant message of the history records it.
+    init(_ toolCall: DirectAgentToolCall) {
+        self.init(id: toolCall.id, name: toolCall.name, argumentsJSON: toolCall.argumentsJSON)
+    }
+}
+
+extension AgentRuntimeMessage {
+    /// The message that records in the history the result of `toolCall`.
+    init(result: DirectAgentToolResult, of toolCall: DirectAgentToolCall) {
+        self.init(
+            role: .tool,
+            content: result.modelOutput,
+            attachments: result.attachments,
+            toolCallID: toolCall.id,
+            toolName: toolCall.name,
+            turnAddition: result.liveChatPrompt
         )
     }
 }

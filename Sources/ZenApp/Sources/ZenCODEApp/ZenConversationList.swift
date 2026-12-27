@@ -433,7 +433,7 @@ struct ZenJumpToLatestButton: View {
             action()
         } label: {
             Label("Jump to latest", systemImage: "arrow.down")
-                .font(.callout.weight(.medium))
+                .font(ZenFonts.text.weight(.medium))
         }
         .buttonStyle(.glass)
         .tint(palette.accent)
@@ -442,7 +442,8 @@ struct ZenJumpToLatestButton: View {
 }
 
 /// The welcome view of an empty session, until a block streams. Its own
-/// view, so only it reads the live block id and the startup summary.
+/// view, so only it reads the live block id and the startup summary. Live has
+/// no folder to name.
 struct ZenWelcomeSlot: View {
     let session: ZenWindowSession
 
@@ -451,7 +452,7 @@ struct ZenWelcomeSlot: View {
             let summary = session.startupSummary
             // At the top left, where the rows start, as the terminal's banner.
             ZenWelcomeView(
-                workspace: session.workspace,
+                workspace: session.isLive ? nil : session.workspace,
                 agentName: summary?.agentName,
                 activeTools: summary?.activeTools,
                 activeSkills: summary?.activeSkills,

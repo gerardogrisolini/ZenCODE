@@ -348,7 +348,7 @@ struct ZenSharedChatPanel: View {
     private func footerRow(_ message: ZenSharedChatPanelMessage, footer: String) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: footer)
-                .font(ZenFonts.monoSmall)
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.chatBody)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -379,7 +379,7 @@ struct ZenSharedChatPanel: View {
 
     private func hintText(_ hint: String) -> some View {
         Text(verbatim: hint)
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.mono)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
     }
@@ -395,7 +395,7 @@ struct ZenSharedChatPanel: View {
             session.navigateSharedChat(navigation)
         } label: {
             Image(systemName: systemImage)
-                .font(.caption.weight(.bold))
+                .font(ZenFonts.glyph)
                 .frame(width: 14, height: 14)
         }
         .buttonStyle(.zenGlass(palette.chatTitle))
@@ -412,7 +412,7 @@ struct ZenSharedChatPanel: View {
             session.toggleSharedChatReader()
         } label: {
             Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
+                .font(ZenFonts.glyph)
                 .frame(width: 14, height: 14)
         }
         .buttonStyle(.zenGlass(palette.textMuted))
@@ -433,8 +433,6 @@ private struct ZenSharedChatMessageText: View {
     let scroller: ZenSharedChatScroller
 
     @Environment(\.zenPalette) private var palette
-    /// The line height of ``ZenFonts/mono`` (15 points at the callout size).
-    @ScaledMetric(relativeTo: .callout) private var lineHeight: CGFloat = 15
     @State private var position = ScrollPosition(edge: .top)
     @State private var metrics = ZenSharedChatScrollMetrics()
 
@@ -448,7 +446,7 @@ private struct ZenSharedChatMessageText: View {
         }
         .scrollPosition($position)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: ZenSharedChatPanelLogic.textHeight(contentHeight: metrics.contentHeight, lineHeight: lineHeight))
+        .frame(height: ZenSharedChatPanelLogic.textHeight(contentHeight: metrics.contentHeight, lineHeight: ZenFonts.monoLineHeight))
         .onScrollGeometryChange(for: ZenSharedChatScrollMetrics.self, of: ZenSharedChatScrollMetrics.init) { _, new in
             metrics = new
         }
@@ -456,7 +454,7 @@ private struct ZenSharedChatMessageText: View {
             position.scrollTo(edge: .top)
         }
         .onChange(of: scroller.request) { _, request in
-            position.scrollTo(y: metrics.offset(scrolling: request.direction, lineHeight: lineHeight))
+            position.scrollTo(y: metrics.offset(scrolling: request.direction, lineHeight: ZenFonts.monoLineHeight))
         }
     }
 }

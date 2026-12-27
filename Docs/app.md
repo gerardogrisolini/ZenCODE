@@ -177,11 +177,17 @@ app, and quitting waits for the sessions to shut down, for about 5 seconds at
 most. After a `--worktree` launch, closing the window or quitting first asks
 what to do with the worktree (see [Worktrees](#worktrees)).
 
+[Live](#live) is a session apart from these. While the window shows it, the
+title bar reads `Live`, with no path, and **File > Close Session** stops it.
+While it runs, closing the last session leaves the window open on it until it
+stops.
+
 ### Projects
 
 The projects are the folders in which the app opened a session or that you
 added to it, and those whose agents you chose with `/agents`, also in the
-terminal. In the sidebar a project is a folder, while memory, agents, saved
+terminal. The home folder that [Live](#live) works in is not added by it. In
+the sidebar a project is a folder, while memory, agents, saved
 sessions, and plans are shared by folder name (see
 [Project Key](zen.md#project-key)). Only folders that still exist are listed,
 never the support directory, a temporary directory, or anything inside them.
@@ -260,15 +266,17 @@ launch and is not listed in the Window menu.
 
 ## Conversation
 
-The conversation has two text sizes: 12 points for the text (prompts, answers,
-reasoning, code, cards, the chat reader, and the composer) and 11 for what
-accompanies it (hints, labels, counters, badges, and the status line). Of its
-text, only the Markdown headings of levels 1 to 3 and the title of the welcome
-view are larger. It is set in the system font (`.callout` and `.subheadline`);
-code, tool calls and their output, file paths, the status line, and the shared
-chat are monospaced (`ZenFonts.mono` and `ZenFonts.monoSmall`). The sidebars,
-the choice popovers, and the dialogs use the same two sizes; their titles are
-larger.
+The conversation has one text size, 14 points, for everything: prompts, answers,
+Markdown headings, reasoning, code, tool calls, cards, labels, counters, the
+chat reader, the composer, and the status line. Bold and color tell a heading or
+a label apart, as in the terminal; only the title of the welcome view is larger.
+The text is in the system font (`ZenFonts.text`); code, tool calls and their
+output, file changes, command lines and their messages, the welcome lines, and
+the shared chat are monospaced (`ZenFonts.mono`), and a block uses one of the
+two. The sidebars, the choice popovers, and the dialogs use the same size, with
+13 points for their secondary lines (`ZenFonts.small`), the smallest text of the
+app, and larger titles. The only smaller characters are the number on a toolbar
+badge and the glyphs of the small controls. The sizes are in `ZenFonts` alone.
 
 The transcript shows what the terminal shows:
 
@@ -548,7 +556,7 @@ The composer is at the bottom of the window.
   queue is kept. While a consent sheet shows, Esc denies the call instead.
   While live voice plays an answer, Esc also stops it (see [Voice](#voice)); it
   never clears the draft.
-- Under the field, a monospaced line names the keys that do something now, in
+- Under the field, a line names the keys that do something now, in
   the words of the terminal's input panel, after its mode, `Prompt` (or `Next
   prompt` while a turn runs): `Prompt · Enter send · Ctrl+G access · Ctrl+Y
   chat` while idle, `Next prompt · Enter queue · Ctrl+G access · Ctrl+Y chat ·
@@ -733,7 +741,8 @@ There is one live voice for the whole app, with one microphone. Every session
 shows its state in the status bar, and `/voice` in any session turns it on or
 off, pauses it, or resumes it for all of them. Live voice follows the active
 session: the one the window shows, or the last one that ran `/voice`. It runs
-on the model of that session, and uses its tool consent.
+on the model of that session, and uses its tool consent. [Live](#live) is the
+exception: while it runs, live voice stays on it.
 
 When the window shows another session, live voice stops in the previous one,
 the spoken answer in progress stops with it, and the new session follows its own
@@ -751,15 +760,18 @@ recreated by a change of model, agent, or tools, and after a new session or a
 loaded session. A session that uses a text model starts nothing. When the window
 shows another session, live voice stops in the previous one and the new one
 follows its own model. Switching to a non-live model stops live voice, as
-in the terminal. The model uses the session's tool consent.
+in the terminal. The model uses the session's tool consent. While
+[Live](#live) runs, live voice stays on Live and follows no other session.
 
 `/voice off` is kept for the whole app, as in the terminal: live voice that you
 switch off, or that stops by itself after an error, is not
 started again by a session that becomes active on the same model, a new or
 loaded session, or a change of agent or tools. It starts again with `/voice on`
-or when a session with another live model becomes active. A `/voice …` line
-typed in a session that is not the active one makes it the active session
-without starting live voice first, so the line decides on live voice.
+or when a session with another live model becomes active. Starting
+[Live](#live) starts it too, until Live stops (see
+[Live and the voice](#live-and-the-voice)). A `/voice …` line typed in a
+session that is not the active one makes it the active session without starting
+live voice first, so the line decides on live voice.
 
 Live voice that stays quiet for 5 minutes pauses itself, as `/voice pause` does:
 the status bar shows the paused microphone (`mic.slash`), the audio is
@@ -790,7 +802,9 @@ Only these stop it: Esc in the Chat tab, a change of session, and
 The spoken answer shows in the status bar of every session, since live voice is
 one for the app, but Esc stops it only in the session live voice follows, which
 is the one the window shows: showing another session moves live voice there, and
-the switch already stops the spoken answer. Esc never clears the draft. The
+the switch already stops the spoken answer. While [Live](#live) runs, its
+answer keeps playing when you show another session, and Esc stops it only
+while the window shows Live. Esc never clears the draft. The
 other meanings of Esc stay: a consent sheet's Esc denies the call, Esc hides
 the suggestion list, and in a sub-agent tab Esc does nothing. ⌘. and the stop
 button stop the turn only. While an answer can be stopped, the line under the
@@ -824,6 +838,170 @@ The microphone audio and the results of the model's tool calls go to the model
 provider. Live voice never writes audio to disk (see
 [voice.md](voice.md#privacy-and-storage)), and it is never saved itself: it
 stops when the app quits, and a `/voice off` is forgotten at the next launch.
+[Live](#live) sends more than this (see
+[What Live sends to the provider](#what-live-sends-to-the-provider)).
+
+## Live
+
+**Live** is a voice session that drives the other sessions of the app. You talk
+to the `Assistant` on a live model. Instead of sub-agents it has the
+`sessions.*` tools: it opens sessions in your projects, sends them prompts,
+reads what they write, and tells you when they finish or need you. It has no
+file or shell tools either, even when your `Assistant` profile has them: that
+work goes through the sessions. It keeps the other tools of the profile,
+installed features included, and asks for their consent as any session does.
+The `sessions.*` tools ask no consent. An installed feature with the id
+`live-sessions` is ignored.
+
+### Using Live
+
+The sidebar has a **Live** row above the projects when the app has a usable
+live model: a configured model that runs [live voice](voice.md#live-voice),
+with the API key of its provider when the provider needs one. Without one there
+is no row and nothing else to see. The models are read again when the window
+becomes active, so a model you add with `zen --setup` appears without a restart.
+
+Click the row to start Live and show it; while it runs, a click shows it again.
+The **Stop Live** button of the row stops it at once, also while it starts or a
+turn runs. `/exit` in Live, and **File > Close Session** while the window shows
+it, stop it too, but like any `/exit` they are refused while a turn runs.
+
+The row says what Live does: `Off`, `Starting…`, `Listening`, `Speaking`,
+`Paused`, `Voice off`, `Stopping…`, or `Could not start`, with the reason in its
+tooltip, which VoiceOver reads too. It adds how many [notices](#notices) wait,
+as in `Paused · 2 notices`. While the window shows another session, the row also
+marks a request that waits in Live, or a turn that runs.
+
+Live works in your home folder, which does not become a [project](#projects).
+Its conversation is never saved: every start begins with an empty one, and only
+the global memory of the `Assistant` carries over. It has a composer, so you can
+also type to it. Closing the last session of the window while Live runs keeps
+the window open on Live; the window closes when Live stops, unless a session
+opened meanwhile. Closing the window stops Live.
+
+**Full Access** applies to Live too. Live has no `/models`, `/agents`, `/tools`,
+`/sessions`, `/telegram`, or `/cron`: there they are unknown commands. Its
+toolbar has no agent, model, tools, or **Tasks** button.
+
+### The model of Live
+
+Live starts with the default model of your `Assistant` profile when that is a
+live model, else with the first live model of the list. With two or more live
+models, a menu in the row chooses one. The choice lasts until you quit the app
+and is never saved. While Live runs, it moves to the chosen model at once, as
+`/models` does. A change that fails shows the error and goes back to the model
+before, so the menu always shows the model in use. The menu is disabled while
+Live starts or stops, and while a line of Live runs.
+
+### Live and the voice
+
+Starting Live turns live voice on, also after `/voice off` or a pause. While
+Live runs, live voice stays on it, whatever session the window shows, and a
+`/voice` line in another session is refused with `Live is using the voice. Stop
+Live first to use /voice here.`
+
+Stopping Live gives live voice back to the session the window shows, which
+follows its own model again, so a live model starts live voice there. What you
+chose for the voice still holds:
+
+- A `/voice off` given before Live stays on its model, also after a session on
+  a text model, until `/voice on` or a session with another live model. Voice
+  that was off only because the model was a text model does not count.
+- A voice paused before Live, or in Live, comes back paused, without opening
+  the microphone. If the session on screen then uses a text model, the pause is
+  lost.
+- A `/voice off` in Live, or a failure of its voice, holds also for the live
+  session the voice goes back to. If that session uses a text model, it holds
+  for the model Live ran on.
+- The text-to-speech of a session on a text model does not start again.
+
+### Session tools
+
+| Tool | What it does |
+| --- | --- |
+| `sessions.list` | Lists the open sessions, with their short id, project, title, agent, model, and state, and the known projects |
+| `sessions.open` | Opens a session in a known project, with an agent, a model, and a first prompt if asked, without changing what the window shows |
+| `sessions.send` | Sends a prompt to a session; a session at work queues it |
+| `sessions.message` | Writes in the shared chat of a session, to its coordinator, to everyone, or to a sub-agent |
+| `sessions.status` | Summarizes a session: its turn, latest tools, changed files, tasks, sub-agents, queue, and waiting requests |
+| `sessions.read` | Reads the last answer or the shared chat of a session, one page at a time |
+| `sessions.answer` | Answers a menu or a question asked by a turn, or by a line Live sent (see [Consents and questions](#consents-and-questions)) |
+| `sessions.stop` | Stops the turn of a session and its sub-agents; without a turn, cancels only a command that waits for an answer, and the sub-agents and their consents stay. The queue stays, and its next prompt starts |
+| `sessions.show` | Selects a session and brings the window to the front, but not forward while the session waits for something only you can decide |
+
+`sessions.open` accepts only the projects the app knows and the folders of open
+sessions, such as a worktree. A prompt that starts with `/` can only be one of
+`/plan`, `/goal`, `/review`, `/models`, or `/think`; the last two take no
+argument and open a menu, and `/plan` includes `/plan approve`, which starts
+the plan. The prompts of Live do not take the attachments you staged, which
+wait for your next prompt. If Live stops while a session it asked for is
+opening, the session opens without the prompt, and Live does not guide it. The
+tools name sessions by short ids such as `s1`. No tool closes or deletes a
+session. A session that Telegram drives takes no prompt, message, answer, or
+stop from Live.
+
+When a session waits for something only you can decide, `sessions.show` selects
+it without bringing the window forward. It does not select it while you are
+typing in a field of the app, while the composer on screen has a draft, or
+while the session on screen waits for an answer too.
+
+### Consents and questions
+
+Live cannot approve a tool consent, give access to a folder, or pick an
+attachment, in any session: only you can, in the app. The same holds for the
+menu of `/agents`. Live answers only the other menus and questions asked by a
+line it sent or by a turn, whoever started it. The menus of the commands you
+run, and the `Open tasks from previous sessions` offer, are yours to decide.
+Live is instructed to answer only with what you decided.
+
+### Notices
+
+Live is told only about the sessions it opened, sent a prompt or a message to,
+or answered. The sidebar marks them with a waveform (**Guided by Live**). A
+notice tells:
+
+- that a turn completed, failed, or was stopped (not one that Live stopped);
+- that a prompt or a command Live sent ended without starting a turn, with what
+  the session answered (not one that Live stopped, nor a `/models` or `/think`
+  menu it answered without an error);
+- that a session waits for you: a consent, a menu, a question, access to a
+  folder, or an attachment (not a menu of a command you run yourself);
+- a message to you in the shared chat;
+- that a session did not open, after Live said it was still opening.
+
+Notices that are close together come as one. Live tells them when it is doing
+nothing and listens, after a short quiet. While live voice is paused, also when
+it paused itself after 5 minutes, they wait and the row counts them. With the
+voice off they come as text in Live's conversation. When Live cannot take a
+notice, it tries again a few times, then lists it in its conversation; a notice
+you stop before it reaches the model is listed there at once. Stopping Live
+drops the notices that wait.
+
+When a notice tells of requests that only you can decide, the window shows the
+session of the oldest one, at most once for each request. It does not while you
+are typing in a field of the app, while the composer on screen has a draft, or
+while the session on screen waits for an answer too. The window never comes to
+the front by itself for a notice: only `sessions.show` brings it forward.
+
+### Known limits of Live
+
+- A notice can start while you are speaking.
+- If ZenCODE is updated while the app is open, Live does not start and asks you
+  to quit the app and open it again.
+
+### What Live sends to the provider
+
+**What Live reads in your sessions goes to the provider of its live model, also
+when those sessions use another provider.** The provider gets the audio of your
+microphone, what you type to Live, the results of its tools, and what the
+`sessions.*` tools and the notices read: project names and paths, session
+titles and states, agent and model names, answers, the shared chat and who is in
+it, queued prompts and commands, tool calls and changed files, tasks,
+sub-agents, the commands and actions that wait for your consent, the menus and
+questions that wait, with their options, and the errors and messages the
+sessions show. When `sessions.open` names an agent or a model it cannot find,
+the error lists the ones you configured (see
+[voice.md](voice.md#privacy-and-storage)).
 
 ## Tool consent, menus, and requests
 
@@ -836,9 +1014,10 @@ for your answer: the composer takes your typing again once you answer.
 (across sessions for `local.exec`, for the session for the other tools);
 **Deny** (Esc) refuses the call. ← and → move the focus; Space does not
 choose, as in the terminal. Return and clicks are ignored for half a second
-after the sheet appears and after any other key it receives, so you pause
-before Return answers, and key repeats always are, so a keystroke meant for
-the composer cannot approve a call.
+after the sheet appears, after any other key it receives, and after a window of
+the app becomes the active one again, as when you come back from another app,
+so you pause before Return answers. Key repeats are always ignored, so a
+keystroke meant for the composer or for another app cannot approve a call.
 
 The menus of the commands (`/models`, `/think`, `/agents`, `/tools`,
 `/skills`, `/sessions`, `/open`, and the others) open in a popover, and not
@@ -890,7 +1069,8 @@ indicator after the first one, drawn with an SF Symbol for each state:
 ## Sessions
 
 The sidebar has one group for each [project](#projects), by name, then one for
-each other folder with an open session of the window, such as a worktree. A
+each other folder with an open session of the window, such as a worktree.
+Above the groups is the [Live](#live) row, when the app has a live model. A
 group holds the sessions of the window in its folder (see
 [Parallel sessions](#parallel-sessions)), then the saved sessions of that
 folder, the newest first (sessions saved at the same time by name, as in the
@@ -938,7 +1118,9 @@ saved session, closing the current session, loading the model and tools,
 restoring the conversation), until the restored conversation, or the
 failure of the load, appears. **Save** (⌘S) runs `/sessions save`. Save, a
 load into a session, and a deletion are disabled while that session runs a line
-or Telegram drives it; they select its Chat tab first. **New Session** (⇧⌘N)
+or Telegram drives it; they select its Chat tab first. **Save** is also
+disabled while the window shows [Live](#live), which is never saved. **New
+Session** (⇧⌘N)
 is not a line of the session: it adds and selects a session in the window,
 in the folder of the selected session, and it is enabled while a line runs or
 Telegram drives that session too (see [Parallel sessions](#parallel-sessions)).
@@ -973,7 +1155,8 @@ the group, also shows `Session` and the first eight characters of its
 identifier. The selected session is checked and in bold (**Current session**).
 Every other session shows, in place of the checkmark, a close button (**Close
 session**) that runs `/exit` in that session; it is disabled while that session
-would refuse the line (a turn is running).
+would refuse the line (a turn is running). A session that [Live](#live) guides
+also has a waveform mark, and while the window shows Live no session is checked.
 Each row shows what its session does: a bubble with an exclamation mark while a
 request waits for an answer, and a spinner while a turn generates or another
 line works. A click on a row selects that session in the same window.
@@ -1123,12 +1306,19 @@ runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
 live voice is paused), enabled while live voice is on, runs `/voice pause` or
 `/voice resume`; they have no shortcut (see [Voice](#voice)).
 
+While the window shows [Live](#live), the toolbar has no agent, model, tools, or
+**Tasks** button, the **Session** menu disables **Agents…**, **Models…**,
+**Tools…**, and **Tasks**, and **File > Save Session** is disabled. While Live
+runs and the window shows another session, **Voice Mode** and **Pause Voice**
+are disabled.
+
 **Full Access** (⌃G) is the terminal's Ctrl+G: while it is checked,
 `local.exec` and the destructive tools run without the consent sheet. It
 bypasses the same approvals as the terminal (see [zen.md](zen.md)), and it
 does not enable disabled tools or bypass the permissions of macOS. The mode
 is app-wide: one switch applies to every session, also to a
-turn that runs, from its next tool call. Every open session shows it, with a
+turn that runs, from its next tool call, and to [Live](#live). Every open
+session shows it, with a
 red dot as the first fragment of its status bar and the terminal's message in
 its conversation (`Mode: full access — local.exec commands run without
 approval.`, then `Mode: default — local.exec approvals restored.`); a session
@@ -1150,7 +1340,7 @@ starts in the default mode.
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
 | ⌃G | Menu bar | Turns Full Access on or off, for every session |
-| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the session live voice follows (the one shown), the spoken answer of live voice; never clears the draft |
+| Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the session live voice follows (the one shown, or only [Live](#live) while it runs), the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
 | ⌘. | Window | Stops the turn, from any tab, asking first |
 | Return, Esc | [Stop alert](#stopping-a-turn) | Return does nothing; Esc cancels the stop and the turn goes on |
@@ -1164,7 +1354,7 @@ starts in the default mode.
 
 The app runs the shared slash commands of the Chat API, with its own
 `/artifacts`, `/memory` (alone), `/telegram`, `/voice`, and `/exit`, and the
-terminal's `/feature` and `/cron`:
+terminal's `/feature` and `/cron`. [Live](#live) has fewer of them.
 
 | Commands | Notes |
 | --- | --- |
@@ -1243,17 +1433,18 @@ terminal:
 `Sources/ZenApp` is a standalone SwiftPM package (`ZenApp`, product
 `ZenCODE`, plus one library product per library target, for the Xcode
 schemes of the previews). It depends on the root package through `path: "../.."`, only on
-its public products `ZenCODECore` and `ToolCore`, and on swift-markdown, which
-the root graph already resolves. The root graph never depends on it.
+its public products `ZenCODECore`, `ToolCore`, and `FeatureKit`, and on
+swift-markdown, which the root graph already resolves. The root graph never
+depends on it.
 
 | Target | Responsibility |
 | --- | --- |
 | `ZenAppTheme` | The palette of the terminal UI as SwiftUI colors, in dark and light, read from the shared `XTermPalette` of `ZenCODECore`, on which the target depends, and the glass helpers |
 | `ZenAppMarkdown` | The Markdown renderer on swift-markdown: blocks, tables, diffs, and the syntax highlighter |
-| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner, `ZenWorkspaceWindow` holding the sessions of the app's window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), the model of the memory sidebar (`ZenMemorySidebarModel`), and the known projects with their saved sessions (`ZenProjectRegistry`) |
+| `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner for the sessions of the window, `ZenWorkspaceWindow` holding the sessions of the app's window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), the model of the memory sidebar (`ZenMemorySidebarModel`), and the known projects with their saved sessions (`ZenProjectRegistry`), and Live |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
-| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
+| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch. Its executable is also the process of the feature of [Live](#live) |
 
 The package has no test target. Build it on its own:
 

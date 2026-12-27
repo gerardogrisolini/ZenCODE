@@ -10,13 +10,31 @@
 import Foundation
 import SwiftUI
 
-/// Fonts shared by the monospaced parts of the app (code, tool output, status
-/// line, shared chat), in the two sizes of the app: one for the text and a
-/// slightly smaller one for what accompanies it. The rest of the app uses the
-/// system font in the same sizes, `.callout` and `.subheadline`.
+/// The fonts of the app: every view takes its font from here, so a size
+/// changes in one place.
+///
+/// The conversation has one size, ``size``, for everything it shows: prompts,
+/// answers with their headings, reasoning, code, tool calls, cards, labels,
+/// the composer, and the status line. ``text`` and ``mono`` have the same
+/// x-height, so they read alike side by side; a block uses one of the two.
+/// ``small`` is for the secondary lines of the sidebars, the popovers, and the
+/// dialogs, never for the conversation, and is the smallest text of the app.
 public enum ZenFonts {
-    /// The default text (12 points).
-    public static let mono: Font = .system(.callout, design: .monospaced)
-    /// Secondary text: hints, labels, counters, badges (11 points).
-    public static let monoSmall: Font = .system(.subheadline, design: .monospaced)
+    /// The size of the text, in points.
+    public static let size: CGFloat = 14
+    /// The size of ``small``, in points.
+    public static let smallSize: CGFloat = 13
+    /// The height of a line of ``mono``, in points.
+    public static let monoLineHeight: CGFloat = 17
+
+    /// The text, in the system font.
+    public static let text: Font = .system(size: size)
+    /// Code, tool calls and their output, paths, and the shared chat.
+    public static let mono: Font = .system(size: size, design: .monospaced)
+    /// Secondary lines outside the conversation.
+    public static let small: Font = .system(size: smallSize)
+    /// The title of a dialog or a popover.
+    public static let title: Font = .system(size: 17, weight: .semibold)
+    /// The small glyphs of the controls: chevrons, close marks, check marks.
+    public static let glyph: Font = .system(size: 11, weight: .bold)
 }

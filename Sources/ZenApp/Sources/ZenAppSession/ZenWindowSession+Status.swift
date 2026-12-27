@@ -40,7 +40,7 @@ extension ZenWindowSession {
         }
         if commandContext != facts.commandContext {
             commandContext = facts.commandContext
-            commandDescriptors = ZenAppCommands.visibleDescriptors(in: facts.commandContext)
+            commandDescriptors = commands.visibleDescriptors(in: facts.commandContext)
         }
     }
 

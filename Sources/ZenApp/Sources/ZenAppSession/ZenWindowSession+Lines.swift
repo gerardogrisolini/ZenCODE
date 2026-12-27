@@ -92,7 +92,7 @@ extension ZenWindowSession {
     /// computation behind ``route(_:menuAnchor:)`` and ``refusesNow(_:)``, so
     /// that what a control shows and what the window does cannot diverge. It
     /// only reads the state.
-    private func currentRoute(for line: String) -> ZenLineRoute {
+    func currentRoute(for line: String) -> ZenLineRoute {
         ZenLineRoute.route(
             for: line,
             // A turn adopted from Telegram runs as the window's line.
@@ -102,7 +102,7 @@ extension ZenWindowSession {
             // every line runs, and `perform` refuses all but the lines that
             // take the slot back, `/artifacts`, and `/memory`.
             hasQueuedLines: !isDrivenFromTelegram && !queuedLines.isEmpty,
-            registry: ZenAppCommands.registry,
+            registry: commands.registry,
             context: commandContext
         )
     }
@@ -110,12 +110,12 @@ extension ZenWindowSession {
     /// Routes `line`, launched from `menuAnchor` (``run(_:menuAnchor:)``);
     /// `false` when it was refused.
     @discardableResult
-    func route(_ line: String, menuAnchor: ZenMenuAnchor? = nil) -> Bool {
+    func route(_ line: String, origin: ZenLineOrigin = .user, menuAnchor: ZenMenuAnchor? = nil) -> Bool {
         switch currentRoute(for: line) {
         case .run:
-            startLine(line, menuAnchor: menuAnchor)
+            startLine(line, origin: origin, menuAnchor: menuAnchor)
         case .runBeside:
-            startBeside(line, menuAnchor: menuAnchor)
+            startBeside(line, origin: origin, menuAnchor: menuAnchor)
         case .queue:
             guard queuedLines.count < Self.queueCapacity else {
                 appendLocalNow(.local(
@@ -124,7 +124,7 @@ extension ZenWindowSession {
                 ))
                 return false
             }
-            queuedLines.append(ZenQueuedLine(text: line))
+            queuedLines.append(ZenQueuedLine(text: line, origin: origin))
             drainQueueIfIdle()
             sharedChatConsumerStateDidChange()
         case let .refuse(message):
@@ -134,17 +134,22 @@ extension ZenWindowSession {
         return true
     }
 
-    func startLine(_ line: String, menuAnchor: ZenMenuAnchor? = nil) {
-        startExclusive { [weak self] stop in
-            await self?.execute(line, stop: stop, menuAnchor: menuAnchor)
+    func startLine(_ line: String, origin: ZenLineOrigin = .user, menuAnchor: ZenMenuAnchor? = nil) {
+        startExclusive(origin, text: line) { [weak self] stop in
+            await self?.execute(line, origin: origin, stop: stop, menuAnchor: menuAnchor)
         }
     }
 
     /// Runs `work` as the one line of the executor, with a stop of its own
     /// (a stop of the previous line does not reach it); the queue drains
-    /// after it.
-    func startExclusive(_ work: @escaping @MainActor (ZenLineStop) async -> Void) {
+    /// after it. `text` is the submitted line, when it is one.
+    func startExclusive(
+        _ origin: ZenLineOrigin = .user,
+        text: String? = nil,
+        _ work: @escaping @MainActor (ZenLineStop) async -> Void
+    ) {
         isBusy = true
+        lines.exclusive = ZenRunningLines.Line(origin: origin, text: text)
         sharedChatConsumerStateDidChange()
         let stop = ZenLineStop()
         lineStop = stop
@@ -157,6 +162,7 @@ extension ZenWindowSession {
     private func lineDidEnd() {
         lineTask = nil
         lineStop = nil
+        lines.exclusive = nil
         isBusy = false
         guard !isClosed else { return }
         if statusFactsAreStale {
@@ -173,15 +179,18 @@ extension ZenWindowSession {
         guard !isBusy, !isClosed, !isDrivenFromTelegram, adoptedTelegramPromptID == nil,
               !queuedLines.isEmpty else { return }
         let next = queuedLines.removeFirst()
-        startLine(next.text)
+        startLine(next.text, origin: next.origin)
     }
 
-    private func startBeside(_ line: String, menuAnchor: ZenMenuAnchor? = nil) {
-        let token = UUID()
+    private func startBeside(_ line: String, origin: ZenLineOrigin, menuAnchor: ZenMenuAnchor? = nil) {
+        let running = ZenRunningLines.Line(origin: origin, text: line)
+        let token = running.id
+        lines.beside.append(running)
         besideTasks[token] = Task { [weak self] in
             // Stop ends the exclusive line, not a command beside it.
-            await self?.execute(line, stop: ZenLineStop(), menuAnchor: menuAnchor)
+            await self?.execute(line, origin: origin, stop: ZenLineStop(), menuAnchor: menuAnchor)
             guard let self else { return }
+            self.lines.beside.removeAll { $0.id == token }
             self.besideTasks[token] = nil
             if self.statusFactsAreStale, !self.isBusy, self.besideTasks.isEmpty {
                 self.scheduleStatusRefresh()
@@ -201,7 +210,12 @@ extension ZenWindowSession {
     /// stopped the line. `menuAnchor`, the point the line was launched from,
     /// counts among ``runningMenuAnchors`` from before the line runs until
     /// it ends, so the requests the line asks for open over it.
-    func execute(_ line: String, stop: ZenLineStop, menuAnchor: ZenMenuAnchor? = nil) async {
+    func execute(
+        _ line: String,
+        origin: ZenLineOrigin = .user,
+        stop: ZenLineStop,
+        menuAnchor: ZenMenuAnchor? = nil
+    ) async {
         let anchorToken = menuAnchor.map { anchor in
             let token = UUID()
             runningMenuAnchors.append((token: token, anchor: anchor))
@@ -213,9 +227,12 @@ extension ZenWindowSession {
             }
         }
         guard !isClosed else { return }
-        await perform(line, stop: stop)
+        let reply = await perform(line, origin: origin, stop: stop)
         guard !isClosed else { return }
-        if ZenAppCommands.changesStatusFacts(line) {
+        if origin == .live, let reply {
+            lineOfLiveDidEnd(line, reply: reply, stop: stop)
+        }
+        if commands.changesStatusFacts(line) {
             statusFactsAreStale = true
         }
         if statusFactsAreStale {
@@ -224,14 +241,16 @@ extension ZenWindowSession {
         refreshGitStatus()
     }
 
-    private func perform(_ line: String, stop: ZenLineStop) async {
+    /// What `line` answered when it started no turn; `nil` when it ran one, and
+    /// once the window closed.
+    private func perform(_ line: String, origin: ZenLineOrigin, stop: ZenLineStop) async -> ZenLineReply? {
         // While Telegram drives the slot the host admits `/exit`, `/artifacts`
         // and `/memory` as well as the lines that take it back.
         if case let .refused(text) = await sessionHost.admitLine(
             line, in: slotID, dormantCommands: [.exit, .browsing]
         ) {
             await appendLocal(.local(text: text, isFailure: true))
-            return
+            return ZenLineReply(text, isFailure: true)
         }
         // The bare `/memory` is the window's: it shows or hides the memory
         // sidebar, echoed as `/artifacts` is; `/memory context` and any other
@@ -239,11 +258,12 @@ extension ZenWindowSession {
         if Self.memoryCommandTogglesSidebar(line) {
             await appendLocal(.commandLine(line))
             toggleMemorySidebar()
-            return
+            return ZenLineReply()
         }
         guard let incarnation = await sessionHost.incarnation(in: slotID) else {
-            await appendLocal(.local(text: Self.text(for: ChatSessionHostError.noSession), isFailure: true))
-            return
+            let text = Self.text(for: ChatSessionHostError.noSession)
+            await appendLocal(.local(text: text, isFailure: true))
+            return ZenLineReply(text, isFailure: true)
         }
         let controller = incarnation.controller
         var prompt = line
@@ -263,10 +283,10 @@ extension ZenWindowSession {
                 echoReply(line, anchor: anchor)
             }
         }
-        guard !isClosed else { return }
+        guard !isClosed else { return nil }
         if let outcome {
             await ZenWindowSteps.present(outcome.notices, in: sessionHost, slotID: slotID)
-            if isCommand, ZenAppCommands.registry.descriptor(forLine: line)?.command == "/tasks" {
+            if isCommand, commands.registry.descriptor(forLine: line)?.command == "/tasks" {
                 await showRequestedTaskGraph()
             }
             switch outcome.action {
@@ -277,27 +297,32 @@ extension ZenWindowSession {
             case .channelCommand:
                 switch await runChannelCommand(line, controller: controller) {
                 case .none:
-                    return
+                    return ZenLineReply()
                 case let .runPrompt(commandPrompt):
                     // The Builder's prompt `/feature` built, run as one the
                     // operator typed, as the terminal runs it.
                     prompt = commandPrompt
                 case let .prefillPrompt(commandPrompt):
                     prefillDraft(with: commandPrompt)
-                    return
+                    return ZenLineReply()
                 }
             default:
-                return
+                return ZenLineReply(outcome.notices)
             }
         }
-        guard !isClosed else { return }
-        await runTurn(
+        guard !isClosed else { return nil }
+        switch await runTurn(
             prompt: prompt,
             purpose: purpose,
             typedByOperator: typedByOperator,
+            takesAttachments: typedByOperator && origin == .user,
             stop: stop,
             controller: controller
-        )
+        ) {
+        case .finished, .failed: return nil
+        case let .refused(error): return ZenLineReply(Self.text(for: error), isFailure: true)
+        case .cancelledBeforeStart: return ZenLineReply(Self.turnCancelledText)
+        }
     }
 
     /// `true` when `outcome` starts a turn whose prompt shows: one the
@@ -327,7 +352,7 @@ extension ZenWindowSession {
         _ line: String,
         controller: ChatSessionController
     ) async -> ChannelCommandFollowUp {
-        switch ZenAppCommands.registry.descriptor(forLine: line)?.command {
+        switch commands.registry.descriptor(forLine: line)?.command {
         case ZenAppCommands.feature.command:
             return await runFeatureCommand(line, controller: controller)
         case ZenAppCommands.cron.command:
@@ -418,18 +443,27 @@ extension ZenWindowSession {
 
     /// Runs one turn in one chat-actor step (see
     /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:)``),
-    /// then shows how it ended, and returns it.
+    /// then shows how it ended, and returns it. Without `showsFailure` it shows
+    /// only that the user stopped it.
     @discardableResult
     func runTurn(
         prompt: String,
         purpose: ChatTurnPurpose,
         typedByOperator: Bool,
+        takesAttachments: Bool = false,
         stop: ZenLineStop,
-        controller: ChatSessionController
+        controller: ChatSessionController,
+        showsFailure: Bool = true
     ) async -> ZenTurnOutcome {
         stop.beginTurn()
         let outcome = await ZenWindowSteps.runTurn(
-            ZenTurnStart(prompt: prompt, purpose: purpose, typedByOperator: typedByOperator, stop: stop),
+            ZenTurnStart(
+                prompt: prompt,
+                purpose: purpose,
+                typedByOperator: typedByOperator,
+                takesAttachments: takesAttachments,
+                stop: stop
+            ),
             controller: controller,
             in: sessionHost,
             slotID: slotID,
@@ -440,6 +474,8 @@ extension ZenWindowSession {
         reviewStopQuestion()
         switch outcome {
         case .finished:
+            break
+        case _ where !showsFailure && !stop.isRequested:
             break
         case let .refused(error):
             await appendLocal(.local(text: Self.text(for: error), isFailure: true))

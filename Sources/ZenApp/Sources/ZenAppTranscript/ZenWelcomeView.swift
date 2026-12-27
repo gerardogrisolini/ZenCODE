@@ -47,7 +47,8 @@ public struct ZenWelcomeView: View {
     @Environment(\.zenPalette) private var palette
 
     /// - Parameters:
-    ///   - workspace: The working directory of the session.
+    ///   - workspace: The working directory of the session; `nil` leaves the
+    ///     line out.
     ///   - agentName: The selected agent's display name, or `nil` when none
     ///     is selected.
     ///   - activeTools: The tool groups the session exposes, or `nil` until
@@ -58,7 +59,7 @@ public struct ZenWelcomeView: View {
     ///     leaves the line out.
     ///   - version: The version, the terminal's by default.
     public init(
-        workspace: URL,
+        workspace: URL?,
         agentName: String? = nil,
         activeTools: ChatActiveToolsSummary? = nil,
         activeSkills: [PromptSkill]? = nil,
@@ -79,13 +80,13 @@ public struct ZenWelcomeView: View {
     /// (`TerminalChat.printStartupSummary()`), with its texts: `Version:`,
     /// `Agent:` only when an agent is selected, `Active tools:` and
     /// `Active skills:` once they are read, and `Working directory:`, whose
-    /// path is abbreviated with `~`.
+    /// path is abbreviated with `~`, with a `workspace`.
     static func summaryLines(
         version: String,
         agentName: String?,
         activeTools: ChatActiveToolsSummary?,
         activeSkills: [PromptSkill]?,
-        workspace: URL
+        workspace: URL?
     ) -> [SummaryLine] {
         var lines = [SummaryLine(systemImage: "info.circle", text: "Version: \(version)")]
         if let agentName {
@@ -105,10 +106,12 @@ public struct ZenWelcomeView: View {
                 text: ZenTranscriptText.trimmingTrailingNewlines(TerminalChat.renderActiveSkills(activeSkills))
             ))
         }
-        lines.append(SummaryLine(
-            systemImage: "folder",
-            text: "Working directory: \(ZenTranscriptText.abbreviatedPath(workspace.standardizedFileURL.path))"
-        ))
+        if let workspace {
+            lines.append(SummaryLine(
+                systemImage: "folder",
+                text: "Working directory: \(ZenTranscriptText.abbreviatedPath(workspace.standardizedFileURL.path))"
+            ))
+        }
         return lines
     }
 
@@ -138,7 +141,7 @@ public struct ZenWelcomeView: View {
                         .padding(.top, 12)
                 }
             }
-            .font(.callout.monospaced())
+            .font(ZenFonts.mono)
             .textSelection(.enabled)
         }
         .multilineTextAlignment(.leading)
@@ -153,7 +156,7 @@ public struct ZenWelcomeView: View {
             // One width for every icon, so the texts start in one column.
             Image(systemName: line.systemImage)
                 .foregroundStyle(palette.accentCount)
-                .frame(width: 20)
+                .frame(width: 24)
         }
     }
 

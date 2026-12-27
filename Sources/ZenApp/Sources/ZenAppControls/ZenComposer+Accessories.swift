@@ -15,11 +15,10 @@ import ZenCODECore
 
 extension ZenComposer {
     /// The key hint, under the field's text, on one line: its compact form
-    /// when the full one does not fit, as in the terminal. Monospaced, as
-    /// the status line under it.
+    /// when the full one does not fit, as in the terminal.
     func keyHint(_ hint: ZenComposerLogic.KeyHint) -> some View {
         keyHintText(hint)
-            .font(ZenFonts.monoSmall)
+            .font(ZenFonts.text)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -64,14 +63,14 @@ extension ZenComposer {
                 actions.removeQueued(item.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
+                    .font(ZenFonts.glyph)
             }
             .buttonStyle(.plain)
             .foregroundStyle(palette.textMuted)
             .help("Remove from the queue")
             .accessibilityLabel("Remove queued prompt")
         }
-        .font(.subheadline)
+        .font(ZenFonts.text)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .glassEffect(.regular.tint(palette.statusQueued.opacity(0.15)), in: .capsule)

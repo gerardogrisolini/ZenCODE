@@ -172,7 +172,9 @@ extension ZenWindowSession {
         case let .messages(messages):
             guard !isClosed, sharedChatObservation.isCurrent(observation) else { return }
             // The reader deduplicates, so a replay is never new.
-            updateSharedChat { _ = $0.append(messages) }
+            var kept: [AgentSharedChat.Message] = []
+            updateSharedChat { kept = $0.append(messages) }
+            runtime?.live.notices.sharedChatDidGrow(kept, in: self)
         case .participantsChanged:
             guard !isClosed, sharedChatObservation.isCurrent(observation) else { return }
             await refreshSharedChatRoster()
@@ -277,7 +279,7 @@ extension ZenWindowSession {
             }
             return
         }
-        startExclusive { [weak self] stop in
+        startExclusive(.app) { [weak self] stop in
             await self?.runSharedChatTurn(trigger, roomID: roomID, observation: observation, stop: stop)
         }
         // The line is busy and declared so: the claim is its turn's from now
