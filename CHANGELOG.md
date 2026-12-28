@@ -105,7 +105,7 @@ Release tags follow the strict `vX.Y.Z` contract described in
   repository, and its row reads `Worktree NAME`, no longer in a group of its
   own.
 - In the terminal, the `Summary` of file changes and `/changes` have a rounded
-  border, as in the macOS app.
+  border, as in the macOS app, in line with the left border of the composer.
 
 ### Removed
 

@@ -104,10 +104,7 @@ extension TerminalChatRenderCoordinator {
     }
 
     func writeFileChangeSummaryMessage(_ text: String) {
-        writeInterleavedMessage { writeChat(
-            fileChangeSummaryRendered(text),
-            to: .standardError
-        ) }
+        writeInterleavedMessage { writeFileChangeSummary(text) }
     }
 
     /// Writes the end-of-turn file-change section after every currently
@@ -118,22 +115,20 @@ extension TerminalChatRenderCoordinator {
         interruptToolCallPreviewIfNeeded()
         interruptActiveToolForInterleavedOutputIfNeeded()
         renderPendingOverviewsIfIdle()
-        writeChat(
-            fileChangeSummaryRendered(text),
-            to: .standardError
-        )
+        writeFileChangeSummary(text)
     }
 
-    /// The summary as the standard error takes it: framed when that channel is
-    /// a terminal, as the text itself otherwise (a file or a pipe).
-    private func fileChangeSummaryRendered(_ text: String) -> String {
+    /// Writes the summary framed when the standard error is a terminal, as the
+    /// text itself otherwise (a file or a pipe). The frame takes no line inset:
+    /// its left border is in the first column, in line with the composer's below
+    /// it. The last column stays free so a full row never wraps.
+    private func writeFileChangeSummary(_ text: String) {
         guard standardErrorIsTerminal else {
-            return text
+            writeChat(text, to: .standardError)
+            return
         }
-        let insetWidth = TerminalTextMetrics.displayWidth(lineInset)
-        return TerminalFileChangeSummaryBlock.framed(
-            text,
-            width: columnWidthProvider() - insetWidth - 1
+        writeRawChatError(
+            TerminalFileChangeSummaryBlock.framed(text, width: columnWidthProvider() - 1)
         )
     }
 

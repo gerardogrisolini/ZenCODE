@@ -24,13 +24,8 @@ import ZenCODERuntime
 /// given. It is not stretched to the width of the terminal: the scrollback is
 /// not redrawn on resize, and a frame that fills the last column would wrap onto
 /// a new row once the terminal got narrower. A row too long for the frame wraps
-/// inside it. Below ``minimumFramedWidth`` the summary is written without a
-/// frame, colored as it always was.
+/// inside it.
 enum TerminalFileChangeSummaryBlock {
-    /// The narrowest width the frame is drawn at, wide enough for the wrapped
-    /// title and hint; below it the summary is written without a frame.
-    static let minimumFramedWidth = 32
-
     /// The cells of chrome around the content of a row: `│ ` and ` │`.
     private static let frameChromeWidth = 4
 
@@ -38,13 +33,6 @@ enum TerminalFileChangeSummaryBlock {
     /// trailing line breaks stay outside the frame, so the spacing around the
     /// section does not change.
     static func framed(_ text: String, width: Int) -> String {
-        guard width >= minimumFramedWidth else {
-            return TerminalChatTextFormatting.fileChangeSummaryColorApplied(
-                to: text,
-                isEnabled: true
-            )
-        }
-
         let leadingCount = text.prefix { $0 == "\n" }.count
         let trailingCount = text.reversed().prefix { $0 == "\n" }.count
         let body = text.dropFirst(leadingCount).dropLast(trailingCount)
@@ -58,7 +46,7 @@ enum TerminalFileChangeSummaryBlock {
             TerminalChatTextFormatting.fileChangeSummaryLineColorApplied(String($0))
         }
         let longestRow = coloredRows.map { TerminalANSIText.visibleWidth($0) }.max() ?? 0
-        let contentWidth = min(longestRow, width - frameChromeWidth)
+        let contentWidth = max(min(longestRow, width - frameChromeWidth), 1)
 
         // File rows keep their spacing and indent their continuation lines.
         // The title and the hint wrap on words. Each wrap keeps the style of

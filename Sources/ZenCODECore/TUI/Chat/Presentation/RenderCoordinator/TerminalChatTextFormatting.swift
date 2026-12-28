@@ -271,19 +271,6 @@ enum TerminalChatTextFormatting {
 
     static let systemMessageANSIColor = TerminalStyle.Text.systemMessage
 
-    static func fileChangeSummaryColorApplied(to text: String, isEnabled: Bool) -> String {
-        guard isEnabled, !text.isEmpty else {
-            return text
-        }
-
-        return text
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map { line in
-                fileChangeSummaryLineColorApplied(String(line))
-            }
-            .joined(separator: "\n")
-    }
-
     static func fileChangeSummaryLineColorApplied(_ line: String) -> String {
         guard !line.isEmpty else {
             return ""
