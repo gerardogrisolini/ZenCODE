@@ -109,7 +109,8 @@ enum ZenLiveQuote {
         return "“\(line.prefix(limit))\(isCut ? "…" : "")”"
     }
 
-    /// `text` with its lines, between tags that it cannot close.
+    /// `text` with its lines, between tags that it cannot close: it cannot hold
+    /// their name, nor know the suffix, which is new each time.
     static func block(_ text: String) -> String {
         // Cleaned first: what is taken away could hide the tag.
         let text = withoutUnsafeScalars(text).replacingOccurrences(
@@ -117,6 +118,7 @@ enum ZenLiveQuote {
             with: "session text",
             options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         )
+        let tag = "\(tag)-\(String(UInt32.random(in: .min ... .max), radix: 16))"
         return "<\(tag)>\n\(text)\n</\(tag)>"
     }
 

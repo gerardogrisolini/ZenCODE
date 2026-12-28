@@ -89,6 +89,7 @@ struct ZenTaskRow: View {
                 .foregroundStyle(color)
                 .frame(width: 14)
                 .help(task.status.rawValue)
+                .accessibilityLabel(task.status.rawValue)
             VStack(alignment: .leading, spacing: 2) {
                 Text(AttributedString.zen([
                     ZenTextRun(text: ZenTranscriptText.inline(task.id, limit: 120) ?? task.id, color: palette.inlineCodeForeground),
@@ -102,14 +103,20 @@ struct ZenTaskRow: View {
                         .font(ZenFonts.mono)
                         .lineLimit(3)
                 }
+                // On its own, so that the line limit above never hides it.
+                if case let .reason(reason) = TaskPresentation.blockage(of: view) {
+                    Text(ZenTranscriptText.inline(reason) ?? reason)
+                        .font(ZenFonts.mono)
+                        .foregroundStyle(palette.textMuted)
+                }
             }
             ZenStateBadge(text: "\(TaskPresentation.completionPercent(of: task))%", color: color)
         }
     }
 
-    /// `complexity`, assignee, dependencies, and the reason that holds the task
-    /// back, joined with `·`. The dependencies it still waits for are not
-    /// repeated: `depends on` already lists them.
+    /// `complexity`, assignee, and dependencies, joined with `·`. The
+    /// dependencies the task still waits for are not repeated: `depends on`
+    /// already lists them.
     private var metadata: [ZenTextRun] {
         let task = view.task
         var parts: [[ZenTextRun]] = [[
@@ -127,9 +134,6 @@ struct ZenTaskRow: View {
                 ZenTextRun(text: "depends on ", color: palette.textMuted),
                 ZenTextRun(text: task.dependsOn.joined(separator: ", "), color: palette.inlineCodeForeground)
             ])
-        }
-        if case let .reason(reason) = TaskPresentation.blockage(of: view) {
-            parts.append([ZenTextRun(text: ZenTranscriptText.inline(reason) ?? reason, color: palette.textMuted)])
         }
         var runs: [ZenTextRun] = []
         for (index, part) in parts.enumerated() {

@@ -31,7 +31,8 @@ The package uses Swift tools 6.4 and requires macOS 26.
 
 The examples describe the API of 12.0.0. `from:` never resolves the next major
 version, so a host moves to a new major release by raising this floor:
-[Migrating to 12.0.0](#migrating-to-1200) describes what changed after 7.x, and
+[Migrating to 13.0.0](#migrating-to-1300) describes what changed after 12.x,
+[Migrating to 12.0.0](#migrating-to-1200) what changed after 7.x, and
 [Migrating to 7.0.0](#migrating-to-700) what changed before.
 A host that followed `from: "6.0.0"` met removals in 6.1.0, which removed the
 unused public Chat API as an announced exception (see "Announced migration:
@@ -1345,6 +1346,23 @@ switch.
   `ChatSessionRuntimeFactory.makeSessionRunner` or `AgentCoreSessionRunner.init`
   records no tool call, so a host has no such history to read. The Chat layer
   starts no process.
+
+## Migrating to 13.0.0
+
+From 12.x to 13.0.0 the public API of `Sources/ZenCODERuntime/Chat` lost one
+property:
+
+- `ChatMemoryBrowser.graphTarget` is removed in 13.0.0, with its type
+  `MemoryGraphTarget`: the Assistant has no global memory any more, so the graph
+  of a browser is always the one of `ChatMemoryBrowser.workspace`. Use
+  `workspace`.
+
+Outside the Chat API, which semantic versioning does not cover, 13.0.0 removes
+and changes more symbols. Among them, `MemoryService` and `MemoryToolContext`
+take `workspaceRootURL` instead of a graph target, and nine methods of
+`DirectSubAgentRuntime`, such as `listAgents` and `waitForAgents`, require
+`rootSessionID:`. Read the **Breaking** entries of 13.0.0 in the
+[CHANGELOG](../CHANGELOG.md).
 
 ## Migrating to 12.0.0
 

@@ -52,31 +52,48 @@ extension DirectSubAgentRuntime {
         }
     }
 
-    public func resolveInspectableAgents(arguments: [String: JSONValue]) -> [AgentSnapshot] {
-        let identifiers = Self.requestedAgentIdentifiers(from: arguments)
-        guard !identifiers.isEmpty else {
-            let currentSnapshots = snapshots().filter { $0.status != .closed }
-            return currentSnapshots.isEmpty ? snapshots() : currentSnapshots
-        }
-
-        return identifiers.compactMap { identifier in
-            agentID(matching: identifier).flatMap { agents[$0].map(snapshot(from:)) }
-        }
+    /// The agents of `rootSessionID`, in ``agentSortOrder``: the only ones a
+    /// tool call of that root session may reach. Root sessions share this
+    /// runtime, so the resolutions of a tool call start from here.
+    func agentRecords(rootSessionID: String) -> [AgentRecord] {
+        agents.values
+            .filter { $0.rootSessionID == rootSessionID }
+            .sorted(by: Self.agentSortOrder)
     }
 
-    public func resolveMessageTargetIDs(arguments: [String: JSONValue]) throws -> [String] {
+    public func resolveInspectableAgents(
+        arguments: [String: JSONValue],
+        rootSessionID: String
+    ) -> [AgentSnapshot] {
+        let identifiers = Self.requestedAgentIdentifiers(from: arguments)
+        guard !identifiers.isEmpty else {
+            let records = agentRecords(rootSessionID: rootSessionID)
+            let currentRecords = records.filter { $0.status != .closed }
+            return (currentRecords.isEmpty ? records : currentRecords).map(snapshot(from:))
+        }
+
+        return snapshots(for: identifiers.compactMap {
+            agentID(matching: $0, rootSessionID: rootSessionID)
+        })
+    }
+
+    public func resolveMessageTargetIDs(
+        arguments: [String: JSONValue],
+        rootSessionID: String
+    ) throws -> [String] {
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
         if !identifiers.isEmpty {
-            let ids = identifiers.compactMap(agentID(matching:))
+            let ids = identifiers.compactMap {
+                agentID(matching: $0, rootSessionID: rootSessionID)
+            }
             guard !ids.isEmpty else {
                 throw DirectSubAgentRuntimeError.agentNotFound(identifiers.joined(separator: ", "))
             }
             return ids
         }
 
-        let nonClosedAgents = agents.values
+        let nonClosedAgents = agentRecords(rootSessionID: rootSessionID)
             .filter { $0.status != .closed }
-            .sorted(by: Self.agentSortOrder)
         // An unaddressed message keeps the established coordinator ergonomics:
         // it targets the live idle agents. Standby agents are only the fallback
         // tier, so a coordinator that still has working agents does not fan an
@@ -97,49 +114,59 @@ extension DirectSubAgentRuntime {
         throw DirectSubAgentRuntimeError.missingArgument("id")
     }
 
-    /// The agents `agent.wait` waits for: the ones its identifiers name, else
-    /// those with work in flight, else every agent that is not closed.
-    public func resolveWaitTargetIDs(arguments: [String: JSONValue]) -> [String] {
+    /// The agents of `rootSessionID` that `agent.wait` waits for: the ones its
+    /// identifiers name, else those with work in flight, else every agent that
+    /// is not closed.
+    public func resolveWaitTargetIDs(
+        arguments: [String: JSONValue],
+        rootSessionID: String
+    ) -> [String] {
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
         if !identifiers.isEmpty {
-            return identifiers.compactMap(agentID(matching:))
+            return identifiers.compactMap {
+                agentID(matching: $0, rootSessionID: rootSessionID)
+            }
         }
 
-        let pendingIDs = agents.values
+        let records = agentRecords(rootSessionID: rootSessionID)
+        let pendingIDs = records
             .filter { $0.status.isPending || !$0.pendingPrompts.isEmpty }
-            .sorted(by: Self.agentSortOrder)
             .map(\.id)
         if !pendingIDs.isEmpty {
             return pendingIDs
         }
 
-        return agents.values
+        return records
             .filter { $0.status != .closed }
-            .sorted(by: Self.agentSortOrder)
             .map(\.id)
     }
 
-    public func resolveCloseTargetID(arguments: [String: JSONValue]) throws -> String? {
+    public func resolveCloseTargetID(
+        arguments: [String: JSONValue],
+        rootSessionID: String
+    ) throws -> String? {
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
         guard let identifier = identifiers.first else {
-            let nonClosedAgents = agents.values.filter { $0.status != .closed }
+            let nonClosedAgents = agentRecords(rootSessionID: rootSessionID)
+                .filter { $0.status != .closed }
             return nonClosedAgents.count == 1 ? nonClosedAgents.first?.id : nil
         }
-        guard let id = agentID(matching: identifier) else {
+        guard let id = agentID(matching: identifier, rootSessionID: rootSessionID) else {
             throw DirectSubAgentRuntimeError.agentNotFound(identifier)
         }
         return id
     }
 
-    /// The ID of the agent that `identifier` names: its exact ID, else the
-    /// first agent, in ``agentSortOrder``, whose name, ID, or task ID matches
-    /// it case- and diacritic-insensitively.
-    public func agentID(matching identifier: String) -> String? {
+    /// The ID of the agent of `rootSessionID` that `identifier` names: its
+    /// exact ID, else the first agent, in ``agentSortOrder``, whose name, ID, or
+    /// task ID matches it case- and diacritic-insensitively. An agent of another
+    /// root session is not found, not even by its exact ID.
+    public func agentID(matching identifier: String, rootSessionID: String) -> String? {
         let normalizedIdentifier = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedIdentifier.isEmpty else {
             return nil
         }
-        if agents[normalizedIdentifier] != nil {
+        if agents[normalizedIdentifier]?.rootSessionID == rootSessionID {
             return normalizedIdentifier
         }
 
@@ -147,8 +174,7 @@ extension DirectSubAgentRuntime {
             options: [.caseInsensitive, .diacriticInsensitive],
             locale: .current
         )
-        return agents.values
-            .sorted(by: Self.agentSortOrder)
+        return agentRecords(rootSessionID: rootSessionID)
             .first { agent in
                 agent.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == foldedIdentifier
                     || agent.id.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == foldedIdentifier

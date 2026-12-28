@@ -84,7 +84,8 @@ public enum ProjectAgentSelectionStore {
 
     /// Saves the project's selection. Identifiers are de-duplicated by their
     /// normalized key and written in a stable order; blank identifiers are
-    /// dropped. An empty collection is a valid, literal selection.
+    /// dropped. An empty collection is a valid, literal selection. The file is
+    /// replaced atomically under the lock of ``withExclusiveLock``.
     public static func save<IDs: Sequence>(
         agentIDs: IDs,
         workspaceRootURL: URL,
@@ -95,11 +96,31 @@ public enum ProjectAgentSelectionStore {
             workspacePath: workspacePath(workspaceRootURL: workspaceRootURL)
         )
         let url = manifestURL(workspaceRootURL: workspaceRootURL, fileManager: fileManager)
-        try fileManager.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
+        try SensitiveManifestCoordination.withExclusiveLock(
+            supportDirectoryURL: AppStorageDirectory.appSupportDirectoryURL(fileManager: fileManager),
+            fileManager: fileManager
+        ) {
+            try fileManager.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Runs `operation` under the manifest lock of `supportDirectoryURL`, the
+    /// one ``save(agentIDs:workspaceRootURL:fileManager:)`` takes, so that a
+    /// read and rewrite of a project's files never loses a selection another
+    /// process saves meanwhile. The lock is not reentrant: `operation` must not
+    /// save.
+    public static func withExclusiveLock<T>(
+        supportDirectoryURL: URL,
+        operation: () throws -> T
+    ) throws -> T {
+        try SensitiveManifestCoordination.withExclusiveLock(
+            supportDirectoryURL: supportDirectoryURL,
+            operation: operation
         )
-        try data.write(to: url, options: .atomic)
     }
 
     private static func encodedManifest<IDs: Sequence>(

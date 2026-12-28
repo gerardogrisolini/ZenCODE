@@ -20,8 +20,8 @@ extension DirectSubAgentRuntime {
     }
 
     /// Queues `prompt` for the agent, whose work loop starts if it is not
-    /// running. `origin` only tells the stream event handler what the turn
-    /// answers (``DirectSubAgentStreamEvent/TurnPrompt``).
+    /// running and its batch is complete. `origin` only tells the stream event
+    /// handler what the turn answers (``DirectSubAgentStreamEvent/TurnPrompt``).
     public func queuePrompt(
         _ prompt: String,
         for agentID: String,
@@ -52,7 +52,8 @@ extension DirectSubAgentRuntime {
 
     public func startAgentIfNeeded(agentID: String) {
         guard let agent = agents[agentID],
-              agent.runTask == nil else {
+              agent.runTask == nil,
+              !agent.isAwaitingBatch else {
             return
         }
 

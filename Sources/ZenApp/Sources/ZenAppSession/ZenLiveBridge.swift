@@ -33,16 +33,19 @@ struct ZenLiveToolResult: Codable, Sendable {
 /// The feature `live-sessions` and the socket its calls arrive on.
 ///
 /// Only the feature process is served: a child of this process, of the same
-/// user, that runs the same executable. Any other connection is closed before
-/// a byte of it is read. The latest connection of the feature replaces the one
-/// before it, which a restarted feature may have left.
+/// user, that runs the same executable, and the one the Core runs the feature
+/// in now (``attach(to:)``). Any other connection is closed before a byte of it
+/// is read. The latest connection of the feature replaces the one before it,
+/// which a restarted feature may have left.
 ///
-/// A known limit: another direct child of the app that runs this executable
-/// would pass the check too. It takes a shell command the user already allowed,
-/// which `exec`s the executable.
+/// The Core runs a persistent feature in that one process alone, never in one
+/// for each call. So no other child is the feature, not even one that a shell
+/// command the user allowed turns, with `exec`, into this executable.
 final class ZenLiveBridge: Sendable {
     private struct State {
         var connection: ZenLiveBridgeConnection?
+        /// `nil` until it is attached: no process is the feature then.
+        var featureRuntime: SwiftFeatureRuntime?
         var isClosed = false
     }
 
@@ -55,7 +58,7 @@ final class ZenLiveBridge: Sendable {
     private let listener: any DispatchSourceRead
     private let state = Mutex(State())
 
-    /// Starts to listen.
+    /// Starts to listen; it serves nothing before ``attach(to:)``.
     ///
     /// `handler` runs a call, off the main actor. Its task is cancelled when
     /// the feature gives the call up, after
@@ -89,26 +92,39 @@ final class ZenLiveBridge: Sendable {
             source: .bundled
         )
         let queue = DispatchQueue(label: "ZenCODE.live-bridge")
+        let (candidates, candidate) = AsyncStream.makeStream(of: (ZenLiveBridgeConnection, pid_t).self)
         listener = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-        listener.setEventHandler { [weak self] in
+        listener.setEventHandler {
             let connected = accept(descriptor, nil, nil)
             guard connected >= 0 else {
                 return
             }
             // At once: a process started meanwhile must not inherit it.
             _ = fcntl(connected, F_SETFD, FD_CLOEXEC)
-            guard Self.isFeatureProcess(connected, executablePath: executablePath) else {
+            guard let processID = Self.childProcess(connected, executablePath: executablePath) else {
                 Darwin.close(connected)
                 return
             }
             if let connection = ZenLiveBridgeConnection(descriptor: connected) {
-                self?.serve(connection)
+                candidate.yield((connection, processID))
             }
         }
         listener.setCancelHandler {
             Darwin.close(descriptor)
+            candidate.finish()
         }
         listener.activate()
+        // Off the queue, which waits for no actor, and one at a time, so they
+        // are served in the order they came.
+        Task(name: "Live bridge connections") { [weak self] in
+            for await (connection, processID) in candidates {
+                guard let self, await isFeatureProcess(processID) else {
+                    connection.close()
+                    continue
+                }
+                serve(connection)
+            }
+        }
         queue.async {
             ZenLiveBridgeFolder.removeLeftovers()
         }
@@ -116,6 +132,19 @@ final class ZenLiveBridge: Sendable {
 
     deinit {
         close()
+    }
+
+    /// Serves the process in which `featureRuntime` runs ``feature``, whichever
+    /// it is at each call: the Core starts it anew when it exited.
+    func attach(to featureRuntime: SwiftFeatureRuntime) {
+        state.withLock { $0.featureRuntime = featureRuntime }
+    }
+
+    /// Asked while the process waits for the answer to its call, which holds
+    /// neither of the actors that know it.
+    private func isFeatureProcess(_ processID: pid_t) async -> Bool {
+        let featureRuntime = state.withLock { $0.featureRuntime }
+        return await featureRuntime?.isPersistentProcess(processID, ofFeature: feature.id) == true
     }
 
     /// Ends the call in progress and removes the folder; the feature is then of
@@ -209,21 +238,23 @@ final class ZenLiveBridge: Sendable {
         return descriptor
     }
 
-    /// Whether the peer of the socket `descriptor` is a child of this process,
-    /// of the same user, that runs the executable at `executablePath`.
-    private static func isFeatureProcess(_ descriptor: Int32, executablePath: String) -> Bool {
+    /// The process at the other end of the socket `descriptor`, when it is a
+    /// child of this process, of the same user, that runs the executable at
+    /// `executablePath`.
+    private static func childProcess(_ descriptor: Int32, executablePath: String) -> pid_t? {
         var user = uid_t()
         var group = gid_t()
         var processID = pid_t()
         var size = socklen_t(MemoryLayout<pid_t>.size)
         var information = proc_bsdinfo()
         let informationSize = Int32(MemoryLayout<proc_bsdinfo>.size)
-        return getpeereid(descriptor, &user, &group) == 0
+        let isChild = getpeereid(descriptor, &user, &group) == 0
             && user == geteuid()
             && getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &processID, &size) == 0
             && proc_pidinfo(processID, PROC_PIDTBSDINFO, 0, &information, informationSize) == informationSize
             && information.pbi_ppid == UInt32(getpid())
             && Self.executablePath(of: processID) == executablePath
+        return isChild ? processID : nil
     }
 
     /// The path of the executable of a process, with its links resolved.

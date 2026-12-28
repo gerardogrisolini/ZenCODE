@@ -205,12 +205,17 @@ window with no session has the same button, under
 takes the project out of the list, after a confirmation. It removes what
 `<support>/projects` keeps of the folder and never the folder itself: its saved
 sessions, memory, and plans stay too. The agents chosen with `/agents` and the
-subscription accounts chosen with `/subscriptions` for the project are
-forgotten, also in the terminal, unless another listed folder has the same name
-and so uses them. The item is disabled while a session of the window is open in
-the folder or in a ZenCODE worktree of the same name, and while a session is
-opening. A removed project is listed again when a session opens there, when you
-add it with **Add Project**, or when you choose its agents with `/agents`.
+subscription accounts chosen with `/subscriptions` for the project stay when
+`<support>/projects` lists another folder with the same name, also one that does
+not exist now, such as one on a disk that is not connected, or when its
+`project.json` cannot be read (or has another version). Otherwise they are
+forgotten, also in the terminal and for any other folder of that name that the
+app does not list, such as one you use only in the terminal; the confirmation
+says which. The item is disabled while a session of the window is open in the
+folder or in a ZenCODE worktree of the same name, while a session is opening,
+and, for your home folder, while [Live](#live) works in it. A removed project
+is listed again when a session opens there, when you add it with
+**Add Project**, or when you choose its agents with `/agents`.
 
 ### Worktrees
 
@@ -561,7 +566,8 @@ and the **Chat** button of the toolbar select the Chat tab and open the reader. 
 in the Chat tab only: in a sub-agent tab it does nothing. ⌘. (**Stop** in the
 **Session** menu) stops the turn from any tab, without changing tab, asking
 first (see [Stopping a turn](#stopping-a-turn)). The
-toolbar and the sidebar (the artifacts or the memory) are not part of a tab.
+toolbar and the sidebar (the artifacts, the memory, or the tasks) are not part
+of a tab.
 The tabs belong to their session: they are not saved, a `/sessions new`
 typed in the session or a loaded session closes the sub-agent tabs and shows
 the Chat tab, and closing the session stops them.
@@ -971,23 +977,25 @@ chose for the voice still holds:
 | `sessions.read` | Reads the last answer or the shared chat of a session, one page at a time |
 | `sessions.answer` | Answers a menu or a question asked by a turn, or by a line Live sent (see [Consents and questions](#consents-and-questions)) |
 | `sessions.stop` | Stops the turn of a session and its sub-agents; without a turn, cancels only a command that waits for an answer, and the sub-agents and their consents stay. The queue stays, and its next prompt starts |
-| `sessions.show` | Selects a session and brings the window to the front, but not forward while the session waits for something only you can decide |
+| `sessions.show` | Selects a session and brings the window to the front; see below for when the screen or the window stays as it is |
 
 `sessions.open` accepts only the projects the app knows and the folders of open
 sessions, such as a worktree. A prompt that starts with `/` can only be one of
 `/plan`, `/goal`, `/review`, `/models`, or `/think`; the last two take no
 argument and open a menu, and `/plan` includes `/plan approve`, which starts
-the plan. The prompts of Live do not take the attachments you staged, which
+the plan, but not `/plan delete` and `/plan clear`, which remove plans and only
+you can run. The prompts of Live do not take the attachments you staged, which
 wait for your next prompt. If Live stops while a session it asked for is
 opening, the session opens without the prompt, and Live does not guide it. The
 tools name sessions by short ids such as `s1`. No tool closes or deletes a
 session. A session that Telegram drives takes no prompt, message, answer, or
 stop from Live.
 
-When a session waits for something only you can decide, `sessions.show` selects
-it without bringing the window forward. It does not select it while you are
-typing in a field of the app, while the composer on screen has a draft, or
-while the session on screen waits for an answer too.
+`sessions.show` does not move the screen to another session while you are typing
+in a field of the app, while the composer on screen has a draft, or while the
+session on screen waits for an answer, and then the window does not come
+forward either. When the session to show waits for something only you can
+decide, `sessions.show` selects it without bringing the window forward.
 
 ### Consents and questions
 
@@ -1015,11 +1023,13 @@ notice tells:
 
 Notices that are close together come as one. Live tells them when it is doing
 nothing and listens, after a short quiet. While live voice is paused, also when
-it paused itself after 5 minutes, they wait and the row counts them. With the
+it paused itself after 5 minutes, they wait and the row counts them. At most 20
+wait, beside those of a session that waits for you or did not open, which are
+never left out: of the older ones Live tells only how many they were. With the
 voice off they come as text in Live's conversation. When Live cannot take a
-notice, it tries again a few times, then lists it in its conversation; a notice
-you stop before it reaches the model is listed there at once. Stopping Live
-drops the notices that wait.
+notice, it tries again a few times, then lists it in its conversation; one that
+Live had begun to tell is not repeated, and a notice you stop before it reaches
+the model is listed there at once. Stopping Live drops the notices that wait.
 
 When a notice tells of requests that only you can decide, the window shows the
 session of the oldest one, at most once for each request. It does not while you
@@ -1138,8 +1148,8 @@ A click on a saved session shows it:
 - when a session of the window already shows it or is loading it, in that
   folder or in another with the same name (such as a ZenCODE worktree and its
   repository), that session is selected;
-- else, when the selected session is in that group, also in a worktree, it loads
-  into that session;
+- else, when the selected session is in that group, also in a worktree, and the
+  window does not show [Live](#live), it loads into that session;
 - else a new session opens in the group's folder and loads it. If the new session
   first offers incomplete task graphs, it refuses the load: answer the menu,
   then click the saved session again.

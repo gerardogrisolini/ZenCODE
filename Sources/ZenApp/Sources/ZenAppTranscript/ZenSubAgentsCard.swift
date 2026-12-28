@@ -158,6 +158,8 @@ struct ZenSubAgentRow: View {
             .pointerStyle(.link)
             .help("Show the sub-agent transcript")
             .accessibilityLabel(Text("Sub-agent \(name)"))
+            // The label replaces the row's texts.
+            .accessibilityValue(Text(accessibilityValue))
             .accessibilityHint(Text("Shows the sub-agent transcript"))
         } else {
             padded
@@ -173,6 +175,16 @@ struct ZenSubAgentRow: View {
 
     private var name: String {
         ZenTranscriptText.inline(snapshot.name, limit: 120) ?? snapshot.id
+    }
+
+    private var latestError: String? {
+        ZenTranscriptText.inline(snapshot.latestError ?? "", limit: 400)
+    }
+
+    /// What VoiceOver reads of a clickable row besides its name.
+    private var accessibilityValue: String {
+        let status = ZenTranscriptStatus.displayStatus(for: snapshot)
+        return latestError.map { "\(status), error: \($0)" } ?? status
     }
 
     private var content: some View {
@@ -199,8 +211,8 @@ struct ZenSubAgentRow: View {
                 if showsActivity {
                     activity
                 }
-                if let error = ZenTranscriptText.inline(snapshot.latestError ?? "", limit: 400) {
-                    Text(SubAgentPresentation.errorPrefix + error)
+                if let latestError {
+                    Text(SubAgentPresentation.errorPrefix + latestError)
                         .font(ZenFonts.mono)
                         .foregroundStyle(palette.failureMessage)
                         .lineLimit(3)

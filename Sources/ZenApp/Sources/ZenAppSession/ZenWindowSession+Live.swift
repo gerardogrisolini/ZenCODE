@@ -33,7 +33,7 @@ enum ZenLiveStop: Equatable, Sendable {
 
 /// What became of a notice told to Live.
 enum ZenNoticeOutcome: Sendable {
-    /// The model got it.
+    /// The model got it; when its turn failed, it had begun to answer.
     case told
     /// Live did not take it, and shows nothing of it.
     case notTaken
@@ -84,12 +84,14 @@ extension ZenWindowSession {
     /// only the user can (``isUserOnly(_:)``).
     func answer(_ request: ChatPendingRequest, with answer: ZenLiveAnswer) async -> Bool {
         guard !isUserOnly(request) else { return false }
-        lines.exclusive?.isAnsweredByLive = true
+        // Read before the answer: the request and its line may end meanwhile.
+        let lineID = lines.lineID(ofRequest: request.id)
+        lines.setAnsweredByLive(true, line: lineID)
         let isAnswered = await ZenWindowSteps.answer(
             request.id, with: answer.requestAnswer, in: sessionHost, slotID: slotID
         )
         if !isAnswered {
-            lines.exclusive?.isAnsweredByLive = false
+            lines.setAnsweredByLive(false, line: lineID)
         }
         return isAnswered
     }
@@ -139,11 +141,24 @@ extension ZenWindowSession {
             showsFailure: false
         )
         if case .finished = outcome { return .told }
-        guard stop.isRequested else { return .notTaken }
-        // A turn that ended before the model was asked has no outcome.
-        guard case .failed = outcome,
-              await sessionHost.reducer(in: slotID)?.snapshot.turn.outcome != nil else { return .stopped }
-        return .told
+        let untold = stop.isRequested ? ZenNoticeOutcome.stopped : .notTaken
+        guard case .failed = outcome, let log = await sessionHost.reducer(in: slotID)?.snapshot.log,
+              // Its own turn: one of the voice may have started since.
+              let start = log.lastIndex(where: {
+                  if case .userPrompt(notice, _, _) = $0.kind { true } else { false }
+              }) else { return untold }
+        let isTold = log[start...].contains { entry in
+            guard entry.turnID == log[start].turnID else { return false }
+            return switch entry.kind {
+            // Told again, the user would hear it twice. Reasoning is not heard.
+            case .assistantText, .toolCallStarted: true
+            // The model was asked: enough for a turn the user stopped. A
+            // failure ends so also when the provider is busy or out of reach.
+            case .turnPhase(.ended): stop.isRequested
+            default: false
+            }
+        }
+        return isTold ? .told : untold
     }
 }
 

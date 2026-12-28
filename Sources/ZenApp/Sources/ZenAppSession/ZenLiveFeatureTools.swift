@@ -45,7 +45,8 @@ extension ZenLiveTool {
         case .send:
             "Sends a prompt to a session: new work, or the next request. If the session is working, the prompt "
                 + "waits in its queue until the turn ends; to reach the agents during the turn use sessions.message. "
-                + "The only slash commands accepted are /plan, /goal, /review, /models and /think."
+                + "The only slash commands accepted are /plan, /goal, /review, /models and /think, but not /plan delete "
+                + "and /plan clear, which only the user can run."
         case .message:
             "Writes in the shared chat of a session, to correct, add to or ask about the work in progress while its "
                 + "turn runs. For new work use sessions.send."
@@ -65,9 +66,10 @@ extension ZenLiveTool {
                 + "waits for an answer. The session stays open, and the next prompt of its queue starts. Use it only "
                 + "when the user asks to stop."
         case .show:
-            "Shows a session in the app and brings the app to the front. Use it when the user asks to see it. While "
-                + "the session waits for something only the user can decide, it selects the session, but the app stays "
-                + "where it is: ask the user to go there."
+            "Shows a session in the app and brings the app to the front. Use it when the user asks to see it. The "
+                + "screen stays as it is while the user writes, or while the session on it waits for an answer. While the "
+                + "session to show waits for something only the user can decide, it is selected, but the app stays where "
+                + "it is: ask the user to go there."
         }
     }
 

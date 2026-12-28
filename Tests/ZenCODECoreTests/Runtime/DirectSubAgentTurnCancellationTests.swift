@@ -35,7 +35,10 @@ struct DirectSubAgentTurnCancellationTests {
             // The reservation of a working agent refuses an active graph.
             await #expect(throws: SessionTaskOrchestratorError.self) { try await agents.activateGraph() }
             let wait = Task {
-                await runtime.waitForAgents(arguments: ["id": .string(turn.agentID), "timeoutSeconds": .number(900)])
+                await runtime.waitForAgents(
+                    arguments: ["id": .string(turn.agentID), "timeoutSeconds": .number(900)],
+                    rootSessionID: Self.root
+                )
             }
 
             #expect(await runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == 1)

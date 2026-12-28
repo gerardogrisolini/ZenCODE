@@ -106,4 +106,31 @@ struct AgentCreateDelegationFormTests {
             await runtime.shutdown()
         }
     }
+
+    @Test(arguments: ["coordinator", "profileRole", "profile_role"])
+    func aRemovedParameterIsRefusedBeforeTheMissingProfile(_ key: String) async throws {
+        let runtime = DirectSubAgentRuntime(
+            contextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory,
+            profileResolver: { _ in nil },
+            modelCatalogProvider: { .available(models: []) },
+            coordinatesLiveManifestReads: false
+        )
+        let item: [String: JSONValue] = ["prompt": .string("Do the work.")]
+        let removed: [String: JSONValue] = [key: .string("developer")]
+        for arguments in [
+            ["agents": .array([.object(item.merging(removed) { $1 })])],
+            removed.merging(["agents": .array([.object(item)])]) { $1 },
+        ] {
+            let error = await #expect(throws: DirectSubAgentRuntimeError.self) {
+                _ = try await runtime.createAgents(
+                    arguments: arguments,
+                    workingDirectory: FileManager.default.temporaryDirectory,
+                    parentAllowedToolNames: nil
+                )
+            }
+            #expect(error?.localizedDescription
+                == "Invalid argument: \(key) is not supported by agent.create; delegate by name, "
+                    + "with profile set to an agent of the roster")
+        }
+    }
 }

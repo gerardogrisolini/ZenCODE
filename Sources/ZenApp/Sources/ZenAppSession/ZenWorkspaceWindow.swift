@@ -370,19 +370,37 @@ public final class ZenWorkspaceWindow {
         await addProject(folder)
     }
 
-    /// Whether the project of `workspace` can be removed now: not while the
-    /// window closes or opens a session, nor while a session of the window is
-    /// in that folder, or in one with the same project name that is not a
-    /// project itself (a ZenCODE worktree), which uses the same files.
-    public func canRemoveProject(_ workspace: URL) -> Bool {
-        guard !isClosed, !isClosingWindow, !closeRequested, !isOpeningSession,
-              sessions(in: workspace).isEmpty else { return false }
+    /// Why the project of `workspace` cannot be removed now; `nil` when it
+    /// can. It cannot while the window closes or opens a session, nor while a
+    /// session of the window, or Live, works in that folder, or in one with
+    /// the same project name that is not a project itself (a ZenCODE
+    /// worktree), which uses the same files.
+    public func projectRemovalBlock(_ workspace: URL) -> String? {
+        guard !isClosed, !isClosingWindow, !closeRequested else { return "The window is closing" }
+        guard !isOpeningSession else { return "Wait for the session to open before removing this project" }
+        let path = workspace.standardizedFileURL.path
         let name = ProjectStorageKey.projectName(for: workspace)
-        return !sessions.contains { session in
-            guard ProjectStorageKey.projectName(for: session.workspace) == name else { return false }
-            let path = session.workspace.standardizedFileURL.path
-            return !runtime.projects.projects.contains { $0.path == path }
+        func uses(_ folder: URL) -> Bool {
+            let used = folder.standardizedFileURL.path
+            guard used != path else { return true }
+            return ProjectStorageKey.projectName(for: folder) == name
+                && !runtime.projects.projects.contains { $0.path == used }
         }
+        if sessions.contains(where: { uses($0.workspace) }) {
+            return "Close the sessions of this project and of its worktrees to remove it"
+        }
+        // Live works in the home folder, also while it starts or stops, when
+        // it has no session.
+        if runtime.live.isActive, uses(runtime.live.session?.workspace ?? UserHomeDirectory.current()) {
+            return "Stop Live to remove this project: Live works in your home folder"
+        }
+        return nil
+    }
+
+    /// Whether the project of `workspace` can be removed now
+    /// (``projectRemovalBlock(_:)``).
+    public func canRemoveProject(_ workspace: URL) -> Bool {
+        projectRemovalBlock(workspace) == nil
     }
 
     /// Removes the project of `workspace` (``ZenProjectRegistry/remove(_:)``);
@@ -405,11 +423,11 @@ public final class ZenWorkspaceWindow {
     /// Shows the saved session `name` of `workspace`. A session of the window,
     /// of a folder with the same project name, that shows it or is loading it
     /// comes first and is selected, one in that folder before the others. Else
-    /// it loads into the selected session when that one belongs to that project
-    /// (``projectWorkspace(of:)``), also from a worktree of it
-    /// (``ZenWindowSession/loadSavedSession(named:)``), which shows, else into
-    /// a new session opened there. A new session busy with its startup offer
-    /// refuses the load, as any busy session does.
+    /// it loads into the selected session when that one is on screen, not Live,
+    /// and belongs to that project (``projectWorkspace(of:)``), also from a
+    /// worktree of it (``ZenWindowSession/loadSavedSession(named:)``), which
+    /// shows, else into a new session opened there. A new session busy with its
+    /// startup offer refuses the load, as any busy session does.
     public func showSavedSession(named name: String, in workspace: URL) {
         switch savedSessionRoute(named: name, in: workspace) {
         case let .select(session):
@@ -450,7 +468,8 @@ public final class ZenWorkspaceWindow {
         if let shown = showing.first(where: { $0.workspace.standardizedFileURL.path == path }) ?? showing.first {
             return .select(shown)
         }
-        if let selected = selectedSession, !selected.isClosed,
+        // Not into the selected session while Live hides it.
+        if !isShowingLive, let selected = selectedSession, !selected.isClosed,
            projectWorkspace(of: selected).standardizedFileURL.path == path {
             return .load(selected)
         }

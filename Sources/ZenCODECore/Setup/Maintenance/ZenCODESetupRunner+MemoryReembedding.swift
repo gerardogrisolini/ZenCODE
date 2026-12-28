@@ -328,10 +328,12 @@ extension ZenCODESetupRunner {
             arguments: ZenCODECommandLineArgumentSanitizer.sanitized(CommandLine.arguments),
             environment: ProcessInfo.processInfo.environment
         )
+        // Clean memory still lists the old global graph, but no session reads it,
+        // so there is nothing worth embedding in it.
         let inventory = memoryGraphInventory(
             supportDirectoryURL: supportDirectoryURL,
             currentWorkspaceURL: workspaceURL
-        )
+        ).filter { $0.directoryName != MemoryGraphLocation.legacyGlobalDirectoryName }
 
         var graphs: [ReembeddingGraph] = []
         var unavailable: [MemoryReembeddingResultLine] = []

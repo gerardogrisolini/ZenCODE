@@ -48,6 +48,7 @@ struct ZenLiveRuntime: Sendable {
             features: [bridge.feature]
                 + SwiftFeatureRuntime.defaultFeatureBundles().filter { $0.id != bridge.feature.id }
         )
+        bridge.attach(to: featureRuntime)
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let sessionHost = ChatSessionHost(
             runner: ChatSessionRuntimeFactory.makeSessionRunner(

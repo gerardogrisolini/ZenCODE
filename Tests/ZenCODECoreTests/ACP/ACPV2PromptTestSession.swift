@@ -192,7 +192,10 @@ struct ACPV2PromptTestSession: Sendable {
         )
         await turn.emit(.toolCallStarted(call))
         return turn.runTool {
-            let output = await runtime.waitForAgents(arguments: name.map { ["name": .string($0)] } ?? [:])
+            let output = await runtime.waitForAgents(
+                arguments: name.map { ["name": .string($0)] } ?? [:],
+                rootSessionID: sessionID
+            )
             await turn.emit(.toolCallCompleted(call, DirectAgentToolResult(output: output, summary: "")))
         }
     }

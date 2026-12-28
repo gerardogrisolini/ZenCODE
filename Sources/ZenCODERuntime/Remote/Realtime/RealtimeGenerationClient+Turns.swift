@@ -41,7 +41,7 @@ extension RealtimeGenerationClient {
         fileprivate var pendingText: [String] = []
         private var deliveredTextCount = 0
         /// Index in `messages` of the assistant message the next call joins;
-        /// `nil` once the model writes or reasons again.
+        /// `nil` once its round ends or the model writes or reasons again.
         private var openRoundIndex: Int?
         /// Index in the session's history of the first of `messages`, once
         /// the turn was recorded there.
@@ -60,6 +60,12 @@ extension RealtimeGenerationClient {
 
         /// sendPrompt delivered some reasoning.
         fileprivate func didDeliverThought() {
+            openRoundIndex = nil
+        }
+
+        /// The calls of a round of tools are over: the next call starts a
+        /// round of its own.
+        fileprivate func didEndToolRound() {
             openRoundIndex = nil
         }
 
@@ -259,6 +265,9 @@ extension RealtimeGenerationClient {
                 turn.didDeliverThought()
                 await onEvent(.thought(delta))
             case let .event(.toolCalls(calls)):
+                // A dialect that never signals the end of a round sends each
+                // round as one event.
+                if !dialect.continuesAfterToolResults { turn.didEndToolRound() }
                 for call in calls {
                     try Task.checkCancellation()
                     if let failure = textTurnFailure(turn) { throw failure }
@@ -278,6 +287,7 @@ extension RealtimeGenerationClient {
             case .event(.toolRoundComplete):
                 // FIFO delivery means all preceding calls have either queued
                 // their results or been cancelled by the server.
+                turn.didEndToolRound()
                 if turn.terminal == nil {
                     turn.awaitsContinuation = false
                     try await continueAfterToolRound(sessionID: lease.id, live: live)

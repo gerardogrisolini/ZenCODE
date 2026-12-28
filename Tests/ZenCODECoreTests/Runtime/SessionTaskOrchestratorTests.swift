@@ -340,6 +340,21 @@ struct SessionTaskOrchestratorTests {
     }
 
     @Test
+    func taskRecordPercentCompleteNeverKeepsACheckpointFromOpening() throws {
+        let encoded = try PropertyListEncoder().encode(TaskRecord(id: "a", title: "A", order: 1))
+        var plist = try #require(
+            PropertyListSerialization.propertyList(from: encoded, format: nil) as? [String: Any]
+        )
+        let cases: [(stored: Any, expected: Int?)] = [(42.5, 43), (1e100, 100), ("45%", nil)]
+        for (stored, expected) in cases {
+            plist["percentComplete"] = stored
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+            let record = try PropertyListDecoder().decode(TaskRecord.self, from: data)
+            #expect(record.percentComplete == expected)
+        }
+    }
+
+    @Test
     func scopedProgressReportBelongsToItsAttempt() async throws {
         let orchestrator = try await makeTwoTaskGraph()
         let first = try #require(try await orchestrator.claimTasks(

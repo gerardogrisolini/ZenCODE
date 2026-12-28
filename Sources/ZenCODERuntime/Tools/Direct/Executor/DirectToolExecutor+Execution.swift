@@ -389,20 +389,25 @@ extension DirectToolExecutor {
         guard DirectTaskToolAdapter.isTaskToolName(toolCall.name) else {
             return .notHandled
         }
-        let output = try await taskToolAdapter.execute(
+        guard DirectTodoRuntime.normalizedToolRequest(for: toolCall).name == "tasks.cancel" else {
+            let output = try await taskToolAdapter.execute(
+                sessionID: sessionID,
+                toolCall: toolCall
+            )
+            return .handled(DirectToolExecutionOutput(output: output))
+        }
+        let result = try await taskToolAdapter.cancelTask(
             sessionID: sessionID,
             toolCall: toolCall
         )
-        let request = DirectTodoRuntime.normalizedToolRequest(for: toolCall)
-        if request.name == "tasks.cancel",
-           let callerSessionID = sessionID?.nilIfBlank,
-           let taskID = DirectTodoRuntime.firstString(["id"], in: request.arguments) {
+        if let callerSessionID = sessionID?.nilIfBlank {
             _ = await subAgentRuntime.closeAgentAssigned(
-                to: taskID,
+                to: result.cancellation.taskID,
+                graphID: result.cancellation.graphID,
                 rootSessionID: callerSessionID
             )
         }
-        return .handled(DirectToolExecutionOutput(output: output))
+        return .handled(DirectToolExecutionOutput(output: result.output))
     }
 
     private func dispatchMemory(

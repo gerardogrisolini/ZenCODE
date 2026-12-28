@@ -13,11 +13,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 ### Added
 
 - **macOS app:** **Remove Project…**, in the context menu of a project's header
-  in the sidebar, removes a project. It forgets what `<support>/projects` keeps
-  of the folder, including the agents and subscription accounts chosen for the
-  project unless another folder with the same name uses them, and never deletes
-  the folder, its saved sessions, or its memory. See "Projects" in
-  `Docs/app.md`.
+  in the sidebar, removes a project. It takes the folder out of
+  `<support>/projects` and never deletes the folder, its saved sessions, or its
+  memory. The agents and subscription accounts chosen for the project stay when
+  `<support>/projects` lists another folder with the same name, also one that
+  does not exist now, or when its `project.json` cannot be read. Otherwise they
+  are forgotten, also in the terminal and for any other folder of that name that
+  the app does not list. See "Projects" in `Docs/app.md`.
 - **macOS app:** **Live** is a voice session that drives the other sessions of
   the app: the `Assistant`, on a live model, opens sessions in your projects,
   sends them prompts, reads their answers, answers as you say the menus and
@@ -31,7 +33,18 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and one next to the graph's state in the header (`[ACTIVE · 28%]`), and in the
   terminal the badges and the glyphs of the tasks have the color of their
   status. An agent reports the progress of a running task with `percentComplete`
-  in `tasks.update`. Only a completed task counts 100.
+  in `tasks.update`: a number, or a numeric string that may end in `%`, rounded
+  to an integer from 0 to 100. Another value is refused, while a checkpoint that
+  holds a value that is not an integer still opens. Only a completed task counts
+  100.
+- **Embedders:** `TaskRecord` and `TaskUpdate` have `percentComplete`, and
+  `TaskRecord` also `percentCompleteRange` and `clampedPercentComplete(_:)`.
+  `TaskPresentation` has `completionPercent(of:)`, `overallPercent(of:)`, and
+  `role(for:)` for a `TaskGraphState`, and `XTermPalette` has `thinkingAccent`
+  and `thinkingCode`. `SwiftFeatureRuntime.isPersistentProcess(_:ofFeature:)`
+  tells whether a process is the one that runs a feature now, and
+  `ProjectAgentSelectionStore.withExclusiveLock(supportDirectoryURL:operation:)`
+  runs a change of a project's files under the lock its `save` takes.
 
 ### Changed
 
@@ -41,18 +54,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
   roster of its project and the task graph and collaboration policies, sees the
   `tasks.*` tools, uses `/goal`, `/plan`, and `/review`, appears in the rosters,
   and can be delegated to like any profile associated with the project. The
-  `generic` role has no runtime effect, with no exception. Every sub-agent is a
-  child of the root session, which always owns its task graph.
+  `generic` role has no runtime effect; only Live in the macOS app looks for the
+  Assistant as the system profile of that role. Every sub-agent is a child of
+  the root session, which always owns its task graph.
 - **Breaking:** the memory of the `Assistant` is the memory of its working
   directory, no longer one global graph, with the same author rule, automatic
   learning, verification, and annotations as for every profile. A
   `<support>/memory/global/` folder made by an earlier version is no longer
   read, and is not migrated or deleted: **Clean memory** lists it as `global`,
-  where you can clean or delete it. The recommended instructions of the
-  Assistant no longer mention a global memory or a delegated coordinator: it
-  delegates to an agent of the roster the work that depends on the content of a
-  project. An installed `Assistant` keeps its old instructions until you choose
-  `zen --setup` > **Agents** > `Use recommended instructions`.
+  where you can clean or delete it, and **Rebuild memory embeddings** skips it.
+  The recommended instructions of the Assistant no longer mention a global
+  memory or a delegated coordinator: it delegates to an agent of the roster the
+  work that depends on the content of a project. An installed `Assistant` keeps
+  its old instructions until you choose `zen --setup` > **Agents** >
+  `Use recommended instructions`.
 - **macOS app:** the conversation has one text size, 12 points as in Terminal by
   default, for everything it shows: prompts, answers with their headings, code,
   tool calls, cards, labels, and the composer. The text of the reasoning, the
@@ -86,6 +101,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   orange of the composer's border, no longer the full accent color.
 - **macOS app:** the folder icon of a project in the sidebar is orange, the
   app's accent color, no longer blue.
+- **macOS app:** a session in a ZenCODE worktree is in the sidebar group of its
+  repository, and its row reads `Worktree NAME`, no longer in a group of its
+  own.
 - In the terminal, the `Summary` of file changes and `/changes` have a rounded
   border, as in the macOS app.
 
@@ -93,15 +111,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 - **Breaking:** the delegated coordinator. No sub-agent creates, waits for, or
   closes other sub-agents, and `agent.create` has no `coordinator` or
-  `profileRole`, in its schema or in the runtime. The rows of `agent.list` and
-  `agent.get` have no `coordinator=true` or `parent=`, and in ACP the parent of
-  every child session is the root session.
+  `profileRole`, in its schema or in the runtime: a call that still passes one
+  of them (or `profile_role`) fails with an error that points to `profile`. The
+  rows of `agent.list` and `agent.get` have no `coordinator=true` or `parent=`,
+  and in ACP the parent of every child session is the root session.
 - **Breaking:** public Swift API. `MemoryGraphTarget`,
   `AgentCoreSessionConfiguration.memoryGraphTarget`, and
   `ChatMemoryBrowser.graphTarget` are removed. The `MemoryService` methods
   (`readEntries`, `searchEntries`, `entry`, `writeEntry`, `updateEntry`,
   `setArchived`, `deleteEntry`) and `MemoryToolContext` take
-  `workspaceRootURL: URL?` instead of `target` and `graphTarget`. Also removed:
+  `workspaceRootURL: URL?` instead of `target` and `graphTarget`. Nine methods
+  of `DirectSubAgentRuntime` now require `rootSessionID:` (see "Fixed"):
+  `listAgents`, `getAgents`, `waitForAgents`, `closeAgent(arguments:)`,
+  `resolveInspectableAgents`, `resolveMessageTargetIDs`,
+  `resolveWaitTargetIDs`, `resolveCloseTargetID`, and `agentID(matching:)`.
+  `closeAgentAssigned(to:rootSessionID:)` also requires `graphID:`.
+  Also removed:
   - `isAssistant` of `AgentProfile`, `AgentProfileStore`, and
     `ToolExecutionContext`;
   - `isDelegatedCoordinator` of `ToolExecutionContext`,
@@ -124,6 +149,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `agent.list`, `agent.get`, `agent.wait`, `agent.close`, and the recipients of
+  `agent.message` reach only the agents of the calling root session. Several ACP
+  sessions could see, wait for, message, and close each other's agents.
+- When one agent of an `agent.create` call cannot be created, none of the others
+  starts to work. The first ones could already call their model or run a tool.
+- `tasks.cancel` with a `graphID` closes only the agent that works on the task of
+  that graph. It closed the agent of another graph of the session that has a
+  task with the same id.
+- **Clean memory** goes on with the other graphs you ticked when one cannot be
+  opened, cleaned, or deleted, and says which one failed. It stopped there.
+- A tab or a line break in a file name no longer breaks the rows of the file
+  changes `Summary` and of `/changes`.
+- **macOS app:** VoiceOver reads the state and the last error of a sub-agent in
+  its card, no longer only its name.
 - **Live voice:** a typed prompt whose answer calls a tool no longer stops live
   voice with `the session ended`, nor cuts off the answer being spoken, and the
   provider keeps the conversation. The same holds for a prompt stopped while a
@@ -132,9 +171,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** closing the active session while live voice runs moves live voice
   to the next session also when that one uses the same live model. It stayed off
   until `/voice on`.
-- **macOS app:** a session in a ZenCODE worktree is in the sidebar group of its
-  repository, and its row reads `Worktree NAME`, instead of making a second group
-  with the project's name.
 - **macOS app:** the placeholder of the filter fields (the sessions, the memory,
   and the menus) is dark gray, no longer nearly the color of typed text.
 - **macOS app:** in the artifacts and memory sidebars the cards and the headers

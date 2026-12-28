@@ -57,7 +57,8 @@ extension DirectSubAgentRuntime {
 
         let destination = try sharedChatDestination(
             arguments: arguments,
-            senderID: effectiveSenderID
+            senderID: effectiveSenderID,
+            rootSessionID: rootSessionID
         )
         let boundedText = AgentSharedChat.boundedMessageText(text)
         // Coordinator→direct follow-up: authorise the resolved agent targets up
@@ -69,7 +70,7 @@ extension DirectSubAgentRuntime {
         if effectiveSenderID == nil, case .direct(let identifiers) = destination {
             var seenAgentIDs = Set<String>()
             let requestedAgentIDs = identifiers
-                .compactMap(agentID(matching:))
+                .compactMap { agentID(matching: $0, rootSessionID: rootSessionID) }
                 .filter { seenAgentIDs.insert($0).inserted }
             if !requestedAgentIDs.isEmpty {
                 try await validateOpenMessageTargets(requestedAgentIDs)

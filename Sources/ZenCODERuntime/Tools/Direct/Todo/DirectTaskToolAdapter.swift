@@ -33,10 +33,8 @@ public actor DirectTaskToolAdapter {
         toolCall: DirectAgentToolCall
     ) async throws -> String {
         let request = DirectTodoRuntime.normalizedToolRequest(for: toolCall)
-        if request.name == "tasks.cancel", sessionID?.nilIfBlank == nil {
-            throw SessionTaskOrchestratorError.permissionDenied(
-                "tasks.cancel requires an explicit sessionID; refusing to use a fallback task graph."
-            )
+        if request.name == "tasks.cancel" {
+            return try await cancelTask(sessionID: sessionID, toolCall: toolCall).output
         }
         let hasExplicitSessionID = sessionID?.nilIfBlank != nil
         let sessionID = sessionID?.nilIfBlank ?? "default"
@@ -183,33 +181,43 @@ public actor DirectTaskToolAdapter {
             }
             return rendered
 
-        case "tasks.cancel":
-            let taskID = try DirectTodoRuntime.requiredString(["id"], in: request.arguments)
-            _ = try await orchestrator.cancelTask(
-                sessionID: sessionID,
-                taskID: taskID,
-                graphID: DirectTodoRuntime.firstString(
-                    ["graphID", "graph_id"],
-                    in: request.arguments
-                ),
-                reason: DirectTodoRuntime.firstString(
-                    ["reason", "message"],
-                    in: request.arguments
-                )
-            )
-            let view = try await orchestrator.task(
-                sessionID: sessionID,
-                taskID: taskID,
-                graphID: DirectTodoRuntime.firstString(
-                    ["graphID", "graph_id"],
-                    in: request.arguments
-                )
-            )
-            return Self.renderTask(view, detailed: true)
-
         default:
             throw DirectTodoTaskRuntimeError.unknownTool(toolCall.name)
         }
+    }
+
+    /// `tasks.cancel`, which also returns what it cancelled: its graph is the
+    /// one the orchestrator resolved, the current one of the session when the
+    /// call names none.
+    func cancelTask(
+        sessionID: String?,
+        toolCall: DirectAgentToolCall
+    ) async throws -> (output: String, cancellation: TaskCancellation) {
+        let request = DirectTodoRuntime.normalizedToolRequest(for: toolCall)
+        guard let sessionID = sessionID?.nilIfBlank else {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "tasks.cancel requires an explicit sessionID; refusing to use a fallback task graph."
+            )
+        }
+        let taskID = try DirectTodoRuntime.requiredString(["id"], in: request.arguments)
+        let cancellation = try await orchestrator.cancelTask(
+            sessionID: sessionID,
+            taskID: taskID,
+            graphID: DirectTodoRuntime.firstString(
+                ["graphID", "graph_id"],
+                in: request.arguments
+            ),
+            reason: DirectTodoRuntime.firstString(
+                ["reason", "message"],
+                in: request.arguments
+            )
+        )
+        let view = try await orchestrator.task(
+            sessionID: sessionID,
+            taskID: taskID,
+            graphID: cancellation.graphID
+        )
+        return (Self.renderTask(view, detailed: true), cancellation)
     }
 }
 
@@ -323,11 +331,35 @@ extension DirectTaskToolAdapter {
                 in: arguments
             ),
             complexity: DirectTodoRuntime.firstInt(["complexity"], in: arguments),
-            percentComplete: DirectTodoRuntime.firstInt(
-                ["percentComplete", "percent_complete"],
-                in: arguments
-            )
+            percentComplete: try percentComplete(from: arguments)
         )
+    }
+
+    /// The reported percentage: a number or a numeric string, optionally ending
+    /// in `%`, rounded to the nearest integer. `null` counts as not reported.
+    static func percentComplete(from arguments: [String: JSONValue]) throws -> Int? {
+        for key in ["percentComplete", "percent_complete"] {
+            let number: Double?
+            switch arguments[key] {
+            case nil, .null?:
+                continue
+            case let .number(value)?:
+                number = value
+            case let .string(string)?:
+                var text = string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasSuffix("%") {
+                    text = text.dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                number = Double(text)
+            default:
+                number = nil
+            }
+            guard let percent = number.flatMap(TaskRecord.roundedPercentComplete) else {
+                throw DirectTodoTaskRuntimeError.invalidArgument("percentComplete")
+            }
+            return percent
+        }
+        return nil
     }
 
     static func evidence(from arguments: [String: JSONValue]) throws -> [TaskEvidence] {

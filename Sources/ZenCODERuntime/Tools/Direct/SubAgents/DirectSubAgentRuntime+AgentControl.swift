@@ -12,8 +12,8 @@ import Foundation
 import ToolCore
 
 extension DirectSubAgentRuntime {
-    public func listAgents(arguments: [String: JSONValue]) -> String {
-        var snapshots = snapshots()
+    public func listAgents(arguments: [String: JSONValue], rootSessionID: String) -> String {
+        var snapshots = agentRecords(rootSessionID: rootSessionID).map(snapshot(from:))
         if let status = Self.firstString(["status"], in: arguments)
             .flatMap({ Status(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }) {
             snapshots = snapshots.filter { $0.status == status }
@@ -21,8 +21,8 @@ extension DirectSubAgentRuntime {
         return Self.renderSnapshots(snapshots)
     }
 
-    public func getAgents(arguments: [String: JSONValue]) -> String {
-        let targets = resolveInspectableAgents(arguments: arguments)
+    public func getAgents(arguments: [String: JSONValue], rootSessionID: String) -> String {
+        let targets = resolveInspectableAgents(arguments: arguments, rootSessionID: rootSessionID)
         return Self.renderSnapshots(targets, includeLatestOutput: true)
     }
 
@@ -110,7 +110,8 @@ extension DirectSubAgentRuntime {
         )
     }
 
-    /// Polls until the targeted agents finish or the timeout elapses.
+    /// Polls until the targeted agents of `rootSessionID` finish or the timeout
+    /// elapses.
     ///
     /// When `roomID` is provided, the wait also returns early as soon as the
     /// calling participant's live-chat mailbox holds a message from someone
@@ -119,6 +120,7 @@ extension DirectSubAgentRuntime {
     /// keeps the original completion/timeout-only behaviour.
     public func waitForAgents(
         arguments: [String: JSONValue],
+        rootSessionID: String,
         roomID: String? = nil
     ) async -> String {
         let requestedTimeout = Self.firstNumber(
@@ -133,7 +135,7 @@ extension DirectSubAgentRuntime {
             5
         )
         let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
-        let targetIDs = resolveWaitTargetIDs(arguments: arguments)
+        let targetIDs = resolveWaitTargetIDs(arguments: arguments, rootSessionID: rootSessionID)
         guard !targetIDs.isEmpty else {
             return "No active delegated sub-agents."
         }
@@ -195,16 +197,19 @@ extension DirectSubAgentRuntime {
     static let liveChatMessagesWaitingNotice =
         "Live chat messages are waiting for you; reply with agent.message, then call agent.wait again."
 
-    /// Closes the most recent agent assigned to `taskID` in `rootSessionID`
-    /// that is still working (pending) or in standby.
+    /// Closes the most recent agent assigned to `taskID` of the graph `graphID`
+    /// in `rootSessionID` that is still working (pending) or in standby. Two
+    /// graphs of one session may use the same task ID.
     @discardableResult
     public func closeAgentAssigned(
         to taskID: String,
+        graphID: String,
         rootSessionID: String
     ) async -> Bool {
         guard let agent = agents.values
             .filter({ agent in
                 agent.rootSessionID == rootSessionID
+                    && agent.taskGraphID == graphID
                     && agent.taskID == taskID
                     && (agent.status.isPending || agent.status == .standby)
             })

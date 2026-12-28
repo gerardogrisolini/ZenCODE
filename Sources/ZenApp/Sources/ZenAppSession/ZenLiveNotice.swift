@@ -160,6 +160,15 @@ extension ZenLiveNotice {
         if case .request = event { true } else { false }
     }
 
+    /// Whether newer notices never take its place: a request waits for the user,
+    /// and nothing else tells that an opening failed.
+    var isAlwaysTold: Bool {
+        switch event {
+        case .request, .openingFailed: true
+        case .turnEnded, .lineEnded, .message: false
+        }
+    }
+
     // MARK: - Text
 
     /// The length of a prompt, about, without what is always in it.
@@ -167,9 +176,9 @@ extension ZenLiveNotice {
     private static let optionsLength = 900
 
     /// The hidden prompt that tells `notices`, those that wait for the user
-    /// first. It has all it takes to report them: a call of a tool would only
-    /// make the user wait.
-    static func prompt(for notices: [ZenLiveNotice], tools: ZenLiveSessionTools) -> String {
+    /// first, and how many older ones were `leftOut` for them. It has all it
+    /// takes to report them: a call of a tool would only make the user wait.
+    static func prompt(for notices: [ZenLiveNotice], leftOut: Int, tools: ZenLiveSessionTools) -> String {
         let ordered = notices.filter(\.isRequest) + notices.filter { !$0.isRequest }
         var parts: [String] = []
         var left = promptLength
@@ -184,6 +193,12 @@ extension ZenLiveNotice {
             let labels = labels(of: others, tools: tools)
             let shown = labels.prefix(5).joined(separator: "; ")
             parts.append("And \(others.count) more: \(shown)\(labels.count > 5 ? "; and so on" : "").")
+        }
+        if leftOut > 0 {
+            parts.append(
+                "\(leftOut == 1 ? "1 older notice was" : "\(leftOut) older notices were") left out, since too many "
+                    + "came before you could hear them. Say how many, in one sentence."
+            )
         }
         let asks = ordered.contains { $0.isRequest && !$0.needsApp }
         return """

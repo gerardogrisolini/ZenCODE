@@ -65,6 +65,7 @@ extension DirectSubAgentRuntime {
         from arguments: [String: JSONValue]
     ) throws -> [RequestedAgentPayload] {
         try rejectToolOverrides(in: arguments)
+        try rejectRemovedDelegationParameters(in: arguments)
         if let values = try requestedAgentBatch(from: arguments) {
             if try containsRootAgentArguments(in: arguments) {
                 throw DirectSubAgentRuntimeError.invalidArgument(
@@ -99,6 +100,7 @@ extension DirectSubAgentRuntime {
             )
         }
         try rejectToolOverrides(in: object)
+        try rejectRemovedDelegationParameters(in: object)
 
         return RequestedAgentPayload(
             name: try resolvedAgentString(
@@ -233,6 +235,20 @@ extension DirectSubAgentRuntime {
                 "\(key) is not supported by agent.create; delegated tools are "
                     + "resolved from the selected profile, or inherited from the "
                     + "coordinator's effective session allowlist for the same profile"
+            )
+        }
+    }
+
+    /// Rejects the parameters of the delegation forms that no longer exist,
+    /// which an agent with old instructions may still send.
+    private static func rejectRemovedDelegationParameters(
+        in arguments: [String: JSONValue]
+    ) throws {
+        let removedKeys = ["coordinator", "profileRole", "profile_role"]
+        if let key = removedKeys.first(where: { arguments[$0] != nil }) {
+            throw DirectSubAgentRuntimeError.invalidArgument(
+                "\(key) is not supported by agent.create; delegate by name, "
+                    + "with profile set to an agent of the roster"
             )
         }
     }

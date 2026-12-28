@@ -130,7 +130,7 @@ extension DirectSubAgentRuntime {
             in: batch
         )
 
-        let record = Self.makeAgentRecord(
+        var record = Self.makeAgentRecord(
             for: item,
             sessionID: item.sessionID,
             rootSessionID: batch.rootSessionID,
@@ -140,6 +140,8 @@ extension DirectSubAgentRuntime {
             backend: backend,
             backendContext: context
         )
+        // No turn starts before ``startBatchAgents(_:)``.
+        record.isAwaitingBatch = true
         mutateAgents { $0[item.id] = record }
         // From this point every following operation can throw. Record
         // the id first so the batch rollback also removes this record,
@@ -150,6 +152,19 @@ extension DirectSubAgentRuntime {
 
         if let prompt = item.payload.prompt {
             try queuePrompt(prompt, for: item.id, origin: .assignment)
+        }
+    }
+
+    /// Starts the work of the agents `ids` once their whole batch is created, in
+    /// the order of the batch. Until then a failing item still rolls all of them
+    /// back before any could call its model or run a tool.
+    func startBatchAgents(_ ids: [String]) {
+        for id in ids {
+            mutateAgent(id) { $0.isAwaitingBatch = false }
+            // An agent closed meanwhile has no prompt left to start.
+            if agents[id]?.pendingPrompts.isEmpty == false {
+                startAgentIfNeeded(agentID: id)
+            }
         }
     }
 

@@ -1090,8 +1090,9 @@ ticked on the list (Space or X ticks, A all, N none; with nothing ticked,
 Enter takes the graph under the cursor), and shows a preview with counts and
 titles before asking for an explicit confirmation (default No). With several
 graphs the rules and thresholds are asked once, then each graph gets its own
-preview and confirmation: a no skips that graph, Esc stops the run and the
-graphs already cleaned stay cleaned. The rules, which can be combined, measure
+preview and confirmation: a no skips that graph, one that fails is reported and
+the run goes on, and Esc stops the run; the graphs already cleaned stay cleaned.
+The rules, which can be combined, measure
 age from the last change, `max(createdAt, updatedAt)`, like retrieval does:
 
 - **Remove archived entries** physically deletes archived entries
@@ -1220,7 +1221,9 @@ embedding model changes every entry embedded with the previous one falls back
 to keyword matching until it is embedded again. Re-embedding does that for
 every graph under `<supportDirectory>/memory/` (the current project and the
 other projects), with the provider each store opens with from
-the saved settings. It runs from two places only; there is no slash command,
+the saved settings. It skips the `global/` folder that an earlier version shared
+between workspaces: no session reads it, though **Clean memory** still lists it.
+It runs from two places only; there is no slash command,
 flag, `memory.*` tool or automatic run:
 
 - **After setup.** Right after "save and exit" has written `settings.json` and

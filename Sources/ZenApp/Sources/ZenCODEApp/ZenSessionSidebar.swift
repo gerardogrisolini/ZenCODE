@@ -123,7 +123,7 @@ struct ZenSessionSidebar: View {
             .help(project?.removalBlock ?? "")
             Button("Cancel", role: .cancel) {}
         } message: { workspace in
-            Text(Self.removalMessage(for: projects.first { $0.path == workspace.standardizedFileURL.path }))
+            Text(Self.removalMessage(for: workspace, choices: runtime.projects.choicesAfterRemoving(workspace)))
         }
     }
 
@@ -155,7 +155,7 @@ struct ZenSessionSidebar: View {
                 sessions: sessions,
                 saved: Self.filteredSavedSessions(window.savedSessions(in: workspace), query: query),
                 deleter: open.first { $0 === session } ?? open.first,
-                canRemove: window.canRemoveProject(workspace)
+                removalBlock: window.projectRemovalBlock(workspace)
             )
         }
     }
@@ -301,16 +301,26 @@ struct ZenSessionSidebar: View {
 
     // MARK: - Removal
 
-    /// What the confirmation says of the removal of `project`. Folders of the
-    /// same name share their agents and subscription accounts, which then stay.
-    private static func removalMessage(for project: ZenSidebarProject?) -> String {
+    /// What the confirmation says of the removal of the project of
+    /// `workspace`, after what becomes of its agents and subscription accounts
+    /// (``ZenProjectRegistry/choicesAfterRemoving(_:)``).
+    private static func removalMessage(
+        for workspace: URL,
+        choices: ZenProjectRegistry.RemovedChoices
+    ) -> String {
         let kept = "The folder, its saved sessions, and its memory are not deleted."
-        let choices = "agents and subscription accounts chosen for the project"
-        if let project, project.sharesName {
-            let name = project.workspace.lastPathComponent
-            return "\(kept) The \(choices) stay: another folder named “\(name)” uses them."
+        let chosen = "The agents and subscription accounts chosen for the project"
+        let name = workspace.lastPathComponent
+        let outcome = switch choices {
+        case .forgotten:
+            "are forgotten, also in the terminal and for any other folder named “\(name)” "
+                + "that the app does not list."
+        case .keptForNamesake:
+            "stay: another folder named “\(name)” uses them."
+        case .keptUnread:
+            "stay: the app cannot tell which folders use them."
         }
-        return "\(kept) The \(choices) are forgotten, also in the terminal."
+        return "\(kept) \(chosen) \(outcome)"
     }
 
     private var removalTitle: String {

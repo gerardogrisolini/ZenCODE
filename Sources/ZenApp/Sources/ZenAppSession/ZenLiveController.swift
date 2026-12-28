@@ -150,6 +150,7 @@ public final class ZenLiveController {
             self.session = nil
             guidedSessionIDs = []
             notices.stop()
+            runtime?.liveTools.forgetIDs()
             state = .stopping
             startTask?.cancel()
             stopTask = Task { await close(session) }
@@ -159,6 +160,9 @@ public final class ZenLiveController {
 
     private func close(_ session: ZenWindowSession?) async {
         if let session {
+            // `/voice on` waits, in the voice context, for the turn that runs,
+            // which ends now anyway: the voice leaves after both.
+            session.lineTask?.cancel()
             await runtime?.liveSessionWillEnd(session)
         }
         // Also what a start in progress is made of, so that it ends at once.

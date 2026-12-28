@@ -92,9 +92,9 @@ extension DirectSubAgentRuntime {
                 delegatingSessionID: rootSessionID?.nilIfBlank
             )
         case "agent.list":
-            return listAgents(arguments: request.arguments)
+            return listAgents(arguments: request.arguments, rootSessionID: resolvedRootSessionID)
         case "agent.get":
-            return getAgents(arguments: request.arguments)
+            return getAgents(arguments: request.arguments, rootSessionID: resolvedRootSessionID)
         case "agent.message":
             return try await messageSharedChat(
                 arguments: request.arguments,
@@ -104,10 +104,14 @@ extension DirectSubAgentRuntime {
         case "agent.wait":
             return await waitForAgents(
                 arguments: request.arguments,
+                rootSessionID: resolvedRootSessionID,
                 roomID: resolvedRootSessionID
             )
         case "agent.close":
-            return try await closeAgent(arguments: request.arguments)
+            return try await closeAgent(
+                arguments: request.arguments,
+                rootSessionID: resolvedRootSessionID
+            )
         default:
             throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
         }

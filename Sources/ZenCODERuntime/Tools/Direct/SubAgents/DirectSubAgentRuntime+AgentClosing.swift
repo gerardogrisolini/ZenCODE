@@ -9,9 +9,14 @@ import Foundation
 import ToolCore
 
 extension DirectSubAgentRuntime {
-    public func closeAgent(arguments: [String: JSONValue]) async throws -> String {
-        guard let id = try resolveCloseTargetID(arguments: arguments),
-              let output = try await closeRecord(id, where: { _ in true }) else {
+    /// Closes the agent of `rootSessionID` that `arguments` name, as
+    /// `agent.close` does.
+    public func closeAgent(
+        arguments: [String: JSONValue],
+        rootSessionID: String
+    ) async throws -> String {
+        guard let id = try resolveCloseTargetID(arguments: arguments, rootSessionID: rootSessionID),
+              let output = try await closeRecord(id, where: { $0.rootSessionID == rootSessionID }) else {
             throw DirectSubAgentRuntimeError.missingArgument("id")
         }
         return output

@@ -76,6 +76,19 @@ struct ZenRunningLines {
         sources[id]?.origin
     }
 
+    /// The line that asked the request `id`; `nil` when a turn did, or when more
+    /// than one can have.
+    func lineID(ofRequest id: UUID) -> UUID? {
+        sources[id]?.lineID
+    }
+
+    /// Says whether Live answered a request of the line `id`. Nothing happens
+    /// once that line ended; one beside the executor is never Live's.
+    mutating func setAnsweredByLive(_ isAnswered: Bool, line id: UUID?) {
+        guard let id, exclusive?.id == id else { return }
+        exclusive?.isAnsweredByLive = isAnswered
+    }
+
     /// The requests that the line of the executor, and no other, waits for.
     var exclusiveRequestIDs: [UUID] {
         sources.filter { $0.value.lineID != nil && $0.value.lineID == exclusive?.id }.map(\.key)

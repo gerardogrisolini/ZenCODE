@@ -75,7 +75,8 @@ extension ZenAppRuntime {
     /// and the task-graph observers of the sessions the slots ran are
     /// stopped; only then is each window's work cancelled, so a cancelled
     /// turn never runs unfenced. The Live session ends in the same order, on
-    /// its own host. A second call does nothing.
+    /// its own host, beside the windows: the quit is bounded, so they do not
+    /// wait for it. A second call does nothing.
     public func shutdown() async {
         guard !isShutDown else { return }
         isShutDown = true
@@ -91,8 +92,9 @@ extension ZenAppRuntime {
         isVoiceSpeaking = false
         await voiceUpdateObservation?.value
         voiceUpdateObservation = nil
-        await live.shutdown()
-        await liveModels.shutdown()
+        // Neither needs a window to end.
+        async let liveEnded: Void = live.shutdown()
+        async let modelCheckEnded: Void = liveModels.shutdown()
         await ZenWindowSteps.shutdown(sessionHost, slotIDs: closing.map(\.slotID))
         for window in closing {
             window.cancelWork()
@@ -102,6 +104,7 @@ extension ZenAppRuntime {
         // The shell stream ends with the host, after its last snapshot.
         await shellObservation?.value
         shellObservation = nil
+        _ = await (liveEnded, modelCheckEnded)
         if worktreePreparations != 0 || !workspaceOpenings.isEmpty || sessionsClosing != 0 {
             await withCheckedContinuation { worktreeOperationsDidEnd.append($0) }
         }

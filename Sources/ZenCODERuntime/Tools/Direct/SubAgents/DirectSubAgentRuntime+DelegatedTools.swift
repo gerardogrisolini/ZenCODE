@@ -10,10 +10,11 @@ import ToolCore
 
 extension DirectSubAgentRuntime {
     /// Resolves the destination of an `agent.message` request sent by
-    /// `senderID`, `nil` for the coordinator.
+    /// `senderID`, `nil` for the coordinator of `rootSessionID`.
     func sharedChatDestination(
         arguments: [String: JSONValue],
-        senderID: String?
+        senderID: String?,
+        rootSessionID: String
     ) throws -> AgentSharedChat.Destination {
         let explicitTarget = Self.explicitSharedChatTarget(in: arguments)
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
@@ -27,7 +28,10 @@ extension DirectSubAgentRuntime {
             // message targets idle agents (or the single active one). Child
             // agents instead get a clear error rather than guessing a peer.
             if senderID == nil {
-                return .direct(try resolveMessageTargetIDs(arguments: arguments))
+                return .direct(try resolveMessageTargetIDs(
+                    arguments: arguments,
+                    rootSessionID: rootSessionID
+                ))
             }
             throw DirectSubAgentRuntimeError.missingArgument("id or to")
         case "operator":
@@ -56,7 +60,7 @@ extension DirectSubAgentRuntime {
     /// with others, as its arguments say. For presentation only: a channel that
     /// shows the live message does not show the call that sends it too. The
     /// delivery follows
-    /// ``sharedChatDestination(arguments:senderID:)``.
+    /// ``sharedChatDestination(arguments:senderID:rootSessionID:)``.
     package static func isMessageToOperator(_ toolCall: DirectAgentToolCall) -> Bool {
         let request = normalizedToolRequest(for: toolCall)
         guard request.name == "agent.message" else { return false }
@@ -74,7 +78,8 @@ extension DirectSubAgentRuntime {
 
     /// Executes the root runtime's coordination surface on behalf of a child.
     /// The captured sender identifier supplies message identity, while list/get
-    /// observe the parent's single agent graph instead of the child's empty one.
+    /// observe the agents of `rootSessionID` in the parent's graph instead of the
+    /// child's empty one.
     ///
     /// A child gets `agent.list`, `agent.get`, and `agent.message`; any other
     /// tool, whatever alias names it, is an `unknownTool`.
@@ -101,9 +106,9 @@ extension DirectSubAgentRuntime {
         let request = Self.normalizedToolRequest(for: directToolCall)
         switch request.name {
         case "agent.list":
-            return listAgents(arguments: request.arguments)
+            return listAgents(arguments: request.arguments, rootSessionID: rootSessionID)
         case "agent.get":
-            return getAgents(arguments: request.arguments)
+            return getAgents(arguments: request.arguments, rootSessionID: rootSessionID)
         case "agent.message":
             return try await messageSharedChat(
                 arguments: request.arguments,

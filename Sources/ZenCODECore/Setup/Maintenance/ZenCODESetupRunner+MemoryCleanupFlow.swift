@@ -82,8 +82,9 @@ extension ZenCODESetupRunner {
 
     /// Rules and thresholds, asked once, then for each graph in order its
     /// preview, a confirmation and one atomic cleanup. A "no" skips that graph
-    /// and goes on with the next; Esc (`ZenCODESetupError.cancelled`) stops
-    /// the whole run, leaving the graphs already cleaned as they are.
+    /// and goes on with the next, and so does a graph that fails, which is
+    /// reported; Esc (`ZenCODESetupError.cancelled`) stops the whole run,
+    /// leaving the graphs already cleaned as they are.
     private static func runMemoryGraphCleanup(
         _ items: [MemoryGraphInventoryItem]
     ) async throws {
@@ -124,14 +125,34 @@ extension ZenCODESetupRunner {
         )
 
         for (index, item) in items.enumerated() {
-            try await cleanMemoryGraph(
-                item,
-                policy: policy,
-                heading: items.count > 1
-                    ? "[\(index + 1)/\(items.count)] \(item.directoryName)"
-                    : nil
-            )
+            do {
+                try await cleanMemoryGraph(
+                    item,
+                    policy: policy,
+                    heading: items.count > 1
+                        ? "[\(index + 1)/\(items.count)] \(item.directoryName)"
+                        : nil
+                )
+            } catch {
+                try reportMemoryGraphFailure(error, "Could not clean \(item.directoryName)")
+            }
         }
+    }
+
+    /// Writes why one graph of a run was not processed, so the run goes on
+    /// with the next one. A cancellation, by Esc or of the task, is rethrown:
+    /// it stops the whole run.
+    private static func reportMemoryGraphFailure(
+        _ error: any Error,
+        _ message: String
+    ) throws {
+        if case ZenCODESetupError.cancelled? = error as? ZenCODESetupError {
+            throw error
+        }
+        if error is CancellationError || Task.isCancelled {
+            throw error
+        }
+        AgentOutput.standardError.writeString("\(message): \(error.localizedDescription)\n\n")
     }
 
     /// Preview, confirmation, then one atomic cleanup of one graph. `heading`
@@ -179,7 +200,8 @@ extension ZenCODESetupRunner {
 
     /// Deletes the whole memory directory of the other projects among `items`,
     /// after one explicit confirmation naming the exact paths. No copy is kept.
-    /// The current project's directory is never deleted: it is in use.
+    /// The current project's directory is never deleted: it is in use. A
+    /// directory that cannot be deleted is reported, and the others still are.
     private static func runMemoryFolderDeletion(_ items: [MemoryGraphInventoryItem]) async throws {
         let targets = items.filter { !$0.isCurrent }
         guard !targets.isEmpty else {
@@ -205,8 +227,12 @@ extension ZenCODESetupRunner {
             return
         }
         for target in targets {
-            try await deleteMemoryFolder(target)
-            AgentOutput.standardError.writeString("Deleted \(target.directoryURL.path)\n")
+            do {
+                try await deleteMemoryFolder(target)
+                AgentOutput.standardError.writeString("Deleted \(target.directoryURL.path)\n")
+            } catch {
+                try reportMemoryGraphFailure(error, "Could not delete \(target.directoryURL.path)")
+            }
         }
         AgentOutput.standardError.writeString("\n")
     }

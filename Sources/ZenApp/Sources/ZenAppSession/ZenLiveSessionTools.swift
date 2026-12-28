@@ -19,7 +19,7 @@ final class ZenLiveSessionTools {
     /// The owner, set once it is composed.
     weak var runtime: ZenAppRuntime?
     /// The number of each session, given when a call first sees it and never
-    /// used for another one.
+    /// used for another one while Live runs.
     private var numbers: [UUID: Int] = [:]
     /// The openings whose outcome neither a call nor a notice told yet.
     var openings: [Opening] = []
@@ -74,6 +74,11 @@ final class ZenLiveSessionTools {
         let number = numbers[session.id] ?? numbers.count + 1
         numbers[session.id] = number
         return "s\(number)"
+    }
+
+    /// Live stopped: the next one starts without the ids this one knew.
+    func forgetIDs() {
+        numbers = [:]
     }
 
     private func session(in arguments: ZenLiveToolArguments) throws -> ZenWindowSession {
@@ -149,27 +154,32 @@ final class ZenLiveSessionTools {
         }
     }
 
+    /// Shows `session` when the screen can move to it (``selectForUser(_:)``),
+    /// and brings the window forward, but not for a session that waits for
+    /// something only the user can decide.
     private func show(_ arguments: ZenLiveToolArguments) throws -> String {
         let session = try session(in: arguments)
         let id = id(of: session)
-        guard session.snapshot?.pendingRequests.contains(where: session.isUserOnly) == true else {
-            window?.select(session)
-            window?.bringToFront?()
-            return "\(id) is on screen now."
-        }
+        let isUsersAlone = session.snapshot?.pendingRequests.contains(where: session.isUserOnly) == true
         let waits = "It waits for something that only the user can decide"
         if let reason = selectForUser(session) {
-            return "The screen did not move to \(id), because \(reason). \(waits): ask the user to open it in the app."
+            let ask = isUsersAlone ? "\(waits): ask" : "Ask"
+            return "The screen did not move to \(id), because \(reason). \(ask) the user to open it in the app."
+        }
+        guard isUsersAlone else {
+            window?.bringToFront?()
+            return "\(id) is on screen now."
         }
         return "\(id) is selected in the window of the app, which did not come forward. "
             + "\(waits): ask the user to go to the app and look at it."
     }
 
-    /// Puts `session` on screen for a request that only the user can answer.
-    /// The screen stays as it is while the user writes, and while the session
-    /// on it asks something too: a click meant for one request must not reach
-    /// another. The window does not come forward: a Return typed in another
-    /// app would reach the consent sheet, whose default allows the call.
+    /// Puts `session` on screen without taking it from the user: it stays as it
+    /// is while the user writes, and while the session on it asks something,
+    /// since a click meant for one request must not reach another. The window
+    /// does not come forward here: for a request that only the user can answer
+    /// it never does, as a Return typed in another app would reach the consent
+    /// sheet, whose default allows the call.
     ///
     /// - Returns: Why the screen stayed; `nil` once `session` is on it.
     func selectForUser(_ session: ZenWindowSession) -> String? {
@@ -179,7 +189,7 @@ final class ZenLiveSessionTools {
         guard window.isUserTyping?() != true, ZenWindowSession.nonBlank(shown?.draft) == nil else {
             return "the user is writing"
         }
-        guard shown?.pendingRequest == nil else { return "the session on it waits for an answer too" }
+        guard shown?.pendingRequest == nil else { return "the session on it waits for an answer" }
         window.select(session)
         return nil
     }
@@ -187,7 +197,8 @@ final class ZenLiveSessionTools {
     // MARK: - Writing
 
     /// The line a prompt runs as; throws for a slash command that is not one
-    /// of ``commands``.
+    /// of ``commands``, and for a `/plan` that removes plans, which only the
+    /// user may run.
     static func line(for prompt: String) throws -> String {
         guard prompt.hasPrefix("/") else { return prompt }
         let command = ZenLineRoute.commandToken(of: prompt)
@@ -200,7 +211,27 @@ final class ZenLiveSessionTools {
         guard !menuCommands.contains(command) || prompt == command else {
             throw ZenLiveToolError("\(command) takes no arguments: it opens a menu.")
         }
+        if command == "/plan", let action = planRemoval(in: prompt.dropFirst(command.count)) {
+            throw ZenLiveToolError(
+                "The command \(ZenLiveQuote.line("/plan \(action)")) is not accepted here: "
+                    + "only the user can run it, in the session."
+            )
+        }
         return prompt
+    }
+
+    /// The action of `/plan` that removes plans, when `arguments` ask for one:
+    /// `delete`, with or without more text, or a bare `clear`; `nil` for
+    /// anything else, such as the goal “clear up the parser”. The case does not
+    /// count, nor do more spaces and line breaks. The parser of the commands is
+    /// not visible here: the text is trimmed as it trims it, which also drops
+    /// what `isWhitespace` does not count, such as a zero-width space.
+    private static func planRemoval(in arguments: Substring) -> String? {
+        let arguments = arguments.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if arguments.split(whereSeparator: \.isWhitespace).first == "delete" {
+            return "delete"
+        }
+        return arguments == "clear" ? "clear" : nil
     }
 
     private func send(_ arguments: ZenLiveToolArguments) throws -> String {
@@ -241,11 +272,13 @@ final class ZenLiveSessionTools {
             throw ZenLiveToolError(ZenWindowSession.dormantRefusalText)
         }
         let (destination, label) = try recipient(named: name, in: session)
+        let id = id(of: session)
+        // Before it suspends: a request that shows meanwhile is news.
+        runtime?.live.guide(session)
         if let failure = await session.deliver(text, to: destination) {
             throw ZenLiveToolError("The message was not delivered. \(failure)")
         }
-        runtime?.live.guide(session)
-        return "The message reached \(label) \(id(of: session)). "
+        return "The message reached \(label) \(id). "
             + "A reply comes in the shared chat or in the next answer: sessions.read reads both."
     }
 
@@ -305,10 +338,11 @@ final class ZenLiveSessionTools {
             choices: arguments.list("choices"),
             text: arguments.text("text")
         )
+        // Before it suspends, as for a message.
+        runtime?.live.guide(session)
         guard await session.answer(request, with: answer) else {
             throw ZenLiveToolError("The request was already answered or withdrawn, so this answer changed nothing.")
         }
-        runtime?.live.guide(session)
         return "Answered the request of \(id) with \(answer.summary)."
     }
 

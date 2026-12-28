@@ -19,6 +19,9 @@ import Foundation
 package enum MemoryGraphLocation {
     package static let directoryName = "memory"
     package static let graphFilename = "memory.graph.json"
+    /// The folder of the graph an earlier version shared between workspaces. No
+    /// session reads it any more, but it stays on disk until deleted.
+    package static let legacyGlobalDirectoryName = "global"
 
     /// A workspace graph lives under the project's name-based key, so it
     /// follows a project whose folder is moved.

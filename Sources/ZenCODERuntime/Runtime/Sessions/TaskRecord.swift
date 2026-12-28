@@ -30,6 +30,16 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         min(max(value, percentCompleteRange.lowerBound), percentCompleteRange.upperBound)
     }
 
+    /// Rounds a raw percentage to the nearest integer in `percentCompleteRange`,
+    /// `nil` when it is not finite. The limit comes before the conversion, which
+    /// traps on values `Int` cannot represent.
+    static func roundedPercentComplete(_ value: Double) -> Int? {
+        guard value.isFinite else { return nil }
+        let lowerBound = Double(percentCompleteRange.lowerBound)
+        let upperBound = Double(percentCompleteRange.upperBound)
+        return Int(min(max(value.rounded(), lowerBound), upperBound))
+    }
+
     /// The canonical complexity rubric shared by tool schemas and system prompts.
     public static let complexityRubric = "1-3 = simple lookup, single-file edit, or mechanical change; "
         + "4-6 = standard multi-file implementation or focused analysis; "
@@ -162,8 +172,10 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.statusReason = try container.decodeIfPresent(String.self, forKey: .statusReason)?.nilIfBlank
         self.revision = try container.decodeIfPresent(Int.self, forKey: .revision) ?? 1
         self.complexity = try container.decodeIfPresent(Int.self, forKey: .complexity).map { min(max($0, 1), 10) } ?? 5
-        self.percentComplete = try container.decodeIfPresent(Int.self, forKey: .percentComplete)
-            .map(Self.clampedPercentComplete)
+        // Only an estimate: a value of another type reads as not reported instead
+        // of keeping the whole checkpoint from opening.
+        self.percentComplete = (try? container.decodeIfPresent(Double.self, forKey: .percentComplete))
+            .flatMap(Self.roundedPercentComplete)
         self.createdAt = try container.decode(Date.self, forKey: .createdAt)
         self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }

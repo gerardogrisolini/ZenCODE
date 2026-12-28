@@ -25,6 +25,19 @@ import ZenCODECore
 @MainActor
 @Observable
 public final class ZenProjectRegistry {
+    /// What ``remove(_:)`` does with the agents and the subscription accounts
+    /// chosen for a project.
+    public enum RemovedChoices: Equatable, Sendable {
+        /// Their files are deleted.
+        case forgotten
+        /// Another listed folder of the same name, also one that does not
+        /// exist now, shares them: they stay.
+        case keptForNamesake
+        /// `project.json` cannot be read, or has another version, so who
+        /// shares them is not known: they stay.
+        case keptUnread
+    }
+
     /// `<support>/projects`, the directory of the app's registry.
     public static var defaultDirectoryURL: URL {
         AppStorageDirectory.appSupportDirectoryURL()
@@ -35,6 +48,9 @@ public final class ZenProjectRegistry {
     public private(set) var projects: [URL] = []
     /// The saved sessions of each project, by project name, as last read.
     private var savedSessionsByName: [String: [ChatSavedSessionSummary]] = [:]
+    /// What the files of each per-project folder say, by the name of the
+    /// folder (the project key), as last read.
+    private var filesByKey: [String: ProjectFiles] = [:]
 
     @ObservationIgnored private let directoryURL: URL
     /// The folders ``record(_:)`` accepted and ``remove(_:)`` did not remove,
@@ -73,6 +89,22 @@ public final class ZenProjectRegistry {
         var workspacePath: String
     }
 
+    /// Who shares the files of a per-project folder.
+    private struct ProjectFiles: Equatable, Sendable {
+        /// The standardized paths the files mention, but for the excluded
+        /// ones; also of folders that do not exist now.
+        var folders: Set<String>
+        /// `project.json` is there and says nothing.
+        var isUnread: Bool
+    }
+
+    /// A read of the files of the projects.
+    private struct Listing: Sendable {
+        /// The folders that can be projects now.
+        var paths: Set<String>
+        var filesByKey: [String: ProjectFiles]
+    }
+
     /// A `.session` file as its folder lists it: enough to tell that it
     /// changed without decoding it.
     private struct SessionFile: Equatable, Sendable {
@@ -106,10 +138,13 @@ public final class ZenProjectRegistry {
         await latestWrite?.value
         guard read == projectsRead else { return }
         let recordedBefore = recordedPaths.count
-        let paths = await Self.readProjectPaths(in: directoryURL, recorded: recordedPaths)
+        let listing = await Self.readProjects(in: directoryURL, recorded: recordedPaths)
         guard read == projectsRead else { return }
+        if listing.filesByKey != filesByKey {
+            filesByKey = listing.filesByKey
+        }
         // A folder first recorded during the read passed its checks in `record`.
-        list(paths.union(recordedPaths.dropFirst(recordedBefore)))
+        list(listing.paths.union(recordedPaths.dropFirst(recordedBefore)))
         refreshSavedSessions()
     }
 
@@ -135,6 +170,23 @@ public final class ZenProjectRegistry {
         }
     }
 
+    /// What ``remove(_:)`` of `workspace` does with the agents and the
+    /// subscription accounts chosen for its project, as the files were last
+    /// read.
+    public func choicesAfterRemoving(_ workspace: URL) -> RemovedChoices {
+        let path = workspace.standardizedFileURL.path
+        let name = ProjectStorageKey.projectName(for: workspace)
+        let files = filesByKey[ProjectStorageKey.key(for: workspace)]
+        // A folder recorded since the read shares them too.
+        let sharing = (files?.folders ?? []).union(
+            recordedPaths.filter { ProjectStorageKey.projectName(forPath: $0) == name }
+        )
+        if sharing.contains(where: { $0 != path }) {
+            return .keptForNamesake
+        }
+        return files?.isUnread == true ? .keptUnread : .forgotten
+    }
+
     /// Removes a project: it is unlisted at once, and taken out of the files
     /// of `<support>/projects` off the main actor. The project folder is never
     /// touched. ``reload()`` then shows what the files say, so a project they
@@ -142,6 +194,7 @@ public final class ZenProjectRegistry {
     public func remove(_ workspace: URL) {
         let path = workspace.standardizedFileURL.path
         recordedPaths.removeAll { $0 == path }
+        filesByKey[ProjectStorageKey.key(for: workspace)]?.folders.remove(path)
         // A read under way may have seen the files as they were.
         projectsRead += 1
         list(Set(projects.map(\.path)).subtracting([path]))
@@ -218,28 +271,40 @@ public final class ZenProjectRegistry {
     // MARK: - Files
 
     /// The standardized paths of the folders that can be projects, among
-    /// `recorded` and those the files under `directoryURL` list. A file that
-    /// is missing or cannot be decoded is ignored.
+    /// `recorded` and those the files under `directoryURL` list, and who
+    /// shares the files of each per-project folder. A file that is missing or
+    /// cannot be decoded lists nothing.
     @concurrent
-    private nonisolated static func readProjectPaths(
+    private nonisolated static func readProjects(
         in directoryURL: URL,
         recorded: [String]
-    ) async -> Set<String> {
+    ) async -> Listing {
+        let roots = excludedRoots()
         var listed = recorded
+        var filesByKey: [String: ProjectFiles] = [:]
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []
         for entry in entries {
             let folder = directoryURL.appending(path: entry, directoryHint: .isDirectory)
-            listed += manifestPaths(in: folder) ?? []
+            let manifest = manifestPaths(in: folder)
+            var mentioned = manifest ?? []
             if let selected = selectedWorkspacePath(in: folder) {
-                listed.append(selected)
+                mentioned.append(selected)
             }
+            listed += mentioned
+            filesByKey[entry] = ProjectFiles(
+                folders: Set(mentioned.compactMap(standardizedPath).filter { !isExcluded($0, by: roots) }),
+                isUnread: manifest == nil && hasManifest(in: folder)
+            )
         }
-        let roots = excludedRoots()
-        return Set(
-            listed
-                .compactMap(standardizedPath)
-                .filter { isProject($0, outside: roots) }
-        )
+        let paths = listed
+            .compactMap(standardizedPath)
+            .filter { isProject($0, outside: roots) }
+        return Listing(paths: Set(paths), filesByKey: filesByKey)
+    }
+
+    /// Whether `folder` has a `project.json`, readable or not.
+    private nonisolated static func hasManifest(in folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appending(path: manifestFilename).path)
     }
 
     /// The `paths` of the `project.json` of `folder`; `nil` when it is missing,
@@ -306,8 +371,9 @@ public final class ZenProjectRegistry {
     }
 
     /// Takes `path` out of every per-project folder of `directoryURL` that
-    /// lists it, also one named by a key of an earlier format. A failure is
-    /// reported on standard error.
+    /// lists it, also one named by a key of an earlier format. The files of a
+    /// folder are read and changed under the lock the agent selection is saved
+    /// with. A failure is reported on standard error.
     @concurrent
     private nonisolated static func removeProject(at path: String, from directoryURL: URL) async {
         let roots = excludedRoots()
@@ -315,7 +381,12 @@ public final class ZenProjectRegistry {
             for entry in try FileManager.default.contentsOfDirectory(atPath: directoryURL.path) {
                 let folder = directoryURL.appending(path: entry, directoryHint: .isDirectory)
                 do {
-                    try removeReferences(to: path, in: folder, outside: roots)
+                    // The support directory is the parent of the projects one.
+                    try ProjectAgentSelectionStore.withExclusiveLock(
+                        supportDirectoryURL: directoryURL.deletingLastPathComponent()
+                    ) {
+                        try removeReferences(to: path, in: folder, outside: roots)
+                    }
                 } catch {
                     reportFailure(to: "remove", path, error)
                 }
@@ -328,10 +399,13 @@ public final class ZenProjectRegistry {
     }
 
     /// Takes `path` out of the files of `folder`; nothing when they do not list
-    /// it. When they list no other project, `project.json`, `agents.json`, and
+    /// it. Folders of the same name share the files, so these stay while they
+    /// list another folder, also one that does not exist now, such as one on a
+    /// disk that is not connected. Otherwise `project.json`, `agents.json`, and
     /// `subscriptions.json` are deleted, and the folder only if that leaves it
-    /// empty. Otherwise (folders of the same name share the files) they stay for
-    /// the other ones.
+    /// empty. When `project.json` cannot be read, or has another version, who
+    /// shares the files is not known: they stay, and only `agents.json` stops
+    /// mentioning `path`.
     private nonisolated static func removeReferences(
         to path: String,
         in folder: URL,
@@ -344,18 +418,23 @@ public final class ZenProjectRegistry {
             cited.append(selected)
         }
         guard cited.contains(path) else { return }
-        let others = cited.filter { $0 != path && isProject($0, outside: roots) }
+        let others = cited.filter { $0 != path && !isExcluded($0, by: roots) }
         let manifest = folder.appending(path: manifestFilename, directoryHint: .notDirectory)
         let selection = folder.appending(
             path: ProjectAgentSelectionStore.manifestFilename,
             directoryHint: .notDirectory
         )
 
-        guard let replacement = others.min() else {
+        // One that exists, when there is one, takes the place of `path`.
+        guard let replacement = others.filter({ isProject($0, outside: roots) }).min() ?? others.min() else {
             // A `project.json` of another version, or unreadable, is not ours.
-            if listed != nil {
-                try deleteFile(manifest)
+            if listed == nil, hasManifest(in: folder) {
+                // Here `agents.json` alone mentions `path`; an empty
+                // `workspacePath` names no folder.
+                try moveSelection(at: selection, to: "")
+                return
             }
+            try deleteFile(manifest)
             try deleteFile(selection)
             try deleteFile(folder.appending(
                 path: ProjectSubscriptionSelectionStore.manifestFilename,
@@ -483,15 +562,25 @@ public final class ZenProjectRegistry {
               isDirectory.boolValue else {
             return false
         }
+        return !isExcluded(path, by: roots)
+    }
+
+    /// Whether `path`, existing or not, is one of `roots` or is inside one.
+    private nonisolated static func isExcluded(_ path: String, by roots: [String]) -> Bool {
         let resolved = resolvedPath(path)
-        return !roots.contains { resolved == $0 || resolved.hasPrefix($0 + "/") }
+        return roots.contains { resolved == $0 || resolved.hasPrefix($0 + "/") }
     }
 
     /// `path` with its symbolic links resolved. `realpath`, unlike Foundation,
     /// spells `/tmp` and `/private/tmp` the same way whatever exists under
-    /// them; a path that does not exist is returned as is.
+    /// them; what of a path does not exist follows its resolved part as is.
     private nonisolated static func resolvedPath(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
+        guard let resolved = realpath(path, nil) else {
+            let text = path as NSString
+            let parent = text.deletingLastPathComponent
+            guard !parent.isEmpty, parent != path else { return path }
+            return (resolvedPath(parent) as NSString).appendingPathComponent(text.lastPathComponent)
+        }
         defer { free(resolved) }
         return String(cString: resolved)
     }

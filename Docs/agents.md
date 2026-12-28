@@ -57,7 +57,7 @@ and a profile can have any name in any role.
 | --- | --- |
 | `developer` | The default agent: used when no agent is chosen at launch (`--agent`), picked among the profiles associated with the project (see **Default developer** below). Setup always keeps a profile with this role |
 | `builder` | It can use `/feature` and receives the intrinsic feature-management tools. A coordinator with the `sub-agents` tool can also delegate the construction of a missing tool to it, and the generated feature it builds is exposed to the delegating session (see [Tool Authority](#tool-authority) and [builder.md](builder.md#autonomous-feature-development)) |
-| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Assistant` profile (see [Recommended Profiles](#recommended-profiles)) and the neutral role for custom agents that fit no other role |
+| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Assistant` profile (see [Recommended Profiles](#recommended-profiles)), which [Live](app.md#live) in the macOS app finds as the system profile of this role, and the neutral role for custom agents that fit no other role |
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
@@ -398,7 +398,9 @@ Lifecycle:
    receives the tools configured on that profile; `agent.create` cannot replace
    or narrow them.
 5. While the child is active, the coordinator uses `agent.message`,
-   `agent.wait`, `agent.get`, and `agent.close`.
+   `agent.wait`, `agent.get`, and `agent.close`. They, and `agent.list`, reach
+   only the agents of its own root session, also when several ACP sessions share
+   one process.
 
 The model-visible tool schema intentionally exposes only the canonical batch
 shape. Historical root fields and aliases (`agent`, `modelID`, `items`, and

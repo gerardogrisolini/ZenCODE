@@ -222,6 +222,10 @@ extension DirectSubAgentRuntime {
         /// `concludeTaskBoundTurn` complete the release after the in-flight
         /// response finishes instead of returning the agent to `.standby`.
         var pendingRelease = false
+        /// True while the `agent.create` batch of this agent is still being
+        /// created: its prompts queue up, but no work loop starts, so a batch
+        /// that fails leaves no turn behind.
+        var isAwaitingBatch = false
 
         /// True while the agent still owes work: it is queued or running, or it
         /// has prompts waiting for its work loop. The transient overview keeps

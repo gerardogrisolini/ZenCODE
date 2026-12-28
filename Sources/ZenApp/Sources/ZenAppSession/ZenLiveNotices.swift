@@ -16,11 +16,12 @@ import ZenCODECore
 /// tell it, then runs a turn of the Live session whose prompt does not show.
 ///
 /// Live hears of it only while its session does nothing and its voice listens.
-/// A paused voice keeps the notices for when it resumes, and never opens the
-/// microphone for them. With the voice off they come as text: the user silenced
-/// Live but still reads it. Nothing public tells that the user is talking, or
-/// that the provider thinks about what it heard: the voice turn shows with the
-/// first words of its answer. So a short quiet comes before each notice.
+/// A paused voice keeps the notices for when it resumes, the latest ones when
+/// they are many, and never opens the microphone for them. With the voice off
+/// they come as text: the user silenced Live but still reads it. Nothing public
+/// tells that the user is talking, or that the provider thinks about what it
+/// heard: the voice turn shows with the first words of its answer. So a short
+/// quiet comes before each notice.
 @MainActor
 final class ZenLiveNotices {
     /// What happens in this time goes in one notice.
@@ -29,6 +30,9 @@ final class ZenLiveNotices {
     /// The waits after the attempts that failed; the notices are given up
     /// after the last one.
     var retryDelays: [Duration] = [.seconds(2), .seconds(4), .seconds(8), .seconds(15), .seconds(30)]
+    /// The notices held at most, beside those never left out
+    /// (``ZenLiveNotice/isAlwaysTold``).
+    private static let capacity = 20
 
     /// The owner, set once it is composed.
     weak var live: ZenLiveController?
@@ -36,12 +40,16 @@ final class ZenLiveNotices {
     private var watches: [UUID: ZenLiveWatch] = [:]
     /// Oldest first.
     private var held: [ZenLiveNotice] = [] {
-        didSet {
-            if let live, live.heldNoticeCount != held.count {
-                live.heldNoticeCount = held.count
-            }
-        }
+        didSet { countDidChange() }
     }
+    /// How many notices of each session were left out for newer ones: Live
+    /// tells their number alone.
+    private var leftOut: [UUID: Int] = [:] {
+        didSet { countDidChange() }
+    }
+    private var leftOutCount: Int { leftOut.values.reduce(0, +) }
+    /// Live hears of what is held, so none of it is left out meanwhile.
+    private var isTelling = false
     /// The notices whose session the app showed: it moves the screen once for
     /// each request.
     private var shownNotices: Set<UUID> = []
@@ -68,6 +76,7 @@ final class ZenLiveNotices {
     /// `session` closed.
     func forget(_ session: ZenWindowSession) {
         watches[session.id] = nil
+        leftOut[session.id] = nil
         dropStale()
     }
 
@@ -77,6 +86,8 @@ final class ZenLiveNotices {
         delivery = nil
         watches = [:]
         held = []
+        leftOut = [:]
+        isTelling = false
         shownNotices = []
     }
 
@@ -124,6 +135,7 @@ final class ZenLiveNotices {
             let notice = ZenLiveNotice(session: session, event: event)
             held = held.filter { !$0.isReplaced(by: notice) } + [notice]
         }
+        leaveOutOldest()
         if delivery == nil {
             delivery = Task { [weak self] in
                 await self?.deliver(to: live)
@@ -139,6 +151,26 @@ final class ZenLiveNotices {
         }
     }
 
+    /// Leaves out the oldest notices above ``capacity``: a voice may stay
+    /// paused for long.
+    private func leaveOutOldest() {
+        guard !isTelling else { return }
+        let oldest = held.filter { !$0.isAlwaysTold }.dropLast(Self.capacity)
+        guard !oldest.isEmpty else { return }
+        for session in oldest.compactMap(\.session) {
+            leftOut[session.id, default: 0] += 1
+        }
+        let ids = Set(oldest.map(\.id))
+        held.removeAll { ids.contains($0.id) }
+    }
+
+    private func countDidChange() {
+        let count = held.count + leftOutCount
+        if let live, live.heldNoticeCount != count {
+            live.heldNoticeCount = count
+        }
+    }
+
     // MARK: - When Live hears of it
 
     /// Tells `live` what is held, until nothing is left.
@@ -151,21 +183,28 @@ final class ZenLiveNotices {
             guard !Task.isCancelled, let tools = self.live?.runtime?.liveTools else { return }
             // From here to the turn nothing suspends.
             dropStale()
-            guard !held.isEmpty else {
+            guard !held.isEmpty || !leftOut.isEmpty else {
                 delivery = nil
                 return
             }
             let notices = held
+            let leftOutCount = leftOutCount
             showRequest(of: notices, in: tools)
-            let outcome = await live.tell(ZenLiveNotice.prompt(for: notices, tools: tools))
+            isTelling = true
+            let outcome = await live.tell(ZenLiveNotice.prompt(for: notices, leftOut: leftOutCount, tools: tools))
             guard !Task.isCancelled else { return }
+            isTelling = false
             if outcome != .told {
                 if outcome == .notTaken, let delay = retryDelays.dropFirst(failures).first {
+                    leaveOutOldest()
                     failures += 1
                     wait = delay
                     continue
                 }
-                let labels = ZenLiveNotice.labels(of: notices.filter { $0.isCurrent(for: tools) }, tools: tools)
+                var labels = ZenLiveNotice.labels(of: notices.filter { $0.isCurrent(for: tools) }, tools: tools)
+                if leftOutCount > 0 {
+                    labels.append(leftOutCount == 1 ? "1 older notice" : "\(leftOutCount) older notices")
+                }
                 if !labels.isEmpty {
                     live.appendLocalNow(.local(
                         text: (["Live could not be told:"] + labels.map { "- \($0)" }).joined(separator: "\n"),
@@ -177,6 +216,8 @@ final class ZenLiveNotices {
             wait = Self.gathering
             let told = Set(notices.map(\.id))
             held.removeAll { told.contains($0.id) }
+            leftOut = [:]
+            leaveOutOldest()
             for case let .openingFailed(opening) in notices.map(\.event) {
                 tools.openings.removeAll { $0 === opening }
             }

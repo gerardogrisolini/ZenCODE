@@ -121,6 +121,7 @@ extension DirectSubAgentRuntime {
         }
 
         latestOverviewBatchID = overviewBatchID
+        startBatchAgents(progress.createdIDs)
         let snapshots = snapshots(for: progress.createdIDs)
         var response = "Created \(snapshots.count) delegated sub-agent\(snapshots.count == 1 ? "" : "s").\n"
             + Self.renderSnapshots(snapshots)

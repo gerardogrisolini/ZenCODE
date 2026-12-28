@@ -29,11 +29,13 @@ struct ZenSidebarProject: Identifiable {
     /// The session that deletes saved sessions of the folder: the selected one
     /// when it is one of ``sessions``, else the first open one of them.
     let deleter: ZenWindowSession?
-    /// The window can remove the project now
-    /// (``ZenWorkspaceWindow/canRemoveProject(_:)``).
-    let canRemove: Bool
+    /// Why the project cannot be removed now; `nil` when it can
+    /// (``ZenWorkspaceWindow/projectRemovalBlock(_:)``).
+    let removalBlock: String?
 
     var id: String { path }
+
+    var canRemove: Bool { removalBlock == nil }
 
     /// The help of what waits for a session that runs a line.
     static let busyHelp = "Wait for the current line to finish before managing sessions"
@@ -44,11 +46,6 @@ struct ZenSidebarProject: Identifiable {
     var deletionBlock: String? {
         guard let deleter else { return "Open a session in this project to delete its saved sessions" }
         return deleter.canManageSessions ? nil : Self.busyHelp
-    }
-
-    /// Why the project cannot be removed now; `nil` when it can.
-    var removalBlock: String? {
-        canRemove ? nil : "Close the sessions of this project and of its worktrees to remove it"
     }
 }
 

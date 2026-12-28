@@ -21,10 +21,21 @@ package enum TurnFileChangeSummaryPresentation {
     }
 
     package static func entry(_ entry: TurnFileChangeSummary.Entry) -> String {
+        let path = oneRow(entry.path)
         if entry.isBinary {
-            return "  \(entry.status.rawValue) \(entry.path) (binary)"
+            return "  \(entry.status.rawValue) \(path) (binary)"
         }
 
-        return "  \(entry.status.rawValue) \(entry.path)  +\(entry.additions) -\(entry.deletions)"
+        return "  \(entry.status.rawValue) \(path)  +\(entry.additions) -\(entry.deletions)"
+    }
+
+    /// A path on the one row of its file: a tab, a line break, or another
+    /// control character of a file name would break the row, or a frame drawn
+    /// around it.
+    private static func oneRow(_ path: String) -> String {
+        String(
+            LocalExecPermissionPolicy.sanitizedForTerminal(path)
+                .map { $0 == "\t" || $0 == "\n" ? " " : $0 }
+        )
     }
 }
