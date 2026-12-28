@@ -54,23 +54,18 @@ public enum ZenTranscriptStatus {
         TaskPresentation.glyph(for: status)
     }
 
-    /// The color role of a task graph's state.
+    /// The color role of a task graph's state, as the terminal's task overview
+    /// colors it (``TaskPresentation/role(for:)``).
     public static func role(for state: TaskGraphState) -> ZenStatusRole {
-        switch state {
-        case .draft: .queued
-        case .active: .active
-        case .completed: .success
-        case .cancelled, .archived: .inactive
-        @unknown default: .inactive
-        }
+        TaskPresentation.role(for: state)
     }
 
     /// The summary line of a task overview: the total, then the non-zero counts
     /// of running, completed, awaiting validation, waiting, blocked, and failed
-    /// tasks, in the terminal's order. Unlike the terminal's, it leaves out the
-    /// overall completion, which the card shows as a badge in its header.
+    /// tasks, in the terminal's order. The overall completion is in the badge of
+    /// the header, as in the terminal.
     public static func taskSummarySegments(_ tasks: [TaskRecordView]) -> [ZenStatusSegment] {
-        TaskPresentation.summarySegments(tasks, includesOverallPercent: false)
+        TaskPresentation.summarySegments(tasks)
     }
 
     // MARK: - Sub-agents

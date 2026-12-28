@@ -8,11 +8,13 @@
 import Foundation
 
 /// Lays out the task graph as the Markdown the terminal renders and Telegram
-/// reuses (it requests the plain form and strips what remains): the summary of
-/// the completion and statuses, the identity of the graph, and one header and
+/// and ACP reuse (they request the plain form and strip what remains), like the
+/// macOS app's task card: the header with one badge for the graph's state and
+/// the overall completion, the summary of the statuses, the identity of the
+/// graph, and one header, closed by the badge of the task's completion, and
 /// detail rows per task. A pure function of the graph and its tasks; with
-/// `ansiEnabled` the summary segments and the header carry the terminal's
-/// colors.
+/// `ansiEnabled` the section header, the summary segments, the glyphs, and the
+/// badges carry the terminal's colors.
 package enum TerminalTaskGraphLayout {
     package static func markdown(
         graph: TaskGraphSnapshot,
@@ -32,11 +34,17 @@ package enum TerminalTaskGraphLayout {
         let orange = TerminalStyle.Accent.primary
         let reset = TerminalStyle.reset
         let taskHeader = ansiEnabled ? "\(orange)Tasks:\(reset)" : "Tasks:"
+        let state = graph.state.rawValue.uppercased()
+        let graphBadge = badge(
+            TaskPresentation.overallPercent(of: tasks).map { "\(state) · \($0)%" } ?? state,
+            role: TaskPresentation.role(for: graph.state),
+            ansiEnabled: ansiEnabled
+        )
         var lines = [
-            "🫧 \(taskHeader)",
+            "🫧 \(taskHeader)  \(graphBadge)",
             summary.joined(separator: " "),
             "",
-            "**Graph:** `\(graph.id)` · **state:** `\(graph.state.rawValue)` · **revision:** `\(graph.revision)`",
+            "**Graph:** `\(graph.id)` · **revision:** `\(graph.revision)`",
         ]
         if tasks.isEmpty {
             lines.append("No tasks.")
@@ -44,9 +52,18 @@ package enum TerminalTaskGraphLayout {
         }
 
         for view in TaskPresentation.sorted(tasks) {
-            let marker = TaskPresentation.glyph(for: view.task.status)
+            let role = TaskPresentation.role(for: view.task.status)
+            let marker = summarySegment(
+                TaskPresentation.glyph(for: view.task.status),
+                color: TerminalStyle.Status.color(for: role),
+                ansiEnabled: ansiEnabled
+            )
+            let percentBadge = badge(
+                "\(TaskPresentation.completionPercent(of: view.task))%",
+                role: role,
+                ansiEnabled: ansiEnabled
+            )
             var suffix: [String] = []
-            suffix.append("progress: `\(TaskPresentation.completionPercent(of: view.task))%`")
             suffix.append("complexity: `\(view.task.complexity)/10`")
             if let agentID = view.task.assigneeAgentID {
                 suffix.append(agentID)
@@ -60,7 +77,8 @@ package enum TerminalTaskGraphLayout {
                 break
             }
             let metadata = suffix.joined(separator: " · ")
-            lines.append("\(marker) `\(view.task.id)`  \(ChatSessionNoticeText.escapedTaskMarkdown(view.task.title))")
+            let title = ChatSessionNoticeText.escapedTaskMarkdown(view.task.title)
+            lines.append("\(marker) `\(view.task.id)`  \(title)  \(percentBadge)")
             lines.append(contentsOf: detailLines(metadata, ansiEnabled: ansiEnabled))
         }
         return lines.joined(separator: "\n   ") + "\n\n"
@@ -96,6 +114,17 @@ package enum TerminalTaskGraphLayout {
         )
             .enumerated()
             .map { index, row in index == 0 ? "  " + row : row }
+    }
+
+    /// A badge in its status color, in brackets as the status of a sub-agent.
+    /// It follows the text it belongs to instead of the right edge: the
+    /// scrollback is not drawn again, so padding would wrap on a resize.
+    private static func badge(_ text: String, role: StatusRole, ansiEnabled: Bool) -> String {
+        summarySegment(
+            "[\(text)]",
+            color: TerminalStyle.Status.color(for: role),
+            ansiEnabled: ansiEnabled
+        )
     }
 
     static func summarySegment(

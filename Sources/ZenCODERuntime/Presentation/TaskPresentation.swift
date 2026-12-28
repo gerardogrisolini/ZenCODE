@@ -48,6 +48,16 @@ public enum TaskPresentation {
         }
     }
 
+    /// The color role of a task graph's state.
+    public static func role(for state: TaskGraphState) -> StatusRole {
+        switch state {
+        case .draft: .queued
+        case .active: .active
+        case .completed: .success
+        case .cancelled, .archived: .inactive
+        }
+    }
+
     /// The tasks in the order the overview lists them: by `order`, then by id.
     public static func sorted(_ tasks: [TaskRecordView]) -> [TaskRecordView] {
         tasks.sorted { lhs, rhs in
@@ -79,15 +89,11 @@ public enum TaskPresentation {
         return counted.reduce(0) { $0 + completionPercent(of: $1.task) } / counted.count
     }
 
-    /// The summary line of an overview: the total, the overall completion
-    /// (``overallPercent(of:)``, when there is one), then the non-zero counts
-    /// of running, completed, awaiting validation, waiting (pending), blocked,
-    /// and failed tasks. A front end that shows the overall completion elsewhere
-    /// leaves it out with `includesOverallPercent: false`.
-    public static func summarySegments(
-        _ tasks: [TaskRecordView],
-        includesOverallPercent: Bool = true
-    ) -> [StatusSummarySegment] {
+    /// The summary line of an overview: the total, then the non-zero counts of
+    /// running, completed, awaiting validation, waiting (pending), blocked, and
+    /// failed tasks. The overall completion (``overallPercent(of:)``) is not
+    /// here: every front end shows it in the header, with the graph's state.
+    public static func summarySegments(_ tasks: [TaskRecordView]) -> [StatusSummarySegment] {
         let counted: [(status: TaskStatus, glyph: String, label: String)] = [
             (.inProgress, "▸", "running"),
             (.completed, "✓", "completed"),
@@ -104,11 +110,7 @@ public enum TaskPresentation {
                 role: role(for: entry.status)
             )
         }
-        var totals = [StatusSummarySegment(text: "\(tasks.count) total", role: nil)]
-        if includesOverallPercent, let percent = overallPercent(of: tasks) {
-            totals.append(StatusSummarySegment(text: "\(percent)% complete", role: nil))
-        }
-        return totals + segments
+        return [StatusSummarySegment(text: "\(tasks.count) total", role: nil)] + segments
     }
 
     /// What holds `view` back: the dependencies it waits for, else the

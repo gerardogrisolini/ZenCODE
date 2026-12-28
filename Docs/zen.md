@@ -1347,7 +1347,7 @@ Commands start with `/`:
 - `/cron mailto [address|none|default]` — without an argument, show the address that receives scheduled-prompt results; with one, set it. `none` sends no mail; `default` removes the override and uses the local mailbox of the crontab owner.
 
 **Task graph:**
-- `/tasks [status|list]` — show the session task graph, with a completion percentage for each task and for the whole graph. Only a completed task counts 100. The total is the mean of the tasks that are not cancelled.
+- `/tasks [status|list]` — show the session task graph. A badge in the header gives the graph's state and the completion percentage of the whole graph (`[ACTIVE · 28%]`), and one after the title of each task its own (`[40%]`), in the color of its status. Only a completed task counts 100. The total is the mean of the tasks that are not cancelled.
 - `/tasks show <id>` — show one task with dependencies and attempts.
 - `/tasks retry <id>` — return a failed/blocked task to `pending`.
 - `/tasks cancel <id> [reason]` — cancel task and active worker.
