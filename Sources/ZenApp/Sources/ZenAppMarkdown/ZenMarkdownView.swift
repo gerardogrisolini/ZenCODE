@@ -188,7 +188,7 @@ struct ZenMarkdownBlockView: View {
                 .padding(.vertical, 4)
         case let .html(html):
             Text(html)
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.markdownDim)
                 .fixedSize(horizontal: false, vertical: true)
         }

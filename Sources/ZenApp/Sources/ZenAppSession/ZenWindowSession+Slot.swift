@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The window following its slot: each new incarnation, its snapshots, the
-//  block still streaming, the task-graph card of a turn, and the sub-agents
-//  still at work.
+//  block still streaming, the task graph and the count of its changes, and the
+//  sub-agents still at work.
 //
 
 import Foundation
@@ -41,10 +41,13 @@ extension ZenWindowSession {
         // a new target, as the terminal does on `/sessions`: the spoken
         // answer stops.
         voiceHost.post(.targetDidChange(host: voiceHost))
-        // No task-graph card: the local rows go with the epoch, and so does
-        // the card of the turn.
-        lastSnapshotTaskGraph = nil
-        turnTaskGraphCard = nil
+        // Nor are its task graph and the changes counted for it.
+        if taskGraph != nil {
+            taskGraph = nil
+        }
+        if taskChangeCount != 0 {
+            taskChangeCount = 0
+        }
         await hooks.resetResponseLanguageLock(unlessLockedIn: incarnation.epoch)
         guard !isClosed, current.epoch == incarnation.epoch else { return }
         observeSnapshots(of: incarnation)
@@ -75,8 +78,7 @@ extension ZenWindowSession {
         if epoch != snapshot.epoch {
             epoch = snapshot.epoch
         }
-        // Before the projection, which composes once for both.
-        updateTaskGraphCard(from: snapshot)
+        updateTaskGraph(from: snapshot)
         if projection.update(with: snapshot) {
             transcript = projection.items
             // The entries the operator opened stay read: an updated row
@@ -161,40 +163,44 @@ extension ZenWindowSession {
         }
     }
 
-    /// The card of a turn, as the terminal writes its `Tasks` section: a
-    /// change of the graph of the snapshot (the observer's automatic
-    /// overviews; the explicit one of `/tasks` never changes it) while a turn
-    /// generates, when the graph is significant
-    /// (``ChatTaskGraphOverview/isSignificant``), shows the card of the turn
-    /// after the last log entry of `snapshot` (so before the block still
-    /// streaming), with the graph as it is now. The first such
-    /// change of a turn adds the card, a later one moves it
-    /// (``ZenTranscriptProjection/moveLocal(id:to:content:)``), keeping its
-    /// id. Once the turn ended the card stays where it is; a change outside
-    /// a turn, or to a graph that is not significant, shows nothing and
-    /// leaves every card as it is, and the next turn adds a card of its own.
-    /// An unchanged graph (every streamed token) costs one comparison; the
-    /// projection composes only when the card changed.
-    private func updateTaskGraphCard(from snapshot: ChatSessionSnapshot) {
-        guard snapshot.taskGraph != lastSnapshotTaskGraph else { return }
-        lastSnapshotTaskGraph = snapshot.taskGraph
-        guard snapshot.turn.isGenerating,
-              let turnID = snapshot.turn.turnID,
-              let overview = snapshot.taskGraph,
-              overview.isSignificant
-        else { return }
-        let anchorSequence = ZenLocalTranscriptItem.anchorSequence(in: snapshot)
-        if let card = turnTaskGraphCard, card.turnID == turnID,
-           projection.moveLocal(id: card.id, to: anchorSequence, content: .taskGraph(overview)) {
+    // MARK: - Task graph
+
+    /// Publishes the task graph of `snapshot` (``taskGraph``) and counts its
+    /// change (``taskChangeCount``), during a turn or outside one, whether the
+    /// graph is significant or not. A graph that keeps its id counts the
+    /// revisions it gained, at least one (the observer coalesces the changes
+    /// of a short interval); a graph that appears, is replaced, or is removed
+    /// counts one. Nothing is counted while the sidebar shows the tasks, nor
+    /// for the graph restored with a loaded session
+    /// (``ZenRestoredTaskGraphMailbox``). An unchanged graph (every streamed
+    /// token) costs one comparison.
+    private func updateTaskGraph(from snapshot: ChatSessionSnapshot) {
+        let overview = snapshot.taskGraph
+        guard overview != taskGraph else { return }
+        let previous = taskGraph
+        taskGraph = overview
+        // Taken also while the sidebar shows the tasks, so no mark stays.
+        if let overview, hooks.restoredTaskGraphs.take(.init(
+            epoch: snapshot.epoch,
+            signature: overview.signature
+        )) {
             return
         }
-        let item = ZenLocalTranscriptItem(
-            epoch: snapshot.epoch,
-            anchorSequence: anchorSequence,
-            content: .taskGraph(overview)
-        )
-        turnTaskGraphCard = TurnTaskGraphCard(turnID: turnID, id: item.id)
-        projection.insertLocal(item)
+        guard !isTasksSidebarPresented else { return }
+        if let previous, let overview, previous.graph.id == overview.graph.id {
+            taskChangeCount += max(1, overview.graph.revision - previous.graph.revision)
+        } else {
+            taskChangeCount += 1
+        }
+    }
+
+    /// The changes of the task graph are seen once the sidebar shows the
+    /// tasks, however it came to: the Tasks button, `/tasks`, a change of the
+    /// content, or the inspector writing ``isSidebarPresented`` itself.
+    func markTaskChangesSeenIfShown() {
+        if isTasksSidebarPresented, taskChangeCount != 0 {
+            taskChangeCount = 0
+        }
     }
 
     // MARK: - Sub-agents at work

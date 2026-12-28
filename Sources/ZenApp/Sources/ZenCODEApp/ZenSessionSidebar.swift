@@ -71,7 +71,7 @@ struct ZenSessionSidebar: View {
             selection = nil
             pendingDeletion = nil
             if let session {
-                expansion[session.workspace.standardizedFileURL.path] = true
+                expansion[window.projectWorkspace(of: session).standardizedFileURL.path] = true
             }
         }
         // A bar without a background: the rows fade as they scroll under its
@@ -145,10 +145,9 @@ struct ZenSessionSidebar: View {
 
     /// The projects of the window, with the lists each group shows.
     private var sidebarProjects: [ZenSidebarProject] {
-        let workspaces = window.projectWorkspaces
-        let namesakes = Dictionary(grouping: workspaces) { $0.lastPathComponent }
-        return workspaces.map { workspace in
-            let sessions = window.sessions(in: workspace)
+        let groups = window.projectGroups
+        let namesakes = Dictionary(grouping: groups) { $0.workspace.lastPathComponent }
+        return groups.map { workspace, sessions in
             let open = sessions.filter { !$0.isClosed }
             return ZenSidebarProject(
                 workspace: workspace,

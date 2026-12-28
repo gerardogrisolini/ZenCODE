@@ -221,7 +221,7 @@ private struct ZenMemorySidebarHeader: View {
                 .truncationMode(.middle)
             Spacer(minLength: 0)
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.text)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -328,7 +328,7 @@ private struct ZenMemoryEntryCard: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 Text(ZenMemoryEntryText.subtitle(of: entry, timeZone: .current))
                     .font(ZenFonts.small)
                     .foregroundStyle(palette.textMuted)
@@ -352,7 +352,7 @@ private struct ZenMemoryEntryDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ZenMemoryEntryText.content(of: entry))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.textSecondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

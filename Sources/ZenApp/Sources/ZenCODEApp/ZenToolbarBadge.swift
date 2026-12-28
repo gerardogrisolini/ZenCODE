@@ -4,9 +4,9 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The unread-count badge of the toolbar's Chat and Artifacts buttons: what it
-//  says (its text, its accessibility value, the help that mentions it), the
-//  capsule itself, and the modifier that puts it over a button's icon.
+//  The unread-count badge of the toolbar's Chat, Tasks, and Artifacts buttons:
+//  what it says (its text, its accessibility value, the help that mentions
+//  it), the capsule itself, and the modifier that puts it over a button's icon.
 //
 
 import Foundation
@@ -14,7 +14,7 @@ import SwiftUI
 import ZenAppTheme
 
 /// What a toolbar button's badge says about the unread entries, apart from
-/// the view: the one logic of the Chat and the Artifacts buttons.
+/// the view: the one logic of the Chat, Tasks, and Artifacts buttons.
 enum ZenToolbarBadgeLogic {
     /// The most the badge counts: a larger number shows as `99+`.
     static let badgeLimit = 99

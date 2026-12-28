@@ -7,12 +7,12 @@
 //  The detail of a window: the tab bar, the conversation with the floating
 //  bottom chrome (shared-chat panel and composer, whose last line is the
 //  status bar) and the open sub-agent tabs, the sidebar on their right (the
-//  artifacts or the memory), the toolbar, and Esc, which in the conversation
-//  denies a waiting tool consent (its sheet answers Esc itself) and otherwise
-//  stops the turn and live voice's spoken answer, and in a sub-agent tab does
-//  nothing. While the shared-chat reader is open in the conversation, the
-//  unmodified ← → Home End move between its messages and ↑ ↓ scroll the one
-//  shown, even from the composer, as in the terminal.
+//  artifacts, the memory, or the tasks), the toolbar, and Esc, which in the
+//  conversation denies a waiting tool consent (its sheet answers Esc itself)
+//  and otherwise stops the turn and live voice's spoken answer, and in a
+//  sub-agent tab does nothing. While the shared-chat reader is open in the
+//  conversation, the unmodified ← → Home End move between its messages and
+//  ↑ ↓ scroll the one shown, even from the composer, as in the terminal.
 //
 
 import Foundation
@@ -64,7 +64,8 @@ enum ZenEscapeAction: Equatable {
 }
 
 /// The content of a window's session, with the tab bar above it and the
-/// artifacts or memory sidebar as its inspector (``ZenWindowSidebarContent``).
+/// artifacts, memory, or tasks sidebar as its inspector
+/// (``ZenWindowSidebarContent``).
 ///
 /// The conversation stays alive while a sub-agent tab shows (its scroll
 /// position, its draft), hidden and inert
@@ -185,7 +186,7 @@ struct ZenConversationScreen: View {
     }
 }
 
-/// The content of a window's inspector: the artifacts sidebar or the memory
+/// The content of a window's inspector: the artifacts, memory, or tasks
 /// sidebar, whichever the window shows (``ZenWindowSession/sidebarContent``),
 /// read in its own body so a switch does not run the screen's.
 struct ZenWindowSidebarContent: View {
@@ -197,6 +198,8 @@ struct ZenWindowSidebarContent: View {
             ZenArtifactsSidebar(session: session)
         case .memory:
             ZenMemorySidebar(session: session)
+        case .tasks:
+            ZenTasksSidebar(session: session)
         }
     }
 }

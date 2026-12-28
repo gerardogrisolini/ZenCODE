@@ -121,9 +121,6 @@ struct ZenTranscriptSearchState: Equatable {
             return summary.entries.map(\.path).joined(separator: "\n")
         case let .local(text, _):
             return text
-        case let .taskGraph(overview):
-            return overview.tasks.flatMap { [$0.task.title, $0.task.details ?? ""] }
-                .joined(separator: "\n")
         }
     }
 }

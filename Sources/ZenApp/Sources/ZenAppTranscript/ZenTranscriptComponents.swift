@@ -149,7 +149,7 @@ struct ZenShowMoreButton: View {
             Text(isShowingAll
                 ? "Show less"
                 : "Show \(hiddenLineCount) more line\(hiddenLineCount == 1 ? "" : "s")")
-                .font(ZenFonts.mono.weight(.medium))
+                .font(ZenFonts.text.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)
@@ -176,7 +176,7 @@ struct ZenDetailLabel: View {
 
     var body: some View {
         Text(text)
-            .font(ZenFonts.mono.weight(.semibold))
+            .font(ZenFonts.text.weight(.semibold))
             .foregroundStyle(palette.toolLabel)
     }
 }
@@ -217,13 +217,13 @@ extension View {
     }
 }
 
-/// The monospaced surface of code, diff, patch, and output blocks.
+/// The surface of code, diff, patch, and output blocks.
 struct ZenCodeSurface: ViewModifier {
     @Environment(\.zenPalette) private var palette
 
     func body(content: Content) -> some View {
         content
-            .font(ZenFonts.mono)
+            .font(ZenFonts.code)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.toolCodeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -238,10 +238,11 @@ extension View {
     }
 }
 
-/// A line number right-aligned to `width` digits.
+/// A line number right-aligned to `width` digits, in ``ZenFonts/code``: it is
+/// padded with figure spaces, which are as wide as its digits.
 func zenGutter(_ number: Int?, width: Int) -> String {
     let text = number.map(String.init) ?? ""
-    return String(repeating: " ", count: max(0, width - text.count)) + text
+    return String(repeating: "\u{2007}", count: max(0, width - text.count)) + text
 }
 
 /// Source lines with `codeGutter` line numbers on the code background,

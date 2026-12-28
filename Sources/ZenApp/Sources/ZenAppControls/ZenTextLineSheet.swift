@@ -43,7 +43,7 @@ public struct ZenTextLineSheet: View {
             TextField("Answer", text: $text)
                 .labelsHidden()
                 .textFieldStyle(.plain)
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.textPrimary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)

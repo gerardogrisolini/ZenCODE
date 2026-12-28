@@ -16,4 +16,6 @@ public enum ZenWindowSidebar: Sendable, Equatable {
     case artifacts
     /// The project memory of the session's agent (`/memory`).
     case memory
+    /// The task graph of the session (`/tasks`).
+    case tasks
 }

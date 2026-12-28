@@ -21,12 +21,13 @@ struct ZenSidebarProject: Identifiable {
     let path: String
     /// Another project has a folder of the same name.
     let sharesName: Bool
-    /// The sessions of the window in the folder.
+    /// The sessions of the window of the project: in its folder, or in a
+    /// ZenCODE worktree of its repository.
     let sessions: [ZenWindowSession]
     /// The saved sessions of the folder that the filter keeps.
     let saved: [ChatSavedSessionSummary]
     /// The session that deletes saved sessions of the folder: the selected one
-    /// when it is there, else the first one open there.
+    /// when it is one of ``sessions``, else the first open one of them.
     let deleter: ZenWindowSession?
     /// The window can remove the project now
     /// (``ZenWorkspaceWindow/canRemoveProject(_:)``).

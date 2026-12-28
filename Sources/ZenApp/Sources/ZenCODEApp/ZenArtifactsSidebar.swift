@@ -10,7 +10,8 @@
 //  earlier one the operator chose), one collapsed card per file (unread ones
 //  stand out until the operator opens them), and the toolbar button that
 //  shows and hides it, with the number of unread entries as its badge (the
-//  toolbar's, shared with the Chat button, in ZenToolbarBadge.swift).
+//  toolbar's, shared with the Chat and Tasks buttons, in
+//  ZenToolbarBadge.swift).
 //
 
 import Foundation
@@ -233,7 +234,7 @@ struct ZenArtifactTurnHeader: View {
                 .foregroundStyle(palette.textMuted)
             Spacer(minLength: 0)
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.text)
         .contentShape(Rectangle())
     }
 

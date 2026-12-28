@@ -11,8 +11,8 @@
 //  the message), even while the composer has the focus, listed under the
 //  message as the terminal's footer does. A closed reader shows nothing: the
 //  messages not read yet are the badge of the toolbar's Chat button
-//  (ZenChatToolbarButton.swift). The panel's text is monospaced, as in the
-//  terminal. ⌃Y, the Session menu, and the Chat button open and close it.
+//  (ZenChatToolbarButton.swift). ⌃Y, the Session menu, and the Chat button
+//  open and close it.
 //
 
 import Foundation
@@ -290,7 +290,7 @@ struct ZenSharedChatPanel: View {
             headerRow(state, header: header)
             if case let .message(message) = state {
                 Text(verbatim: message.author)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -348,7 +348,7 @@ struct ZenSharedChatPanel: View {
     private func footerRow(_ message: ZenSharedChatPanelMessage, footer: String) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: footer)
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.chatBody)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -372,14 +372,14 @@ struct ZenSharedChatPanel: View {
 
     private func title(_ header: String) -> some View {
         Text(verbatim: header)
-            .font(ZenFonts.mono.weight(.semibold))
+            .font(ZenFonts.text.weight(.semibold))
             .foregroundStyle(palette.chatTitle)
             .lineLimit(1)
     }
 
     private func hintText(_ hint: String) -> some View {
         Text(verbatim: hint)
-            .font(ZenFonts.mono)
+            .font(ZenFonts.text)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
     }
@@ -439,14 +439,14 @@ private struct ZenSharedChatMessageText: View {
     var body: some View {
         ScrollView(.vertical) {
             Text(verbatim: message.text)
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.chatBody)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollPosition($position)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: ZenSharedChatPanelLogic.textHeight(contentHeight: metrics.contentHeight, lineHeight: ZenFonts.monoLineHeight))
+        .frame(height: ZenSharedChatPanelLogic.textHeight(contentHeight: metrics.contentHeight, lineHeight: ZenFonts.lineHeight))
         .onScrollGeometryChange(for: ZenSharedChatScrollMetrics.self, of: ZenSharedChatScrollMetrics.init) { _, new in
             metrics = new
         }
@@ -454,7 +454,7 @@ private struct ZenSharedChatMessageText: View {
             position.scrollTo(edge: .top)
         }
         .onChange(of: scroller.request) { _, request in
-            position.scrollTo(y: metrics.offset(scrolling: request.direction, lineHeight: ZenFonts.monoLineHeight))
+            position.scrollTo(y: metrics.offset(scrolling: request.direction, lineHeight: ZenFonts.lineHeight))
         }
     }
 }

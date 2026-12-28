@@ -188,7 +188,7 @@ enum ZenLiveSessionText {
             case let .notice(notice): text = ChatSessionNoticeText.text(for: notice)
             case let .workflowNotice(notice): text = ChatSessionNoticeText.text(for: notice)
             case .userPrompt, .assistantText, .thought, .toolCall: return notes.reversed()
-            case .commandLine, .fileArtifacts, .contextCompaction, .fileChangeSummary, .taskGraph: continue
+            case .commandLine, .fileArtifacts, .contextCompaction, .fileChangeSummary: continue
             }
             // Said above already.
             if text != ZenWindowSession.turnCancelledText {

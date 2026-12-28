@@ -321,7 +321,7 @@ struct ZenSubAgentRow: View {
             }
             if let toolName = current.toolName {
                 Text(AttributedString.zen(toolRuns(toolName)))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .lineLimit(2)
                     .truncationMode(.tail)
             }

@@ -278,7 +278,9 @@ place and keeps it `.shared`, with `availableDuringGeneration` and no
 generation action: the window runs the exact bare token itself, before the
 controller's dispatch, to show or hide its memory sidebar (also beside a
 running turn), and `/memory context` and any other argument reach the shared
-command, refused while a turn runs. Its `ZenMemorySidebarModel`
+command, refused while a turn runs. Its `ZenAppCommands.tasks` replaces `/tasks`
+in the same way, with the shared generation actions, for the bare command and its
+list actions, which show or hide the tasks sidebar. Its `ZenMemorySidebarModel`
 (`ZenAppSession`) asks the slot's current controller for a new browser before
 each write and refuses one whose workspace or author is not the list's, or
 whose actions no longer include the write; a delete reads the entry again and

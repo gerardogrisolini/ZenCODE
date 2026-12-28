@@ -78,13 +78,13 @@ public struct ZenToolCallView: View {
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             ZenDisclosureChevron(isExpanded: isExpanded)
             Text(AttributedString.zen(runs))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .lineLimit(isExpanded ? 6 : 2)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let detail = ToolRenderingPolicy.completionDetail(for: call, result: result, elapsed: duration) {
                 Text(detail)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .monospacedDigit()
                     .foregroundStyle(palette.toolDuration)
                     .fixedSize()
@@ -133,7 +133,7 @@ struct ZenToolCallDetailsView: View {
         let parts = [action, title == call.name ? nil : title].compactMap(\.self)
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))
-                .font(ZenFonts.mono.weight(.semibold))
+                .font(ZenFonts.text.weight(.semibold))
                 .foregroundStyle(palette.toolLabel)
         }
     }
@@ -177,11 +177,11 @@ struct ZenToolCallDetailsView: View {
                             .foregroundStyle(palette.toolParameter)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                 }
                 if items.count > 100 {
                     Text("… \(items.count - 100) more")
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.text)
                         .foregroundStyle(palette.textMuted)
                 }
             }
@@ -207,7 +207,7 @@ struct ZenToolCallDetailsView: View {
             }
         } else if isFailure, let summary = ZenTranscriptText.nonBlank(result.summary) {
             Text(ZenTranscriptText.bounded(summary, limit: 2_000))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .foregroundStyle(palette.failureMessage)
         }
     }
@@ -217,7 +217,7 @@ struct ZenToolCallDetailsView: View {
             ZenTextRun(text: label + ": ", color: palette.toolLabel),
             ZenTextRun(text: value, color: valueColor)
         ]))
-        .font(ZenFonts.mono)
+        .font(ZenFonts.text)
         .lineLimit(12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

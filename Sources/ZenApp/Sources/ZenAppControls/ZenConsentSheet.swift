@@ -194,7 +194,7 @@ public struct ZenConsentSheet: View {
                 }
                 ForEach(Array(content.metadata.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.text)
                         .foregroundStyle(palette.permissionMetadata)
                         .textSelection(.enabled)
                 }
@@ -375,13 +375,13 @@ private struct ZenConsentCommandText: View {
     var body: some View {
         ScrollView(.vertical) {
             Text(line)
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: ZenConsentContent.commandHeight(contentHeight: contentHeight, lineHeight: ZenFonts.monoLineHeight))
+        .frame(height: ZenConsentContent.commandHeight(contentHeight: contentHeight, lineHeight: ZenFonts.lineHeight))
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, height in
             contentHeight = height
         }

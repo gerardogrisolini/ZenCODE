@@ -28,6 +28,35 @@ extension ZenAppRuntime {
         return AgentWorktree(name: name, directory: folder.standardizedFileURL)
     }
 
+    /// The main working tree of the ZenCODE worktree whose folder is `folder`,
+    /// read from its `.git` file (`gitdir: <repo>/.git/worktrees/<id>`) without
+    /// running Git; `nil` for any other folder and when the file leads to no
+    /// existing `<repo>` (a submodule, a bare or a moved repository).
+    static func repository(ofWorktreeAt folder: URL) -> URL? {
+        guard worktree(at: folder) != nil else { return nil }
+        // Git writes a relative path (`worktree.useRelativePaths`) from the
+        // real folder, not from a link to it.
+        let directory = URL(fileURLWithPath: workspacePath(folder), isDirectory: true)
+        let file = directory.appending(path: ".git", directoryHint: .notDirectory)
+        let prefix = "gitdir: "
+        guard let contents = try? String(contentsOf: file, encoding: .utf8),
+              contents.hasPrefix(prefix) else { return nil }
+        let path = contents.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        let gitDirectory = URL(
+            fileURLWithPath: path.hasPrefix("/") ? path : directory.appending(path: path).path,
+            isDirectory: true
+        ).standardizedFileURL
+        let worktrees = gitDirectory.deletingLastPathComponent()
+        let commonDirectory = worktrees.deletingLastPathComponent()
+        guard worktrees.lastPathComponent == "worktrees",
+              commonDirectory.lastPathComponent == ".git" else { return nil }
+        let repository = commonDirectory.deletingLastPathComponent().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: repository.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return repository
+    }
+
     /// Keeps the name and directory of `worktree`, so that the operator is
     /// asked what to do with it once the last session that uses it closed. The
     /// worktree of the launch already has a decision of its own.

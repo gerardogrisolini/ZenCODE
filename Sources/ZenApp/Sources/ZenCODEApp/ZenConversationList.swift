@@ -479,8 +479,8 @@ struct ZenSavedSessionLoadingSlot: View {
 
 /// The overview card after the rows: the sub-agents in progress, whose rows
 /// open the sub-agent's tab. Its own view, so an overview update does not run
-/// the list's body. The task graph is not here: its cards are rows of the
-/// conversation (``ZenTranscriptItem/Content/taskGraph(_:)``).
+/// the list's body. The task graph is not here: it shows in the tasks sidebar
+/// (``ZenTasksSidebar``).
 struct ZenOverviewCards: View {
     let session: ZenWindowSession
 

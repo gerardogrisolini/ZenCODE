@@ -38,6 +38,15 @@ import ZenCODECore
 /// new or loaded session) call ``statusFactsHandler``; the steps of a
 /// saved-session load call ``savedSessionLoadStepHandler``.
 ///
+/// The graph events are not replayed, so what changed the graph while no
+/// observer listened reaches no one: the graph a loaded session restores
+/// before the observer starts, and the graphs an agent switch clears after the
+/// backend stopped. So once the observer of `sessionDidCreate(reason:)` or of
+/// `.savedSessionDidRestore` started, the graph is read and recorded in the
+/// slot's reducer alone (``publishCurrentTaskGraph(isRestored:)``). The one of
+/// a loaded session is marked in ``restoredTaskGraphs``: it is no change the
+/// window counts.
+///
 /// The session's Telegram topic follows the session as in the terminal: once
 /// a new or loaded session runs (`.newSessionDidStart`,
 /// `.savedSessionDidRestore`), the slot's Telegram channel, when a
@@ -65,6 +74,8 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     /// slot runs a new or restored session, whose model then decides
     /// whether live voice runs.
     var voiceModelHandler: (@Sendable () -> Void)?
+    /// The restored task graphs, for the window's count of changes.
+    nonisolated let restoredTaskGraphs = ZenRestoredTaskGraphMailbox()
 
     /// For Live: a lock taken on the first typed prompt changes the system
     /// prompt, so the Core replaces the runtime session, which ends the live
@@ -138,6 +149,7 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
         // As the terminal does: the observer subscribes again to the graph
         // events, which the stopped backend ended.
         await currentController?.startTaskGraphObserver()
+        await publishCurrentTaskGraph(isRestored: false)
         statusFactsHandler?()
     }
 
@@ -162,6 +174,9 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
         case .newSessionDidStart, .savedSessionDidRestore:
             // On the new controller, which the slot already runs.
             await currentController?.startTaskGraphObserver()
+            if case .savedSessionDidRestore = reason {
+                await publishCurrentTaskGraph(isRestored: true)
+            }
             await rebindTelegramTopicToCurrentSession()
             statusFactsHandler?()
             // The session's model decides whether live voice runs.
@@ -169,6 +184,45 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
         default:
             break
         }
+    }
+
+    /// Reads the task graph of the session the slot runs now and records it in
+    /// the slot's reducer alone, not through the slot's presenter, which may
+    /// send it to Telegram. Nothing is recorded when the graph cannot be read,
+    /// when the slot runs another session by then, or when the reducer already
+    /// holds a later revision of the same graph. With `isRestored` the graph
+    /// is marked first (``restoredTaskGraphs``).
+    private func publishCurrentTaskGraph(isRestored: Bool) async {
+        guard let sessionHost, let slotID,
+              let incarnation = sessionHost.incarnation(in: slotID),
+              let runner = sessionHost.runner(in: slotID) else { return }
+        let sessionID = incarnation.controller.sessionID
+        let overview: ChatTaskGraphOverview?
+        do {
+            overview = try await ChatTaskGraphOverview.current(in: runner, sessionID: sessionID)
+        } catch {
+            return
+        }
+        // From here the reducer is read, the mark posted, and the overview
+        // recorded without suspending: everything is on the chat actor.
+        guard let current = sessionHost.incarnation(in: slotID),
+              current.epoch == incarnation.epoch,
+              current.controller.sessionID == sessionID,
+              let reducer = current.reducer else { return }
+        let recorded = reducer.snapshot.taskGraph
+        guard overview != recorded else { return }
+        if let overview, let recorded,
+           recorded.graph.id == overview.graph.id,
+           recorded.graph.revision > overview.graph.revision {
+            return
+        }
+        if isRestored, let overview {
+            restoredTaskGraphs.post(ZenRestoredTaskGraphMailbox.Mark(
+                epoch: reducer.snapshot.epoch,
+                signature: overview.signature
+            ))
+        }
+        await reducer.presentTaskGraphOverview(overview, origin: .automatic, publication: nil)
     }
 
     /// Moves the session's Telegram topic to the session the slot runs now
@@ -195,8 +249,7 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
 /// refreshes it while one runs) and once more when the turn finishes, which
 /// reaches the reducer as an observer, and
 /// tells the window when a file-mutation tool settled, the main agent's or a
-/// delegated agent's, so it refreshes the git summary. It records the task
-/// graphs `/tasks` publishes, for their cards.
+/// delegated agent's, so it refreshes the git summary.
 /// Every call returns quickly: the chat actor is shared.
 @ChatSessionActor
 final class ZenWindowPresenter: ChatSessionPresenter {
@@ -209,9 +262,6 @@ final class ZenWindowPresenter: ChatSessionPresenter {
     // nil until the first delta. Once streamed, even an empty last block wins
     // over response.text, which can include the preceding commentary.
     private var assistantBlock: String?
-    /// The task graphs `/tasks` published (explicit overviews), oldest first,
-    /// until the window takes them (``takeExplicitTaskGraphs()``).
-    private(set) var explicitTaskGraphs: [ZenExplicitTaskGraph] = []
 
     nonisolated init() {}
 
@@ -286,36 +336,6 @@ final class ZenWindowPresenter: ChatSessionPresenter {
               ToolMutationClassifier.mayChangeWorkingTree(event.toolCall.name) else { return }
         fileMutationHandler?()
     }
-
-    /// Records a graph `/tasks` published (an explicit overview), with the
-    /// epoch of the session the slot runs now. An automatic overview records
-    /// nothing, without work (the window follows it in the reducer's
-    /// snapshot), and neither does an explicit one without graph.
-    func presentTaskGraphOverview(
-        _ overview: ChatTaskGraphOverview?,
-        origin: ChatOverviewOrigin,
-        publication _: ChatOverviewPublication?
-    ) async {
-        guard origin == .explicit,
-              let overview,
-              let sessionHost,
-              let slotID,
-              let epoch = sessionHost.incarnation(in: slotID)?.epoch
-        else { return }
-        explicitTaskGraphs.append(ZenExplicitTaskGraph(epoch: epoch, overview: overview))
-    }
-
-    /// The graphs `/tasks` published since the last call, oldest first.
-    func takeExplicitTaskGraphs() -> [ZenExplicitTaskGraph] {
-        defer { explicitTaskGraphs.removeAll() }
-        return explicitTaskGraphs
-    }
-}
-
-/// A task graph `/tasks` published, in the session of `epoch`.
-struct ZenExplicitTaskGraph: Sendable, Equatable {
-    let epoch: UInt64
-    let overview: ChatTaskGraphOverview
 }
 
 /// The host of the shared consent authorizer: the session host routes the
@@ -414,6 +434,39 @@ final class ZenHiddenPromptMailbox: Sendable {
         marks.withLock { marks in
             defer { marks.removeAll() }
             return marks
+        }
+    }
+}
+
+/// The task graph a loaded session restored, posted from the chat actor right
+/// before the reducer records it and taken by the window when the snapshot
+/// that holds it arrives, so the window does not count it as a change. A
+/// graph that changed again before the window saw it does not match, and
+/// counts.
+final class ZenRestoredTaskGraphMailbox: Sendable {
+    struct Mark: Sendable, Equatable {
+        let epoch: UInt64
+        /// ``ChatTaskGraphOverview/signature``.
+        let signature: String
+    }
+
+    private let mark = Mutex<Mark?>(nil)
+
+    init() {}
+
+    /// Replaces an earlier mark: a slot restores one session at a time.
+    func post(_ restored: Mark) {
+        mark.withLock { $0 = restored }
+    }
+
+    /// Whether `restored` is the posted mark, which it takes then. Another
+    /// mark stays: an earlier incarnation may still publish a snapshot before
+    /// the window follows the restored one.
+    func take(_ restored: Mark) -> Bool {
+        mark.withLock { mark in
+            guard mark == restored else { return false }
+            mark = nil
+            return true
         }
     }
 }

@@ -51,6 +51,15 @@ import ZenCODECore
 /// (``toggleMemorySidebar()``, the bare `/memory`): one content at a time
 /// (``sidebarContent``), and showing one replaces the other.
 ///
+/// The sidebar shows the task graph of the session too (``taskGraph``), which
+/// only the operator shows and hides (``toggleTasksSidebar()``, the bare
+/// `/tasks` and its list actions). The graph is not a row of the transcript:
+/// ``taskChangeCount`` counts the changes made to it while the sidebar did not
+/// show it, for the toolbar's badge, and drops to zero as soon as it does. The
+/// graph restored with a loaded session is not a change. Both are transient
+/// state of the window: never saved, and reset with a new or loaded session.
+/// A change never opens the sidebar.
+///
 /// The window observes its session's shared-chat room (``sharedChat``): the
 /// messages for the operator show in the reader, one at a time
 /// (``toggleSharedChatReader()``, ``navigateSharedChat(_:)``); a message for
@@ -255,12 +264,17 @@ public final class ZenWindowSession: Identifiable {
     /// The sidebar on the right of the window shows. Transient state of the
     /// window: never saved, kept across new and loaded sessions, and changed
     /// only by the operator (``toggleArtifactsSidebar()``,
-    /// ``toggleMemorySidebar()``, `/artifacts`, `/memory`, the sidebar).
-    public var isSidebarPresented = false
+    /// ``toggleMemorySidebar()``, ``toggleTasksSidebar()``, `/artifacts`,
+    /// `/memory`, `/tasks`, the sidebar).
+    public var isSidebarPresented = false {
+        didSet { markTaskChangesSeenIfShown() }
+    }
     /// What the sidebar shows, or showed last while it is hidden (so its
     /// closing shows the content that was there). Transient state of the
     /// window, as ``isSidebarPresented``.
-    public internal(set) var sidebarContent: ZenWindowSidebar = .artifacts
+    public internal(set) var sidebarContent: ZenWindowSidebar = .artifacts {
+        didSet { markTaskChangesSeenIfShown() }
+    }
     /// The artifacts sidebar shows: the sidebar shows, with the artifacts.
     /// Setting it shows the artifacts, or hides the sidebar when it shows
     /// them.
@@ -275,6 +289,21 @@ public final class ZenWindowSession: Identifiable {
         get { isSidebarPresented && sidebarContent == .memory }
         set { setSidebar(.memory, presented: newValue) }
     }
+    /// The tasks sidebar shows: the sidebar shows, with the task graph of the
+    /// session (``taskGraph``). Setting it shows the tasks, or hides the
+    /// sidebar when it shows them.
+    public var isTasksSidebarPresented: Bool {
+        get { isSidebarPresented && sidebarContent == .tasks }
+        set { setSidebar(.tasks, presented: newValue) }
+    }
+    /// The task graph of the session, as the latest snapshot of its reducer
+    /// holds it (``ChatSessionSnapshot/taskGraph``), for the tasks sidebar;
+    /// `nil` when the session has none. Assigned only when it changes.
+    public internal(set) var taskGraph: ChatTaskGraphOverview?
+    /// The changes made to ``taskGraph`` that the operator did not see yet,
+    /// for the badge of the toolbar's Tasks button. Zero while the sidebar
+    /// shows the tasks.
+    public internal(set) var taskChangeCount = 0
     /// The memory sidebar's entries and writes: one for the window's slot,
     /// whose current incarnation gives it the session's browser.
     public let memorySidebar: ZenMemorySidebarModel
@@ -416,19 +445,6 @@ public final class ZenWindowSession: Identifiable {
     /// The context window the settings configure for the model of the next
     /// turn, as the latest read of the status facts found it.
     @ObservationIgnored var configuredContextWindow: DirectAgentContextWindowStatus?
-    /// The task graph of the last snapshot applied, to tell a change of the
-    /// graph.
-    @ObservationIgnored var lastSnapshotTaskGraph: ChatTaskGraphOverview?
-    /// The task-graph card of the latest turn that showed one; `nil` before
-    /// one, and in a new or loaded session.
-    @ObservationIgnored var turnTaskGraphCard: TurnTaskGraphCard?
-
-    /// The task-graph card of a turn: the local row the turn added, which
-    /// moves with the graph's changes while the turn generates.
-    struct TurnTaskGraphCard {
-        let turnID: Int
-        let id: UUID
-    }
     /// The publication of the sub-agent overview while it shows a sub-agent
     /// at work, with a token of its own; `nil` while it shows none (see
     /// ``followPendingSubAgentsIfNeeded()``).

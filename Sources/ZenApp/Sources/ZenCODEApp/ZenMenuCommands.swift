@@ -38,7 +38,9 @@ import ZenCODECore
 /// what a click does and enabled only while voice mode is on, runs
 /// `/voice pause` or `/voice resume`. Like the items below them they run
 /// the command in the key window, with its conversation selected first
-/// (``ZenWindowSession/run(_:)``), and have no shortcut. Both are disabled
+/// (``ZenWindowSession/run(_:)``), and have no shortcut. Tasks, below, runs no
+/// command: it shows or hides the tasks sidebar of the key window
+/// (``ZenWindowSession/toggleTasksSidebar()``). Both voice items are disabled
 /// while Live keeps the voice from the session on screen
 /// (``ZenWorkspaceWindow/isVoiceHeldByLive``).
 ///
@@ -169,7 +171,7 @@ struct ZenMenuCommands: Commands {
 
                 Divider()
 
-                Button("Tasks") { session?.run(ZenSessionCommand.tasks) }
+                Button("Tasks") { session?.toggleTasksSidebar() }
                     .disabled(isLiveOrMissing)
                 Button("Changes") { session?.run(ZenSessionCommand.changes) }
                 Button("Undo Changes") { session?.run(ZenSessionCommand.undo) }

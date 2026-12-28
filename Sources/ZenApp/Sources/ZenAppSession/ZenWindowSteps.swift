@@ -190,27 +190,6 @@ enum ZenWindowSteps {
         }
     }
 
-    /// The graphs `/tasks` published that belong to the session the slot
-    /// runs now, taken from `presenter` (those of an earlier session are
-    /// dropped), with the last log entry of its reducer, for their cards;
-    /// `nil` when there is none.
-    static func requestedTaskGraphs(
-        in sessionHost: ChatSessionHost,
-        slotID: ChatSlotID,
-        presenter: ZenWindowPresenter
-    ) -> RequestedTaskGraphs? {
-        let published = presenter.takeExplicitTaskGraphs()
-        guard !published.isEmpty, let anchor = anchor(in: sessionHost, slotID: slotID) else { return nil }
-        let overviews = published.filter { $0.epoch == anchor.epoch }.map(\.overview)
-        guard !overviews.isEmpty else { return nil }
-        return RequestedTaskGraphs(anchor: anchor, overviews: overviews)
-    }
-
-    struct RequestedTaskGraphs: Sendable {
-        let anchor: Anchor
-        let overviews: [ChatTaskGraphOverview]
-    }
-
     /// Cancels the prompt reserved on the slot, if one is; the id of the
     /// prompt it cancelled. Nothing is fenced when no prompt is reserved.
     static func cancelPrompt(in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> UUID? {

@@ -21,7 +21,7 @@ import ZenAppTheme
 /// artifact follows when it was a sub-agent. The card starts collapsed: the
 /// header reveals the explanation and the diff, or why there is no diff (every
 /// card opens). While the card is unread (`readed` is `false`) it carries a
-/// border in the accent color (orange), and `Unread` as its accessibility
+/// border in the soft orange of the composer's, and `Unread` as its accessibility
 /// value; opening it is what reads it, and the card tells its owner through
 /// `onOpen`.
 public struct ZenFileArtifactCard: View {
@@ -73,7 +73,7 @@ public struct ZenFileArtifactCard: View {
                     ZenTextRun(text: "agent: ", color: palette.textMuted),
                     ZenTextRun(text: agent, color: palette.inlineCodeForeground),
                 ]))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.leading, Self.detailIndent)
@@ -87,11 +87,12 @@ public struct ZenFileArtifactCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .zenContentCard(cornerRadius: 10, padding: 10)
         .overlay {
-            // The accent border of an unread card, over the card's own: the
-            // only mark of the unread state, so it moves nothing.
+            // The border of an unread card, in the composer's color, over the
+            // card's own: the only mark of the unread state, so it moves
+            // nothing.
             if !readed {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(palette.accent, lineWidth: 1)
+                    .strokeBorder(palette.promptBorder.opacity(0.6), lineWidth: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -120,7 +121,7 @@ public struct ZenFileArtifactCard: View {
                         .foregroundStyle(palette.textMuted)
                 }
             }
-            .font(ZenFonts.mono)
+            .font(ZenFonts.text)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,12 +130,12 @@ public struct ZenFileArtifactCard: View {
                     ZenTextRun(text: "+\(artifact.additions)", color: palette.fileAddition),
                     ZenTextRun(text: " −\(artifact.deletions)", color: palette.fileDeletion),
                 ]))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.text)
                 .fixedSize()
             }
             if artifact.isBinary {
                 Text("binary")
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.fileMetadata)
                     .fixedSize()
             }

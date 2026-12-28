@@ -99,6 +99,10 @@ public final class ZenWorkspaceWindow {
     @ObservationIgnored private var openingsDidEnd: [CheckedContinuation<Void, Never>] = []
     /// The saved sessions a new session is opening for.
     @ObservationIgnored private var savedSessionOpenings: Set<SavedSessionOpening> = []
+    /// The project folder of each ZenCODE worktree a session opened in, by the
+    /// standardized path of the worktree; read when the session joins the
+    /// window, so that the sidebar reads no files.
+    @ObservationIgnored private var worktreeProjects: [String: URL] = [:]
     /// Waits, with no session left, for Live to end before asking to close;
     /// `nil` when nothing does.
     @ObservationIgnored private(set) var liveEndWait: Task<Void, Never>?
@@ -264,7 +268,8 @@ public final class ZenWorkspaceWindow {
 
     /// The project folders of the app (``ZenProjectRegistry/projects``), then
     /// the folders of the open sessions that are not among them, in the order
-    /// they opened. Folders are told apart by their standardized path.
+    /// they opened. Folders are told apart by their standardized path, and a
+    /// worktree is a folder of its own here, unlike in ``projectGroups``.
     public var projectWorkspaces: [URL] {
         var workspaces = runtime.projects.projects
         var paths = Set(workspaces.map(\.standardizedFileURL.path))
@@ -272,6 +277,53 @@ public final class ZenWorkspaceWindow {
             workspaces.append(session.workspace.standardizedFileURL)
         }
         return workspaces
+    }
+
+    /// The projects of the sidebar, each with its sessions in the order they
+    /// opened: the project folders of the app, then the other
+    /// ``projectWorkspace(of:)`` of the open sessions.
+    public var projectGroups: [(workspace: URL, sessions: [ZenWindowSession])] {
+        var workspaces = runtime.projects.projects
+        var paths = Set(workspaces.map(\.standardizedFileURL.path))
+        var sessionsByPath: [String: [ZenWindowSession]] = [:]
+        for session in sessions {
+            let workspace = projectWorkspace(of: session)
+            if paths.insert(workspace.standardizedFileURL.path).inserted {
+                workspaces.append(workspace)
+            }
+            sessionsByPath[workspace.standardizedFileURL.path, default: []].append(session)
+        }
+        return workspaces.map { ($0, sessionsByPath[$0.standardizedFileURL.path] ?? []) }
+    }
+
+    /// The folder of the project `session` belongs to: that of the repository
+    /// of its ZenCODE worktree, else its own.
+    public func projectWorkspace(of session: ZenWindowSession) -> URL {
+        let workspace = session.workspace.standardizedFileURL
+        return worktreeProjects[workspace.path] ?? workspace
+    }
+
+    /// The name of the ZenCODE worktree of `session` when it is grouped under
+    /// the repository of it; else `nil`.
+    public func worktreeName(of session: ZenWindowSession) -> String? {
+        let workspace = session.workspace.standardizedFileURL
+        guard worktreeProjects[workspace.path] != nil else { return nil }
+        return workspace.deletingLastPathComponent().lastPathComponent
+    }
+
+    /// The project of the ZenCODE worktree in `folder`: the listed one that is
+    /// its repository, also through a symbolic link, else the repository;
+    /// `nil` when `folder` is no such worktree, or its repository was renamed.
+    private func project(ofWorktreeAt folder: URL) -> URL? {
+        guard let repository = ZenAppRuntime.repository(ofWorktreeAt: folder) else { return nil }
+        // A session loads and deletes saved sessions by the name of its own
+        // folder, so a group never mixes two project names.
+        let name = ProjectStorageKey.projectName(for: folder)
+        guard ProjectStorageKey.projectName(for: repository) == name else { return nil }
+        let path = ZenAppRuntime.workspacePath(repository)
+        return runtime.projects.projects.first {
+            ProjectStorageKey.projectName(for: $0) == name && ZenAppRuntime.workspacePath($0) == path
+        } ?? repository
     }
 
     /// Asks the name of a worktree of the repository of `folder`, by default
@@ -353,7 +405,8 @@ public final class ZenWorkspaceWindow {
     /// Shows the saved session `name` of `workspace`. A session of the window,
     /// of a folder with the same project name, that shows it or is loading it
     /// comes first and is selected, one in that folder before the others. Else
-    /// it loads into the selected session when that one is of the folder
+    /// it loads into the selected session when that one belongs to that project
+    /// (``projectWorkspace(of:)``), also from a worktree of it
     /// (``ZenWindowSession/loadSavedSession(named:)``), which shows, else into
     /// a new session opened there. A new session busy with its startup offer
     /// refuses the load, as any busy session does.
@@ -398,7 +451,7 @@ public final class ZenWorkspaceWindow {
             return .select(shown)
         }
         if let selected = selectedSession, !selected.isClosed,
-           selected.workspace.standardizedFileURL.path == path {
+           projectWorkspace(of: selected).standardizedFileURL.path == path {
             return .load(selected)
         }
         return .open
@@ -517,6 +570,8 @@ public final class ZenWorkspaceWindow {
                 await self?.closeSession(session)
             }
         }
+        // Before the session shows, so that it is in its group from the start.
+        worktreeProjects[session.workspace.standardizedFileURL.path] = project(ofWorktreeAt: session.workspace)
         sessions.append(session)
         if isClosingLastSession {
             isClosingLastSession = false

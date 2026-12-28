@@ -110,7 +110,7 @@ struct ZenWindowOpenFailureView: View {
                 .textSelection(.enabled)
             if let workspace {
                 Text(ZenWindowRoot.abbreviatedPath(of: workspace))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
                     .textSelection(.enabled)
             }

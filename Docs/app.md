@@ -192,9 +192,9 @@ sessions, and plans are shared by folder name (see
 [Project Key](zen.md#project-key)). Only folders that still exist are listed,
 never the support directory, a temporary directory, or anything inside them.
 So a worktree that ZenCODE creates, which lives in the support directory, is
-never a project: it has its own group in the sidebar only while a session of
-the window is open in it. A worktree you create elsewhere is a folder like any
-other. The list is read again when the window comes to the front.
+never a project: a session open in it is in the sidebar group of its repository
+(see [Worktrees](#worktrees)). A worktree you create elsewhere is a folder like
+any other. The list is read again when the window comes to the front.
 
 **Add Project**, a button in the sidebar's part of the toolbar, asks for a
 folder and adds it: the window selects its first session there, or opens one. A
@@ -227,14 +227,20 @@ already open, `zen --ui --worktree NAME` opens the session in the worktree as
 it. The item in the File menu uses the repository of the selected session; the
 one in the menu of the **+** of a project uses the repository of that folder.
 After a valid confirmation, the new session opens in the window, in the
-worktree's folder, which has its own group in the sidebar. Existing sessions
-remain in their own directories. Cancel or a blank name opens nothing, and
-preparation errors are shown in the prompt. When the last session using that
-worktree closes (including with the sidebar **×**), or the window closes, the
-app opens **Worktree** after those sessions stop. Other sessions stay open.
-Reopen the worktree after completing the decision; closing the dialog without
-choosing keeps it. Quitting directly without a pending decision does not merge
-or remove menu worktrees.
+worktree's folder. Existing sessions remain in their own directories. Cancel or
+a blank name opens nothing, and preparation errors are shown in the prompt.
+When the last session using that worktree closes (including with the sidebar
+**×**), or the window closes, the app opens **Worktree** after those sessions
+stop. Other sessions stay open. Reopen the worktree after completing the
+decision; closing the dialog without choosing keeps it. Quitting directly
+without a pending decision does not merge or remove menu worktrees.
+
+In the sidebar, a session in a worktree that ZenCODE created is in the group of
+its repository, and its row reads `Worktree NAME`. The **+** of that group opens
+in the project's folder: for another session in the same worktree, use
+**File > New Session** with that session selected, or **New Session with
+Worktree** with the same name. A worktree whose repository cannot be found, or
+now has another folder name, keeps a group of its own.
 
 The project memory, saved sessions, task graphs, and project agents are those of
 the repository. When the app starts with `--worktree`, sessions that work in
@@ -266,16 +272,17 @@ launch and is not listed in the Window menu.
 
 ## Conversation
 
-The conversation has one text size, 14 points, for everything: prompts, answers,
+The conversation has one text size, 13 points, for everything: prompts, answers,
 Markdown headings, reasoning, code, tool calls, cards, labels, counters, the
 chat reader, the composer, and the status line. Bold and color tell a heading or
 a label apart, as in the terminal; only the title of the welcome view is larger.
-The text is in the system font (`ZenFonts.text`); code, tool calls and their
-output, file changes, command lines and their messages, the welcome lines, and
-the shared chat are monospaced (`ZenFonts.mono`), and a block uses one of the
-two. The sidebars, the choice popovers, and the dialogs use the same size, with
-13 points for their secondary lines (`ZenFonts.small`), the smallest text of the
-app, and larger titles. The only smaller characters are the number on a toolbar
+Everything is in the system font too (`ZenFonts.text`): the app uses no
+monospaced font, not even for code, diffs, and the output of the tools
+(`ZenFonts.code`), where only the digits have one width, so the line numbers
+line up. Text aligned with spaces, such as an ASCII table in a code block, does
+not line up as it does in the terminal. The sidebars, the choice popovers, and
+the dialogs use the same size, with 12 points for their secondary lines
+(`ZenFonts.small`), the smallest text of the app, and larger titles. The only smaller characters are the number on a toolbar
 badge and the glyphs of the small controls. The sizes are in `ZenFonts` alone.
 
 The transcript shows what the terminal shows:
@@ -331,17 +338,12 @@ The transcript shows what the terminal shows:
   `/undo` hint. The file artifacts of the turns show in the artifacts sidebar
   instead.
 - The notices of the commands and of the session operations.
-- The task-graph card (`🫧 Tasks`), in the conversation like the terminal's
-  section: while a turn runs, each change of a significant graph moves the
-  turn's card after the latest rows, with the graph as it is now; once the turn
-  ends the card stays where it is, and a change outside a turn shows nothing
-  until the next turn adds a card of its own. `/tasks` adds a card where it
-  runs, significant or not. The cards are never saved, and a new or loaded
-  session starts without one. The summary shows the overall completion
-  percentage, and each task row shows its own on the right.
 - The sub-agent card (`👥 Sub-Agents`), after the conversation while
   sub-agents are in progress (queued or running). Click a sub-agent in it to
   open its tab (see [Sub-agent tabs](#sub-agent-tabs)).
+
+The task graph is not part of the conversation: it shows in the
+[tasks sidebar](#tasks-sidebar).
 
 The list follows the bottom while a response streams, and its end stays above
 the composer and the bars under it. When the whole conversation is shorter
@@ -358,8 +360,8 @@ then the commands you can run.
 
 **Find in Transcript…** (⌘F) opens a search bar above the conversation. It
 searches the visible rows and the live block, including attachment names, tool
-targets and the error descriptions of the failed calls, notices, and task
-titles. Return or the down arrow selects
+targets and the error descriptions of the failed calls, and notices. Return or
+the down arrow selects
 the next match, the up arrow selects the previous one, and Esc closes the
 search. The current match is highlighted and centered in the list.
 
@@ -380,7 +382,7 @@ button is pressed: a file that changed since shows as it is now. The choice belo
 card: it is not saved, and a card that closes and opens again starts on the
 changed lines. Like any long diff, either view shows its first lines and
 **Show N more lines** reveals the rest, up to 4,000 lines of the file. A card
-you have not opened yet shows an orange (accent) border until you
+you have not opened yet shows a soft orange border, the composer's, until you
 open it: showing or scrolling the sidebar does not count, a new card of the same
 file starts unread, and a new or loaded session starts over; the badge of the
 **Artifacts** button counts these cards, also while the sidebar is closed.
@@ -406,10 +408,11 @@ session's folder that the agent wrote, newest first, archived ones
 included, as the terminal's `/memory` panel lists them (see
 [zen.md](zen.md#browsing-project-memory)). The **Memory** button of the
 toolbar and the bare `/memory` show and hide it, also while a turn runs; it
-never opens by itself. The sidebar shows one content at a time: **Memory**
-replaces the artifacts and **Artifacts** replaces the memory, and the button of
-the content that shows hides the sidebar. Which content shows, and whether the
-sidebar shows, belong to each session, as for the artifacts.
+never opens by itself. The sidebar shows one content at a time: the artifacts,
+the memory, or the [tasks](#tasks-sidebar). Choosing another content replaces
+the one that shows, and the button of the content that shows hides the sidebar.
+Which content shows, and whether the sidebar shows, belong to each session, as
+for the artifacts.
 
 - The header names the agent, `Memory · <agent>`. Without entries the sidebar
   says `No memory entries for <agent> in this workspace.`
@@ -461,6 +464,30 @@ sidebar shows, belong to each session, as for the artifacts.
 `/memory context` runs the shared command and prints the memory block of the
 last prompt in the conversation; like the bare command, it runs while a turn
 runs, and so does a wrong argument, which answers with the usage.
+
+### Tasks sidebar
+
+The tasks sidebar shows the task graph of the selected session on its
+`🫧 Tasks` card, in the place of the artifacts or the memory: the graph's state,
+id, and revision, the overall completion percentage, the number of tasks per
+status, and one row per task with its status, id, title, complexity, assignee,
+dependencies, the reason that holds it back, and, on the right, its own
+completion percentage. It shows the current graph, also a single task that has
+not run, and updates live. Without a graph it says `No tasks in this session.`
+
+The **Tasks** button of the toolbar, **Session > Tasks**, and `/tasks` alone
+(or with `status`, `list`, or `ls`) show and hide it, also while a turn runs; it
+never opens by itself. The button and the menu item write nothing in the
+conversation, while a typed `/tasks` is echoed. The other actions, `/tasks show
+<id>`, `/tasks retry <id>`, `/tasks cancel <id>`, and `/tasks clear`, run the
+shared command and answer in the conversation, without the graph.
+
+The badge of the **Tasks** button counts the changes made to the graph while the
+sidebar did not show it, during a turn or outside one: the revisions the graph
+gained, and one when a graph appears, is replaced, or is removed (`/tasks
+clear`, an agent switch). Showing the tasks sets it to zero. The graph that a
+loaded session restores is not a change, and a new or loaded session starts from
+zero. The count is not saved.
 
 ### Sub-agent tabs
 
@@ -541,8 +568,9 @@ The composer is at the bottom of the window.
   which you can remove, and runs when the turn ends. At most 32 prompts wait:
   a full queue refuses the prompt with the terminal's message, keeping your
   draft. A command sent during a turn is never queued: `/help`, `/artifacts`,
-  `/memory` (with any argument), `/stats`, `/tasks` (alone, or with `status`, `list`, or
-  `ls`), `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
+  `/memory` (with any argument), `/stats`, `/tasks` (alone, which shows or hides
+  the tasks sidebar, or with `status`, `list`, or `ls`, which do the same),
+  `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
   once, beside the turn, and any other command, `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
   `/telegram on` (see [Telegram](#telegram)). A message to the chat is never
@@ -696,8 +724,7 @@ shows only while the reader is open, and has three states:
   text, and under it the line of the reader's keys, `↑/↓ scroll · ←/→ message ·
   Home/End first/last`, as the footer of the terminal's reader, with the ‹ and
   › buttons at its right end. The text is plain, never Markdown, and
-  selectable; it grows to 12 lines and then scrolls. The whole panel is set in
-  a monospaced font, as in the terminal.
+  selectable; it grows to 12 lines and then scrolls.
 
 Opening the reader selects the first unread message, else the newest, and
 reads it. Moving onto an unread message marks it and the messages before it
@@ -1070,15 +1097,17 @@ indicator after the first one, drawn with an SF Symbol for each state:
 ## Sessions
 
 The sidebar has one group for each [project](#projects), by name, then one for
-each other folder with an open session of the window, such as a worktree.
+each other folder with an open session of the window. A session in a ZenCODE
+[worktree](#worktrees) is in the group of its repository, which shows the
+repository's folder also when that is not a project.
 Above the groups is the [Live](#live) row, when the app has a live model. A
-group holds the sessions of the window in its folder (see
-[Parallel sessions](#parallel-sessions)), then the saved sessions of that
-folder, the newest first (sessions saved at the same time by name, as in the
-terminal: `session 2` before `session 10`), with the age, the number of
+group holds the sessions of the window in its folder and in ZenCODE worktrees of
+it (see [Parallel sessions](#parallel-sessions)), then the saved sessions of
+that folder, the newest first (sessions saved at the same time by name, as in
+the terminal: `session 2` before `session 10`), with the age, the number of
 messages, and the model. Its header has the folder's name, with the path when
-another folder has the same name, and a **+** whose menu opens a new session
-there: **New Session**, or **New Session with Worktree** (see
+another group has the same name, and a **+** whose menu opens a new session in
+that folder: **New Session**, or **New Session with Worktree** (see
 [Worktrees](#worktrees)). The context menu of the header has
 **Remove Project…** (see [Projects](#projects)).
 Folders with the same name share their saved sessions (see
@@ -1093,9 +1122,9 @@ A click on a saved session shows it:
 - when a session of the window already shows it or is loading it, in that
   folder or in another with the same name (such as a ZenCODE worktree and its
   repository), that session is selected;
-- else, when the selected session is in that folder, it loads into that
-  session;
-- else a new session opens in that folder and loads it. If the new session
+- else, when the selected session is in that group, also in a worktree, it loads
+  into that session;
+- else a new session opens in the group's folder and loads it. If the new session
   first offers incomplete task graphs, it refuses the load: answer the menu,
   then click the saved session again.
 
@@ -1107,7 +1136,7 @@ group stays open. **Select All** marks only the filtered list of that group;
 filtering a session out unmarks it. Click **Delete (N)…** and confirm once for
 the selection, or **Cancel** to leave selection mode without deleting.
 Selecting another session also ends the selection. Deleting needs a session of
-the window open in that folder: the selected one when it is there, else the
+the window open in that group: the selected one when it is there, else the
 first one open there, and the result shows in its conversation. A deletion
 applies to every folder with the same name, since they share their saved
 sessions; when the sidebar lists several, the confirmation says so.
@@ -1149,11 +1178,12 @@ others: a turn can run in each session at the same time, and adding a session
 does not wait for a turn to end. The new session starts without the Telegram
 link of the session that was selected.
 
-Each group of the sidebar lists the sessions of the window in its folder, in
-the order they opened, each by its title, or **New session** while it has no
-title. A session whose title is missing, or is shared with another session of
-the group, also shows `Session` and the first eight characters of its
-identifier. The selected session is checked and in bold (**Current session**).
+Each group of the sidebar lists its sessions of the window, those in a worktree
+too, in the order they opened, each by its title, or **New session** while it
+has no title. A session in a worktree shows `Worktree NAME` under its title. A
+session whose title is missing, or is shared with another session of the group,
+also shows `Session` and the first eight characters of its identifier. The
+selected session is checked and in bold (**Current session**).
 Every other session shows, in place of the checkmark, a close button (**Close
 session**) that runs `/exit` in that session; it is disabled while that session
 would refuse the line (a turn is running). A session that [Live](#live) guides
@@ -1231,7 +1261,9 @@ dormant: it accepts only `/telegram`, `/telegram off`, `/exit`, `/artifacts`,
 and `/memory`; the other sessions work as usual. `/artifacts` and `/memory`
 still show and hide their sidebars, so the artifacts and the project memory can
 be read meanwhile; `/memory context` and `/artifacts` with an argument answer
-as usual. The session refuses these with
+as usual. `/tasks` is refused like any other line, but the **Tasks** button and
+**Session > Tasks** still show and hide the tasks sidebar, which follows the
+graph meanwhile. The session refuses these with
 `ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 
@@ -1269,25 +1301,27 @@ starts without the link.
 
 The toolbar has one group with the buttons for the agent, the model, and the
 thinking level, as icons only (the status bar shows the agent, the model, and
-the level), the buttons for the tools, the skills, and the task graph, and a
+the level), the buttons for the tools and the skills, and a
 **Changes** menu (show changes, show changes with the diff, undo changes,
 review changes). After a gap, the last group holds the **Chat** button, which
 shows and hides the chat reader (as ⌃Y does), with a badge that counts the chat
-messages you have not read, then the **Memory** button, which shows and hides
-the memory sidebar (as `/memory` does), without a badge, and, always last, the
-**Artifacts** button, which shows and hides the artifacts sidebar, with a badge
-that counts the artifacts you have not opened yet. Each badge disappears at
-zero, shows `99+` past 99, and is read by VoiceOver as the exact number. The
-menus of the command a button runs (the
-agent, the model, the thinking level, the tools, the skills, the task
-graph) open in a popover under that button, with the arrow pointing at it;
-when the window is too narrow and you choose the button from the toolbar's
-overflow menu, they open above the composer. The items of the **Changes**
-menu and of the **Session** menu open their menus above the composer.
+messages you have not read, then the **Tasks** button, which shows and hides the
+tasks sidebar (as `/tasks` does), with a badge that counts the task changes you
+have not seen (see [Tasks sidebar](#tasks-sidebar)), then the **Memory** button,
+which shows and hides the memory sidebar (as `/memory` does), without a badge,
+and, always last, the **Artifacts** button, which shows and hides the artifacts
+sidebar, with a badge that counts the artifacts you have not opened yet. Each
+badge disappears at zero, shows `99+` past 99, and is read by VoiceOver as the
+exact number. The menus of the command a button runs (the agent, the model, the
+thinking level, the tools, the skills) open in a popover under that button, with
+the arrow pointing at it; when the window is too narrow and you choose the
+button from the toolbar's overflow menu, they open above the composer. The items
+of the **Changes** menu and of the **Session** menu open their menus above the
+composer.
 While a prompt is running in the selected session, the buttons whose command
 does not run during a prompt (the agent, the model, the thinking level, the
 tools, and the skills) and the **Changes** menu are disabled until the line
-ends, and the other sessions are not affected; **Tasks**, **Chat**,
+ends, and the other sessions are not affected; **Chat**, **Tasks**,
 **Memory**, and **Artifacts** stay available. The same commands from the
 **Session** menu or typed in the composer are still refused, with the same
 message.
@@ -1295,12 +1329,12 @@ The **Session** menu has Stop (⌘.), then **Show Chat Reader** (**Hide Chat
 Reader**, ⌃Y) in a section of its own, then **Full Access** (⌃G) in a section
 of its own, then **Voice Mode** and **Pause Voice** (**Resume Voice**) in a
 section of its own, and repeats the agent, model, thinking,
-tools, skills, tasks, changes, undo, and help items, in the order of the
-toolbar. Each of those items runs
+tools, skills, tasks, changes, undo, and help items. Each of those items runs
 the slash command it names, so everything is also available from the
-composer. An item that runs a command selects the Chat tab first, so its
-result shows; Stop and the **Memory** and **Artifacts** buttons leave the tab
-as it is, and
+composer; **Tasks** instead shows and hides the tasks sidebar, as its toolbar
+button does. An item that runs a command selects the Chat tab first, so its
+result shows; Stop, **Tasks**, and the **Memory** and **Artifacts** buttons
+leave the tab as it is, and
 the chat reader item and the **Chat** button select it only to open the reader (see
 [Shared chat](#shared-chat)). **Voice Mode**, checked while live voice is on,
 runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
@@ -1354,7 +1388,8 @@ starts in the default mode.
 ## Commands
 
 The app runs the shared slash commands of the Chat API, with its own
-`/artifacts`, `/memory` (alone), `/telegram`, `/voice`, and `/exit`, and the
+`/artifacts`, `/memory` (alone), `/tasks` (alone, or with `status`, `list`, or
+`ls`), `/telegram`, `/voice`, and `/exit`, and the
 terminal's `/feature` and `/cron`. [Live](#live) has fewer of them.
 
 | Commands | Notes |
@@ -1370,7 +1405,8 @@ terminal's `/feature` and `/cron`. [Live](#live) has fewer of them.
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review (`/review [focus]`: after `/review` and a space the composer shows a `<focus>` guide, never inserted) |
 | `/stats` | Requests, tokens, and times of the optional [usage statistics](zen.md#usage-statistics) (`today`, `week`, `month`, `all`); runs while a turn runs |
-| `/tasks`, `/plan`, `/goal` | Task graph, planning, and goals |
+| `/tasks` | Alone, or with `status`, `list`, or `ls`, shows or hides the tasks sidebar (see [Tasks sidebar](#tasks-sidebar)), also while a turn runs; `show`, `retry`, `cancel`, and `clear` answer in the conversation and are refused while a turn runs |
+| `/plan`, `/goal` | Planning and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
 | `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice or local text-to-speech; runs while a turn runs; see [Voice](#voice) |
@@ -1445,7 +1481,7 @@ depends on it.
 | `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner for the sessions of the window, `ZenWorkspaceWindow` holding the sessions of the app's window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), the model of the memory sidebar (`ZenMemorySidebarModel`), and the known projects with their saved sessions (`ZenProjectRegistry`), and Live |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
-| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts and memory sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch. Its executable is also the process of the feature of [Live](#live) |
+| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts, memory, and tasks sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch. Its executable is also the process of the feature of [Live](#live) |
 
 The package has no test target. Build it on its own:
 

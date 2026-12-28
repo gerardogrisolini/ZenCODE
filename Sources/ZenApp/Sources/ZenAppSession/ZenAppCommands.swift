@@ -4,10 +4,10 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The slash commands of an app window: the shared ones, with `/artifacts`
-//  and the bare `/memory` run by the window, `/feature` after `/tools`, and
-//  `/cron` after `/review`, then `/telegram`, `/voice`, and `/exit`. The Live
-//  session has fewer.
+//  The slash commands of an app window: the shared ones, with `/artifacts`,
+//  the bare `/memory`, and the bare `/tasks` and its list actions run by the
+//  window, `/feature` after `/tools`, and `/cron` after `/review`, then
+//  `/telegram`, `/voice`, and `/exit`. The Live session has fewer.
 //
 
 import Foundation
@@ -26,9 +26,9 @@ public struct ZenAppCommands: Sendable {
         "/models", "/agents", "/tools", "/sessions", telegram.command, cron.command,
     ])
 
-    /// The shared commands (``artifacts`` and ``memory`` in place of the
-    /// shared `/artifacts` and `/memory`) with ``channelGroups`` placed among
-    /// them.
+    /// The shared commands (``artifacts``, ``memory``, and ``tasks`` in place
+    /// of the shared `/artifacts`, `/memory`, and `/tasks`) with
+    /// ``channelGroups`` placed among them.
     let registry: ChatCommandRegistry
     /// Every command of ``registry``, in display order, hidden ones included:
     /// the placement of ``ChatCommandRegistry/init(shared:channel:)``.
@@ -105,6 +105,25 @@ public struct ZenAppCommands: Sendable {
         availableDuringGeneration: true
     )
 
+    /// `/tasks`, in place of the shared one: the bare command and its list
+    /// actions (``taskListActions``), which the window runs itself before the
+    /// shared dispatch, show or hide the tasks sidebar instead of writing the
+    /// task graph in the transcript; `show`, `retry`, `cancel`, `clear`, and
+    /// any other argument stay the shared command's (`.shared`). As the shared
+    /// one, it runs while a prompt is generating only bare or with a list
+    /// action.
+    public static let tasks = ChatCommandDescriptor(
+        command: "/tasks",
+        summary: "show or hide the tasks sidebar",
+        help: "/tasks shows or hides the sidebar with the task graph of the session, as status, list, and ls do. Use /tasks show <id>, /tasks retry <id>, /tasks cancel <id>, or /tasks clear.",
+        scope: .shared,
+        availableDuringGeneration: true,
+        generationActions: taskListActions
+    )
+
+    /// The actions of `/tasks` that name the task graph itself.
+    static let taskListActions: Set<String> = ["status", "list", "ls"]
+
     /// `/feature`, the terminal's, which the window runs through
     /// ``ChannelFeatureCommand``: its questions open as the menus and the
     /// sheets of the session's requests. Visible with the Builder agent only
@@ -148,12 +167,13 @@ public struct ZenAppCommands: Sendable {
     )
 
     /// The shared commands of a window, in their order, with the shared
-    /// `/artifacts` and `/memory` replaced in place by ``artifacts`` and
-    /// ``memory``.
+    /// `/artifacts`, `/memory`, and `/tasks` replaced in place by
+    /// ``artifacts``, ``memory``, and ``tasks``.
     static let sharedDescriptors: [ChatCommandDescriptor] = ChatCommandRegistry.sharedDescriptors.map { descriptor in
         switch descriptor.command {
         case artifacts.command: artifacts
         case memory.command: memory
+        case tasks.command: tasks
         default: descriptor
         }
     }

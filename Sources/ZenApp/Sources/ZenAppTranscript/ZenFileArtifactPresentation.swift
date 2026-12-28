@@ -157,7 +157,7 @@ struct ZenFileArtifactDetails: View {
             updateReadWholeFile()
         } label: {
             Label(title, systemImage: showsWholeFile ? "text.alignleft" : "doc.text")
-                .font(ZenFonts.mono.weight(.medium))
+                .font(ZenFonts.text.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)

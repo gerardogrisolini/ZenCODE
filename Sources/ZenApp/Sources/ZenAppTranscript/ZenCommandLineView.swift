@@ -11,9 +11,9 @@ import Foundation
 import SwiftUI
 import ZenAppTheme
 
-/// The echo of a slash command the operator typed: monospaced and muted,
-/// with the `/command` token in the accent color. It has no marker: the
-/// disclosure chevron marks only the rows that expand.
+/// The echo of a slash command the operator typed: muted, with the `/command`
+/// token in the accent color. It has no marker: the disclosure chevron marks
+/// only the rows that expand.
 public struct ZenCommandLineView: View {
     private let text: String
 
@@ -36,7 +36,7 @@ public struct ZenCommandLineView: View {
         return Text(AttributedString.zen(runs))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .font(ZenFonts.mono)
+            .font(ZenFonts.text)
     }
 }
 

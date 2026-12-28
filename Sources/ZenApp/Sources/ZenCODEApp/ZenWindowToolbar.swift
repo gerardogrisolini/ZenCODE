@@ -6,19 +6,20 @@
 //
 //  The glass toolbar of a window: one group with the agent, the model, and the
 //  thinking level as icons, then the session's capabilities and work (tools,
-//  skills, tasks, changes), and, after a spacer, a group of its own with the
-//  Chat button (the shared-chat reader, badged with the number of messages not
-//  read yet), the Memory button (the memory sidebar, without a badge), and,
-//  always last, the artifacts sidebar toggle, badged with the number of
-//  artifact entries not opened yet.
-//  The status bar shows the agent's name, the model, and the level. Every
-//  other item runs a slash command; the menus a command needs arrive as
+//  skills, changes), and, after a spacer, a group of its own with the Chat
+//  button (the shared-chat reader, badged with the number of messages not
+//  read yet), the Tasks button (the tasks sidebar, badged with the number of
+//  task changes not seen yet), the Memory button (the memory sidebar, without
+//  a badge), and, always last, the artifacts sidebar toggle, badged with the
+//  number of artifact entries not opened yet.
+//  The status bar shows the agent's name, the model, and the level. The items
+//  of the first group run a slash command; the menus a command needs arrive as
 //  pending requests and open in a popover under the button that launched
 //  it, or over the composer when the command came from elsewhere (the
 //  Changes menu, the overflow menu of the toolbar). While a line runs, the
 //  buttons whose command the window would refuse then, and the Changes menu
 //  when it would refuse all its items, show disabled
-//  (`ZenWindowSession.refusesNow(_:)`); Tasks, Chat, Memory, and Artifacts,
+//  (`ZenWindowSession.refusesNow(_:)`); Chat, Tasks, Memory, and Artifacts,
 //  which act during a line, stay enabled. Live leaves out the agent, the
 //  model, the tools, and the tasks.
 //
@@ -37,7 +38,6 @@ enum ZenSessionCommand {
     static let agents = "/agents"
     static let tools = "/tools"
     static let skills = "/skills"
-    static let tasks = "/tasks"
     static let changes = "/changes"
     static let changesDiff = "/changes diff"
     static let undo = "/undo"
@@ -51,12 +51,13 @@ enum ZenSessionCommand {
 
 /// The toolbar items of a window. The labels that show the status read it in
 /// their own bodies. One group holds the agent, model, and thinking buttons as
-/// icons only, followed by the tools, skills, tasks, and changes. After its
-/// own spacer, a second group holds the Chat button, which shows and hides the
-/// shared-chat reader, the Memory button, which shows and hides the memory
-/// sidebar, and the artifacts sidebar toggle, which is always the trailing
-/// item; Chat and Artifacts are badged with their unread count, and the three
-/// share one glass capsule. The buttons that run a command present its menus
+/// icons only, followed by the tools, skills, and changes. After its own
+/// spacer, a second group holds the Chat button, which shows and hides the
+/// shared-chat reader, the Tasks button, which shows and hides the tasks
+/// sidebar, the Memory button, which shows and hides the memory sidebar, and
+/// the artifacts sidebar toggle, which is always the trailing item; Chat,
+/// Tasks, and Artifacts are badged with their unread count, and the four share
+/// one glass capsule. The buttons that run a command present its menus
 /// under themselves (``ZenToolbarCommandButton``), and show disabled while the
 /// window would refuse their command; the Changes menu does while it would
 /// refuse all its items (``ZenToolbarChangesAvailability``). Modifiers of
@@ -99,13 +100,6 @@ struct ZenWindowToolbar: ToolbarContent {
             }
             .help("Skills (/skills)")
 
-            if !session.isLive {
-                ZenToolbarCommandButton(session: session, command: ZenSessionCommand.tasks) {
-                    Label("Tasks", systemImage: "checklist")
-                }
-                .help("Tasks (/tasks)")
-            }
-
             Menu {
                 ZenChangesMenuItems(session: session)
             } label: {
@@ -119,6 +113,10 @@ struct ZenWindowToolbar: ToolbarContent {
 
         ToolbarItemGroup(placement: .primaryAction) {
             ZenChatToolbarButton(session: session)
+
+            if !session.isLive {
+                ZenTasksToolbarButton(session: session)
+            }
 
             ZenMemoryToolbarButton(session: session)
 

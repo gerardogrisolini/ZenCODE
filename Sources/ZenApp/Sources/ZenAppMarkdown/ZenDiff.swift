@@ -26,6 +26,23 @@ public struct ZenDiffLine: Equatable, Sendable {
         self.kind = kind
         self.text = text
     }
+
+    /// The change marker and the source after it, of an addition, a removal,
+    /// or a context line that starts with a space; `nil` for any other line.
+    var parts: (marker: String, source: String)? {
+        switch kind {
+        case .addition, .removal:
+            break
+        case .context:
+            guard text.hasPrefix(" ") else { return nil }
+        case .hunk, .header, .plain:
+            return nil
+        }
+        // The marker is one ASCII scalar: a combining scalar after it stays
+        // with the source.
+        guard let marker = text.unicodeScalars.first else { return nil }
+        return (String(marker), String(text.unicodeScalars.dropFirst()))
+    }
 }
 
 /// Unified-diff detection and classification.

@@ -32,17 +32,26 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
-- **macOS app:** the text is larger. The conversation has one size, 14 points,
-  for everything it shows: prompts, answers with their headings, reasoning, code,
-  tool calls, cards, labels, the composer, and the status line. The sidebars, the
-  popovers, and the dialogs use the same size, with 13 points for their secondary
-  lines. The `Tasks`, `Sub-Agents`, and context compaction cards and the status
-  line are in the system font, no longer partly monospaced.
+- **macOS app:** the conversation has one text size, 13 points, for everything it
+  shows: prompts, answers with their headings, reasoning, code, tool calls,
+  cards, labels, the composer, and the status line. The sidebars, the popovers,
+  and the dialogs use the same size, with 12 points for their secondary lines.
+- **macOS app:** everything is in the system font, no longer partly monospaced:
+  tool calls and their output, code, diffs, artifacts, commands and their
+  messages, the chat reader, the cards, the status line, and the dialogs. Text
+  aligned with spaces, such as an ASCII table in a code block, does not line up
+  as it does in the terminal.
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
   terminal for inline code, headings, links, and code blocks, instead of one
   gray, and is no longer in italics, here and in the sub-agent card.
 - **macOS app:** a task in the `Tasks` card no longer repeats its open
   dependencies after `waits for`: `depends on` already lists them.
+- **macOS app:** the tasks of a session show in the sidebar on the right, no
+  longer in the conversation. The **Tasks** button, now beside **Chat**, shows
+  and hides it, as do **Session > Tasks** and `/tasks`, and its badge counts the
+  task changes you have not seen. See "Tasks sidebar" in `Docs/app.md`.
+- **macOS app:** the border of an artifact you have not opened yet is the soft
+  orange of the composer's border, no longer the full accent color.
 
 ### Fixed
 
@@ -54,6 +63,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** closing the active session while live voice runs moves live voice
   to the next session also when that one uses the same live model. It stayed off
   until `/voice on`.
+- **macOS app:** a session in a ZenCODE worktree is in the sidebar group of its
+  repository, and its row reads `Worktree NAME`, instead of making a second group
+  with the project's name.
 
 ## [12.1.0] - 2026-12-27
 

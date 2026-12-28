@@ -165,7 +165,7 @@ struct ZenWorktreeClosureView: View {
                     .font(ZenFonts.title)
                     .foregroundStyle(palette.textPrimary)
                 Text(verbatim: ZenWindowRoot.abbreviatedPath(of: worktree.directory))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
@@ -239,7 +239,7 @@ struct ZenWorktreeClosureView: View {
                 .foregroundStyle(outcome.succeeded ? palette.statusSuccess : palette.failureMessage)
             ScrollView {
                 Text(verbatim: outcome.lines.joined(separator: "\n"))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.text)
                     .foregroundStyle(outcome.succeeded ? palette.textSecondary : palette.failureMessage)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

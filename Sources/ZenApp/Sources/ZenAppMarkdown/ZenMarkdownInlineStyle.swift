@@ -16,9 +16,8 @@ import ZenAppTheme
 public enum ZenMarkdownInlineStyle {
     /// Applies fonts and palette colors to `inline`:
     /// strong is bold, emphasis italic, strikethrough struck through, inline
-    /// code monospaced in `inlineCodeForeground` on `inlineCodeBackground`,
-    /// and links (kept clickable through their `.link` attribute) in
-    /// `markdownLink`. Runs without a dedicated color keep the foreground
+    /// code in `inlineCodeForeground` on `inlineCodeBackground`, and links
+    /// (kept clickable through their `.link` attribute) in `markdownLink`. Runs without a dedicated color keep the foreground
     /// style of the enclosing `Text`.
     public static func styled(_ inline: ZenMarkdownInline, font: Font, palette: ZenPalette) -> AttributedString {
         var result = AttributedString()
@@ -33,7 +32,6 @@ public enum ZenMarkdownInlineStyle {
                 runFont = runFont.italic()
             }
             if intent.contains(.code) {
-                runFont = runFont.monospaced()
                 piece.swiftUI.foregroundColor = palette.inlineCodeForeground
                 piece.swiftUI.backgroundColor = palette.inlineCodeBackground
             }

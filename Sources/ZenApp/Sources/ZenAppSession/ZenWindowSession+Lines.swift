@@ -260,6 +260,13 @@ extension ZenWindowSession {
             toggleMemorySidebar()
             return ZenLineReply()
         }
+        // So are the bare `/tasks` and its list actions, for the tasks
+        // sidebar; every other action goes on to the shared command.
+        if Self.tasksCommandTogglesSidebar(line) {
+            await appendLocal(.commandLine(line))
+            toggleTasksSidebar()
+            return ZenLineReply()
+        }
         guard let incarnation = await sessionHost.incarnation(in: slotID) else {
             let text = Self.text(for: ChatSessionHostError.noSession)
             await appendLocal(.local(text: text, isFailure: true))
@@ -286,9 +293,6 @@ extension ZenWindowSession {
         guard !isClosed else { return nil }
         if let outcome {
             await ZenWindowSteps.present(outcome.notices, in: sessionHost, slotID: slotID)
-            if isCommand, commands.registry.descriptor(forLine: line)?.command == "/tasks" {
-                await showRequestedTaskGraph()
-            }
             switch outcome.action {
             case let .startTurn(commandPrompt, commandPurpose, locksResponseLanguage):
                 prompt = commandPrompt
@@ -376,16 +380,22 @@ extension ZenWindowSession {
         return .none
     }
 
-    /// Shows the artifacts sidebar when it is hidden or shows the memory,
-    /// hides it otherwise.
+    /// Shows the artifacts sidebar when it is hidden or shows another
+    /// content, hides it otherwise.
     public func toggleArtifactsSidebar() {
         toggleSidebar(.artifacts)
     }
 
-    /// Shows the memory sidebar when it is hidden or shows the artifacts,
+    /// Shows the memory sidebar when it is hidden or shows another content,
     /// hides it otherwise.
     public func toggleMemorySidebar() {
         toggleSidebar(.memory)
+    }
+
+    /// Shows the tasks sidebar when it is hidden or shows another content,
+    /// hides it otherwise.
+    public func toggleTasksSidebar() {
+        toggleSidebar(.tasks)
     }
 
     /// Hides the sidebar when it shows `content`; otherwise shows it with
@@ -419,6 +429,19 @@ extension ZenWindowSession {
         let command = ZenAppCommands.memory.command
         guard ZenLineRoute.commandToken(of: trimmed) == command else { return false }
         return ChatCommandRegistry.arguments(from: trimmed, commandPrefix: command).isEmpty
+    }
+
+    /// Whether `line` shows or hides the tasks sidebar: the exact token
+    /// `/tasks` alone, or followed by nothing but one of its list actions
+    /// (``ZenAppCommands/taskListActions``). Every other action and argument
+    /// runs the shared command.
+    nonisolated static func tasksCommandTogglesSidebar(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = ZenAppCommands.tasks.command
+        guard ZenLineRoute.commandToken(of: trimmed) == command else { return false }
+        let arguments = ChatCommandRegistry.arguments(from: trimmed, commandPrefix: command)
+        // The shared command reads its action in any case.
+        return arguments.isEmpty || ZenAppCommands.taskListActions.contains(arguments.lowercased())
     }
 
     /// The artifact entries of ``fileArtifacts`` the operator did not open
@@ -496,29 +519,5 @@ extension ZenWindowSession {
             }
         }
         return outcome
-    }
-
-    /// The cards of the graphs a `/tasks` line published (explicit overviews),
-    /// significant or not, one per publication, after what the line showed
-    /// (its echo, its notices): each stays where it is, apart from the card of
-    /// a turn. A line that published none (another action, no graph) shows
-    /// its notices only.
-    private func showRequestedTaskGraph() async {
-        guard let requested = await ZenWindowSteps.requestedTaskGraphs(
-            in: sessionHost,
-            slotID: slotID,
-            presenter: presenter
-        ) else { return }
-        guard !isClosed else { return }
-        for overview in requested.overviews {
-            projection.insertLocal(ZenLocalTranscriptItem(
-                epoch: requested.anchor.epoch,
-                anchorSequence: requested.anchor.sequence,
-                content: .taskGraph(overview)
-            ))
-        }
-        if projection.composeIfNeeded() {
-            transcript = projection.items
-        }
     }
 }

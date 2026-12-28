@@ -17,7 +17,8 @@ import ZenAppTheme
 import ZenCODECore
 
 /// The disclosure group of one project in the sidebar: the sessions of the
-/// window in its folder, then its saved sessions.
+/// window in its folder or in a ZenCODE worktree of its repository, then its
+/// saved sessions.
 struct ZenSidebarProjectGroup: View {
     let window: ZenWorkspaceWindow
     let live: ZenLiveController
@@ -47,6 +48,7 @@ struct ZenSidebarProjectGroup: View {
                     session: openSession,
                     live: live,
                     title: title,
+                    worktreeName: window.worktreeName(of: openSession),
                     showsIdentifier: openSession.sessionTitle == nil || (sessionsByTitle[title]?.count ?? 0) > 1,
                     isCurrent: openSession === session,
                     focus: { window.select(openSession) },
@@ -272,11 +274,13 @@ struct ZenSidebarProjectGroup: View {
 /// One session of a system window, identified independently of its title.
 /// The current session shows a checkmark; every other one shows a button that
 /// closes it with `/exit`, disabled while the session would refuse the line. A
-/// session that Live guides says so.
+/// session that Live guides says so, and one in a ZenCODE worktree names it.
 private struct ZenOpenSessionRow: View {
     let session: ZenWindowSession
     let live: ZenLiveController
     let title: String
+    /// The worktree the session works in; `nil` when it is in none.
+    let worktreeName: String?
     let showsIdentifier: Bool
     let isCurrent: Bool
     let focus: () -> Void
@@ -297,10 +301,13 @@ private struct ZenOpenSessionRow: View {
                             .foregroundStyle(palette.textPrimary)
                             .fontWeight(isCurrent ? .semibold : .regular)
                             .lineLimit(1)
-                        if showsIdentifier {
-                            Text("Session \(String(session.id.uuidString.prefix(8)))")
+                        if let detail {
+                            Text(detail)
                                 .font(ZenFonts.small)
                                 .foregroundStyle(palette.textMuted)
+                                .lineLimit(1)
+                                // Keeps the identifier after a long name.
+                                .truncationMode(.middle)
                         }
                     }
                     Spacer(minLength: 4)
@@ -327,6 +334,16 @@ private struct ZenOpenSessionRow: View {
             }
             ZenSessionActivityMark(session: session)
         }
+    }
+
+    /// The secondary line: the worktree, then the identifier that tells the
+    /// session apart; `nil` when it needs neither.
+    private var detail: String? {
+        let parts = [
+            worktreeName.map { "Worktree \($0)" },
+            showsIdentifier ? "Session \(String(session.id.uuidString.prefix(8)))" : nil
+        ].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Closes the session with `/exit`. The session is not the one on show, so
