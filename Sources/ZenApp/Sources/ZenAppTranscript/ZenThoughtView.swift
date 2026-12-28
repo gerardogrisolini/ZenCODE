@@ -93,6 +93,9 @@ public struct ZenThoughtView: View {
                     .font(ZenFonts.detail)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // With the spacing of the stack, the two characters of
+                    // `ZenFonts.detail` between the name of a tool and its target.
+                    .padding(.leading, 8)
             }
         }
         .font(ZenFonts.mono)

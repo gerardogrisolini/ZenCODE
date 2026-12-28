@@ -62,7 +62,7 @@ public struct ZenToolCallView: View {
             if isExpanded {
                 ZenToolCallDetailsView(call: call, result: result)
                     .environment(\.zenTranscriptFont, ZenFonts.detail)
-                    .padding(.leading, 20)
+                    .padding(.leading, 18)
                     .transition(.opacity)
             }
         }
@@ -78,12 +78,14 @@ public struct ZenToolCallView: View {
             runs.append(ZenTextRun(text: "  " + target, color: palette.toolValue, font: ZenFonts.detail))
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            ZenDisclosureChevron(isExpanded: isExpanded)
-            Text(AttributedString.zen(runs))
-                .font(ZenFonts.mono)
-                .lineLimit(isExpanded ? 6 : 2)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ZenDisclosureChevron(isExpanded: isExpanded)
+                Text(AttributedString.zen(runs))
+                    .font(ZenFonts.mono)
+                    .lineLimit(isExpanded ? 6 : 2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let detail = ToolRenderingPolicy.completionDetail(for: call, result: result, elapsed: duration) {
                 Text(detail)
                     .font(ZenFonts.mono)

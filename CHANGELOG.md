@@ -71,6 +71,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
   terminal for inline code, headings, links, and code blocks, instead of one
   gray, and is no longer in italics, here and in the sub-agent card.
+- **macOS app:** the preview of a closed `Thinking` block is as far from its title
+  as the command or file of a tool call is from the name of the tool, and the
+  two titles start at the same point.
 - **macOS app:** a task in the `Tasks` card no longer repeats its open
   dependencies after `waits for`: `depends on` already lists them.
 - **macOS app:** the tasks of a session show in the sidebar on the right, no
