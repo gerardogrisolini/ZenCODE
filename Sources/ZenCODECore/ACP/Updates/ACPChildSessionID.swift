@@ -10,8 +10,7 @@ import ToolCore
 
 /// The id of the child session that shows a delegated agent: the root session,
 /// `#`, and the runtime id of the agent (`agent_<uuid>`), which is never given
-/// to another agent. It is flat for an agent of a delegated coordinator too:
-/// whose child it is, is said by its announcement and not by its id.
+/// to another agent.
 enum ACPChildSessionID {
     private static let prefix = Array("#agent_".utf8)
     private static let uuidLength = 36
@@ -61,8 +60,6 @@ enum ACPChildSessionID {
             ids += sessionIDs(of: fields["content"], type: "session")
         case "state_update":
             ids += sessionIDs(of: fields["background"], type: "subagent")
-        case "subagent_update":
-            ids += sessionIDs(of: fields["state"]?.objectValue?["background"], type: "subagent")
         default:
             break
         }

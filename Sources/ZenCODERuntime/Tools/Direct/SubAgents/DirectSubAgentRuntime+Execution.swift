@@ -16,16 +16,6 @@ extension DirectSubAgentRuntime {
         graphObserverTasks.removeAll()
 
         let records = Array(agents.values)
-        // Every agent stops here, in the same actor turn as the registry
-        // empties, so no other exit can take over the end of a delegated
-        // coordinator afterwards. An end that another exit already took over
-        // stays with that exit, and is awaited below.
-        var endedCoordinatorIDs: Set<String> = []
-        for var record in records {
-            if takeOverCoordinationEnd(of: &record) {
-                endedCoordinatorIDs.insert(record.id)
-            }
-        }
         mutateAgents { $0.removeAll() }
 
         if let taskOrchestrator {
@@ -51,19 +41,8 @@ extension DirectSubAgentRuntime {
         for record in records {
             record.runTask?.cancel()
         }
-        // The sub-agents end first and the delegated coordinators last, as on
-        // every other exit: a coordinator's backend shuts down after those of
-        // its sub-agents, and its session is unregistered only after its own
-        // backend. The registry is already empty, so the end of a coordinator
-        // finds no sub-agent left to close.
-        for record in records where !record.isDelegatedCoordinator {
-            await endBackendAndSession(of: record, endsCoordination: false)
-        }
-        for record in records where record.isDelegatedCoordinator {
-            await endBackendAndSession(
-                of: record,
-                endsCoordination: endedCoordinatorIDs.contains(record.id)
-            )
+        for record in records {
+            await endBackendAndSession(of: record)
         }
         for record in records {
             await releaseTasklessDelegationReservation(
@@ -71,10 +50,6 @@ extension DirectSubAgentRuntime {
                     (rootSessionID: record.rootSessionID, reservationID: $0)
                 }
             )
-        }
-        for record in records
-        where record.isDelegatedCoordinator && !endedCoordinatorIDs.contains(record.id) {
-            _ = await awaitDelegatedCoordinationEnd(of: record.id)
         }
     }
 
@@ -108,10 +83,7 @@ extension DirectSubAgentRuntime {
         switch request.name {
         case "agent.create":
             // The delegating session is the session executing this
-            // `agent.create`. A child's `agent.*` calls go to the borrowed
-            // executor instead, which forwards `agent.create` only for the
-            // active delegated coordinator, with that coordinator's session
-            // as the delegating one.
+            // `agent.create`.
             return try await createAgents(
                 arguments: request.arguments,
                 workingDirectory: workingDirectory,

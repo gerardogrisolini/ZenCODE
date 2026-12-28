@@ -101,26 +101,11 @@ extension AgentProfileStore {
     static func roleDelegationCandidates(
         _ role: AgentProfileRole,
         in profiles: [AgentProfile],
-        projectSelection: Set<String>?
+        workspaceRootURL: URL
     ) -> [AgentProfile] {
         roleProfiles(
             role,
-            in: ProjectAgentSelectionStore.filter(profiles, selection: projectSelection)
-        )
-    }
-
-    static func roleDelegationCandidates(
-        _ role: AgentProfileRole,
-        in profiles: [AgentProfile],
-        workspaceRootURL: URL
-    ) -> [AgentProfile] {
-        roleDelegationCandidates(
-            role,
-            in: profiles,
-            projectSelection: ProjectAgentSelectionStore.load(
-                workspaceRootURL: workspaceRootURL,
-                fileManager: FileManager.default
-            )
+            in: ProjectAgentSelectionStore.filter(profiles, workspaceRootURL: workspaceRootURL)
         )
     }
 

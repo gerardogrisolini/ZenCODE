@@ -17,7 +17,6 @@ struct ACPChildSession: Sendable {
     private struct Identity: Equatable {
         let name: String
         let profileName: String?
-        let isDelegatedCoordinator: Bool
         let taskTitle: String?
         let workingDirectory: URL
         let modelID: String?
@@ -26,11 +25,8 @@ struct ACPChildSession: Sendable {
 
     let id: String
     let agentID: String
-    /// The delegated coordinator that created the agent; `nil` when the root
-    /// session did.
-    let parentAgentID: String?
-    /// Whether the agent ends with its turn, because its task attempt or its role
-    /// does: cancelling what it does means closing it.
+    /// Whether the agent ends with its turn, because its task attempt does:
+    /// cancelling what it does means closing it.
     let endsWithItsTurn: Bool
     /// The directory the agent works in: its tools resolve paths against it.
     private(set) var workingDirectory: URL
@@ -63,8 +59,7 @@ struct ACPChildSession: Sendable {
     init(id: String, snapshot: DirectSubAgentRuntime.AgentSnapshot, workingDirectory: URL) {
         self.id = id
         agentID = snapshot.id
-        parentAgentID = snapshot.parentAgentID
-        endsWithItsTurn = snapshot.taskID != nil || snapshot.isDelegatedCoordinator
+        endsWithItsTurn = snapshot.taskID != nil
         self.workingDirectory = workingDirectory
     }
 
@@ -118,7 +113,6 @@ struct ACPChildSession: Sendable {
         let identity = Identity(
             name: snapshot.name,
             profileName: snapshot.profileName,
-            isDelegatedCoordinator: snapshot.isDelegatedCoordinator,
             taskTitle: self.taskTitle,
             workingDirectory: workingDirectory,
             modelID: modelID,
@@ -132,7 +126,6 @@ struct ACPChildSession: Sendable {
 
         let description = [
             snapshot.profileName?.nilIfBlank,
-            snapshot.isDelegatedCoordinator ? "delegated coordinator" : nil,
             self.taskTitle,
         ].compactMap { $0 }.joined(separator: " — ")
         var fields: [String: JSONValue] = [

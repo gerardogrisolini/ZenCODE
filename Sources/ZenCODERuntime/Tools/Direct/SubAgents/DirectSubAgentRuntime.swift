@@ -69,9 +69,6 @@ public actor DirectSubAgentRuntime {
     /// validated against. Public initializers fail closed by default by loading
     /// the live settings snapshot.
     public let modelCatalogProvider: DirectSubAgentModelCatalogProvider
-    /// Supplies the profiles that role-based delegation (`profileRole`)
-    /// chooses from. Defaults to the persisted profiles.
-    public let profileCatalogProvider: DirectSubAgentProfileCatalogProvider
     let coordinatesLiveManifestReads: Bool
     public var taskOrchestrator: SessionTaskOrchestrator?
     /// Always `nil`: a delegated agent runs with the prompt skills of its own
@@ -89,14 +86,6 @@ public actor DirectSubAgentRuntime {
     /// of the tool-call history.
     public let parentProfileID: String?
     public let parentProfileName: String?
-    /// Role of this coordinator's profile. With ``parentProfileID`` it tells
-    /// whether this coordinator is the Assistant
-    /// (``AgentProfileStore/isAssistant(profileID:role:)``), which decides the
-    /// form of its `agent.create` items (see
-    /// ``validateDelegationForm(_:createsDelegatedCoordinatorOnly:)``): the
-    /// Assistant creates only a delegated coordinator, by role; every other
-    /// coordinator delegates by name.
-    public let parentProfileRole: AgentProfileRole?
     /// Present in a child executor so `agent.message` has the real author.
     public let sharedChatSenderID: String?
     /// A child uses its parent root room, not its private backend session id.
@@ -281,13 +270,6 @@ public actor DirectSubAgentRuntime {
     var graphObserverTasks: [String: Task<Void, Never>] = [:]
     /// Periodic reaper that enforces standby timeout and turn budget.
     var standbyReaperTask: Task<Void, Never>?
-    /// The delegated coordinators whose role is ending, by ID: an exit took
-    /// that end over (``takeOverCoordinationEnd(of:)``) and has not completed
-    /// it yet (``completeDelegatedCoordinationEnd(of:closedSubAgents:)``).
-    /// Kept apart from the registry, which ``shutdown()`` empties and pruning
-    /// trims, so an exit that waits for an end taken over by another one
-    /// (``awaitDelegatedCoordinationEnd(of:)``) always finds it.
-    var endingDelegatedCoordinatorIDs: Set<String> = []
 
     /// Public construction with a caller-supplied profile resolver and the
     /// live model catalog. Manifest reads stay uncoordinated, so an arbitrary
@@ -308,27 +290,22 @@ public actor DirectSubAgentRuntime {
         contextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory,
         profileResolver: @escaping DirectSubAgentProfileResolver,
         modelCatalogProvider: @escaping DirectSubAgentModelCatalogProvider,
-        profileCatalogProvider: @escaping DirectSubAgentProfileCatalogProvider
-            = DirectSubAgentRuntime.liveProfileCatalogProvider,
         coordinatesLiveManifestReads: Bool,
         sharedChat: AgentSharedChat = AgentSharedChat(),
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
         parentProfileID: String? = nil,
-        parentProfileName: String? = nil,
-        parentProfileRole: AgentProfileRole? = nil
+        parentProfileName: String? = nil
     ) {
         self.backendFactory = contextualBackendFactory
         self.profileResolver = profileResolver
         self.modelCatalogProvider = modelCatalogProvider
-        self.profileCatalogProvider = profileCatalogProvider
         self.coordinatesLiveManifestReads = coordinatesLiveManifestReads
         self.sharedChat = sharedChat
         self.sharedChatSenderID = sharedChatSenderID?.nilIfBlank
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
         self.parentProfileID = parentProfileID?.nilIfBlank
         self.parentProfileName = parentProfileName?.nilIfBlank
-        self.parentProfileRole = parentProfileRole
         self.sharedChatMessageAvailableHandler = nil
         self.subAgentToolEventHandler = nil
     }
@@ -415,7 +392,7 @@ extension AgentRuntimeConfiguration {
         ).withDelegatingSessionID(
             context.delegatingSessionID,
             inheritsFeatureExposures: context.inheritsFeatureExposures
-        ).withDelegatedCoordinator(context.isDelegatedCoordinator)
+        )
         if locksModelToSession {
             return identifiedConfiguration
         }

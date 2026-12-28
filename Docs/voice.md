@@ -418,11 +418,8 @@ ZenCODE discards: a written prompt can cost as much as a spoken one.
 Sub-agents cannot use a live model: `Live models run only the main conversation. Bind a text model to the delegated profile with zen --setup.`
 When the session can delegate (`agent.create` is among its active tools), the
 live model's instructions add that every agent it creates needs a profile with a
-text-model binding. How it delegates follows its profile, as for any session:
-the Assistant hands each request to a
-[delegated coordinator](agents.md#delegated-coordinator), every other session
-delegates by name (see [Sub-Agents](agents.md#sub-agents)). [Live](app.md#live)
-in the macOS app is the exception: it has no sub-agents, and delegates to the
+text-model binding (see [Sub-Agents](agents.md#sub-agents)).
+[Live](app.md#live) in the macOS app has no sub-agents: it delegates to the
 sessions of the app.
 Attachments are rejected with `Live models do not accept attachments.`
 

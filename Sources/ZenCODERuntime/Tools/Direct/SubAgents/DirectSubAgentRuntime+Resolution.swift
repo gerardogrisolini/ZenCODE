@@ -31,13 +31,11 @@ extension DirectSubAgentRuntime {
     /// Keeps only the newest terminal tombstones. Live/idle/standby agents are
     /// never evicted here; their lifecycle remains controlled by normal commands
     /// and the standby reaper. A failed agent is terminal when it was bound to
-    /// a task or was a delegated coordinator; a failed ordinary agent without
-    /// a task stays retryable and is kept.
+    /// a task; a failed agent without a task stays retryable and is kept.
     func pruneTerminalAgentRecords() {
         let terminal = agents.values
             .filter {
-                $0.status == .closed
-                    || ($0.status == .failed && ($0.taskID != nil || $0.isDelegatedCoordinator))
+                $0.status == .closed || ($0.status == .failed && $0.taskID != nil)
             }
             .sorted { lhs, rhs in
                 if lhs.updatedAt != rhs.updatedAt {
@@ -99,23 +97,15 @@ extension DirectSubAgentRuntime {
         throw DirectSubAgentRuntimeError.missingArgument("id")
     }
 
+    /// The agents `agent.wait` waits for: the ones its identifiers name, else
+    /// those with work in flight, else every agent that is not closed.
     public func resolveWaitTargetIDs(arguments: [String: JSONValue]) -> [String] {
-        Self.waitTargetIDs(arguments: arguments, in: agents)
-    }
-
-    /// The agents `agent.wait` waits for among `registry`: the ones its
-    /// identifiers name, else those with work in flight, else every agent
-    /// that is not closed.
-    static func waitTargetIDs(
-        arguments: [String: JSONValue],
-        in registry: [String: AgentRecord]
-    ) -> [String] {
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
         if !identifiers.isEmpty {
-            return identifiers.compactMap { agentID(matching: $0, in: registry) }
+            return identifiers.compactMap(agentID(matching:))
         }
 
-        let pendingIDs = registry.values
+        let pendingIDs = agents.values
             .filter { $0.status.isPending || !$0.pendingPrompts.isEmpty }
             .sorted(by: Self.agentSortOrder)
             .map(\.id)
@@ -123,7 +113,7 @@ extension DirectSubAgentRuntime {
             return pendingIDs
         }
 
-        return registry.values
+        return agents.values
             .filter { $0.status != .closed }
             .sorted(by: Self.agentSortOrder)
             .map(\.id)
@@ -141,22 +131,15 @@ extension DirectSubAgentRuntime {
         return id
     }
 
+    /// The ID of the agent that `identifier` names: its exact ID, else the
+    /// first agent, in ``agentSortOrder``, whose name, ID, or task ID matches
+    /// it case- and diacritic-insensitively.
     public func agentID(matching identifier: String) -> String? {
-        Self.agentID(matching: identifier, in: agents)
-    }
-
-    /// The ID of the agent of `registry` that `identifier` names: its exact
-    /// ID, else the first agent, in ``agentSortOrder``, whose name, ID, or
-    /// task ID matches it case- and diacritic-insensitively.
-    static func agentID(
-        matching identifier: String,
-        in registry: [String: AgentRecord]
-    ) -> String? {
         let normalizedIdentifier = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedIdentifier.isEmpty else {
             return nil
         }
-        if registry[normalizedIdentifier] != nil {
+        if agents[normalizedIdentifier] != nil {
             return normalizedIdentifier
         }
 
@@ -164,7 +147,7 @@ extension DirectSubAgentRuntime {
             options: [.caseInsensitive, .diacriticInsensitive],
             locale: .current
         )
-        return registry.values
+        return agents.values
             .sorted(by: Self.agentSortOrder)
             .first { agent in
                 agent.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == foldedIdentifier
@@ -172,38 +155,6 @@ extension DirectSubAgentRuntime {
                     || agent.taskID?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == foldedIdentifier
             }?
             .id
-    }
-
-    /// The agents that the delegated coordinator `coordinatorID` created
-    /// (their ``AgentRecord/parentAgentID``), by ID. Never the coordinator
-    /// itself, whose parent is the root session.
-    func delegatedSubAgents(of coordinatorID: String) -> [String: AgentRecord] {
-        agents.filter { $0.value.parentAgentID == coordinatorID && $0.key != coordinatorID }
-    }
-
-    /// The ID of the sub-agent of `coordinator` that `identifier` names among
-    /// the agents it created (``delegatedSubAgents(of:)``), or `nil` when no
-    /// agent of the registry matches it. An identifier that matches only
-    /// another agent, the coordinator itself included, throws an
-    /// `invalidArgument` naming that agent: a delegated coordinator targets
-    /// only its own sub-agents with `toolName`.
-    func delegatedSubAgentID(
-        matching identifier: String,
-        coordinator: AgentRecord,
-        toolName: String
-    ) throws -> String? {
-        if let id = Self.agentID(matching: identifier, in: delegatedSubAgents(of: coordinator.id)) {
-            return id
-        }
-        guard let otherID = agentID(matching: identifier),
-              let other = agents[otherID] else {
-            return nil
-        }
-        throw DirectSubAgentRuntimeError.invalidArgument(
-            "\(toolName) target '\(other.name)' (\(other.id)) is not a sub-agent of delegated "
-                + "coordinator '\(coordinator.name)' (\(coordinator.id)): a delegated coordinator "
-                + "targets only the sub-agents it created"
-        )
     }
 
     public func snapshots() -> [AgentSnapshot] {
@@ -259,8 +210,6 @@ extension DirectSubAgentRuntime {
             profileID: agent.profileID,
             profileName: agent.profileName,
             profileRole: agent.profileRole,
-            parentAgentID: agent.parentAgentID,
-            isDelegatedCoordinator: agent.isDelegatedCoordinator,
             overviewBatchID: agent.overviewBatchID,
             isInCurrentOverviewWave: latestOverviewBatchID.map {
                 agent.overviewBatchID == $0

@@ -233,50 +233,6 @@ struct ACPV2ChildSessionTests {
         }
     }
 
-    // MARK: - Two levels
-
-    @Test
-    func theAgentsOfADelegatedCoordinatorAreItsChildren() async throws {
-        try await Session.run(isAssistant: true) { session in
-            let handler = try await session.prompt("Go", id: 2)
-            let turn = try await session.played.nextRootTurn()
-            let lead = try await session.played.startCoordinator("Lead")
-            let helper = try await session.played.startAgent("Helper", by: lead)
-            let (leadID, helperID) = (session.childID(of: lead), session.childID(of: helper))
-            turn.finish("Done")
-            await handler.value
-
-            var updates = session.updates("subagent_update")
-            #expect(Set(updates.compactMap { $0["sessionId"] as? String }) == [leadID])
-            #expect((updates.first?["description"] as? String)?.contains("delegated coordinator") == true)
-            updates = session.updates("subagent_update", of: leadID)
-            #expect(Set(updates.compactMap { $0["sessionId"] as? String }) == [helperID])
-            #expect(session.updates("session_message", of: helperID).first?["senderSessionId"] as? String == leadID)
-            #expect(session.trace(of: leadID).last == "mirror Helper running"
-                || session.trace(of: leadID).last == "running [\(helperID)]")
-            // The rows of both are in the root, the sessions of its own agents
-            // alone.
-            #expect(session.lifecycle().last == "idle end_turn ["
-                + "\(session.played.rowID(of: lead)), \(session.played.rowID(of: helper)), \(leadID)]")
-
-            // While it waits for its agent, that is not behind it.
-            var start = session.transport.messageCount
-            let wait = Session.toolCall("wait", "agent.wait")
-            await lead.emit(.toolCallStarted(wait))
-            #expect(session.trace(of: leadID, from: start) == ["tool wait pending", "running"])
-            helper.finish("Helped")
-            await session.waitForChild(helperID, line: "idle end_turn")
-            await lead.emit(.toolCallCompleted(wait, Session.toolResult))
-            #expect(!session.trace(of: leadID, from: start).contains { $0.contains(helperID) })
-
-            // The coordinator ends last, and its agent with it when it closes.
-            start = session.transport.messageCount
-            lead.finish("Led")
-            await session.wait(for: "idle end_turn", from: start)
-            #expect(session.trace(of: leadID, from: start) == ["idle end_turn"])
-        }
-    }
-
     // MARK: - The end of an agent
 
     /// The runtime tells nothing more of an agent that is closed: the snapshot

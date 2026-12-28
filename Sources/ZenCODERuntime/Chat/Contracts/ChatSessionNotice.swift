@@ -184,8 +184,7 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// and against each other), or of one entry by its ID, as the text the
     /// operator reads (`ChatSessionController.runMemoryCommand(line:)`): the
     /// counts, the entries with signals to check, the possible conflicts, the
-    /// consolidation proposal and the IDs that open the detail; or, for the
-    /// global memory of the Assistant, the statement that it is not verified.
+    /// consolidation proposal and the IDs that open the detail.
     /// The text carries titles, IDs, cited paths, dates, reasons and short
     /// evidence lines, never the full content of an entry or a vector, and it
     /// is already terminal-safe and bounded. It is an answer to the operator

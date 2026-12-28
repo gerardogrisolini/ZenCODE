@@ -225,9 +225,8 @@ struct StreamTestAgents {
     let workspace: URL
 
     /// Runs `body` with a runtime whose stream events go to `log`, in an
-    /// isolated support directory. `parentRole` is the root session's.
+    /// isolated support directory.
     static func run(
-        parentRole: AgentProfileRole = .developer,
         installsHandler: Bool = true,
         _ body: (StreamTestAgents) async throws -> Void
     ) async throws {
@@ -237,7 +236,7 @@ struct StreamTestAgents {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
         try await AppStorageDirectory.withSupportDirectoryURL(base) {
-            let agents = StreamTestAgents(parentRole: parentRole, workspace: workspace)
+            let agents = StreamTestAgents(workspace: workspace)
             await agents.runtime.installTaskOrchestrator(agents.orchestrator)
             await agents.runtime.updateSubAgentToolEventHandler(agents.log.toolHandler)
             if installsHandler {
@@ -256,7 +255,7 @@ struct StreamTestAgents {
         }
     }
 
-    private init(parentRole: AgentProfileRole, workspace: URL) {
+    private init(workspace: URL) {
         self.workspace = workspace
         runtime = DirectSubAgentRuntime(
             contextualBackendFactory: { [turns] context in
@@ -264,10 +263,8 @@ struct StreamTestAgents {
             },
             profileResolver: { _ in Self.developer },
             modelCatalogProvider: { .available(models: []) },
-            profileCatalogProvider: { [Self.developer] },
             coordinatesLiveManifestReads: false,
-            parentProfileID: parentRole.rawValue,
-            parentProfileRole: parentRole
+            parentProfileID: Self.developer.id
         )
     }
 
@@ -286,7 +283,7 @@ struct StreamTestAgents {
         let known = Set(await runtime.snapshots().map(\.id))
         var item = fields
         item["name"] = item["name"] ?? .string("worker")
-        if item["profileRole"] == nil { item["profile"] = .string("Developer") }
+        item["profile"] = .string("Developer")
         _ = try await runtime.createAgents(
             arguments: ["agents": .array([.object(item)])],
             workingDirectory: workspace,

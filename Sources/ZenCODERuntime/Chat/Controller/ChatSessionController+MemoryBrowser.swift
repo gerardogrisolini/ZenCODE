@@ -13,10 +13,7 @@ extension ChatSessionController {
     private static let memoryBrowserAttempts = 3
 
     /// The memory of the selected agent as a host browses it
-    /// (``ChatMemoryBrowser``): its graph
-    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``: the
-    /// Assistant's global graph, otherwise the workspace graph of
-    /// ``workingDirectory``),
+    /// (``ChatMemoryBrowser``): the graph of ``workingDirectory``,
     /// the name of the selected agent as the author (`nil` without one), and
     /// the actions the session's effective tool grant allows now
     /// (``ChatMemoryEntryActions/init(allowedToolNames:)``), the grant the
@@ -35,8 +32,7 @@ extension ChatSessionController {
                 return ChatMemoryBrowser(
                     workspace: workingDirectory,
                     author: agent?.name,
-                    actions: ChatMemoryEntryActions(allowedToolNames: allowedToolNames),
-                    graphTarget: .forSession(agent: agent, workingDirectory: workingDirectory)
+                    actions: ChatMemoryEntryActions(allowedToolNames: allowedToolNames)
                 )
             }
             agent = current
@@ -44,8 +40,7 @@ extension ChatSessionController {
         return ChatMemoryBrowser(
             workspace: workingDirectory,
             author: agent?.name,
-            actions: [],
-            graphTarget: .forSession(agent: agent, workingDirectory: workingDirectory)
+            actions: []
         )
     }
 }

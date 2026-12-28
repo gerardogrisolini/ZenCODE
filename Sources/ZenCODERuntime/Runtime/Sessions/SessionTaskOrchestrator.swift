@@ -81,32 +81,6 @@ public actor SessionTaskOrchestrator {
         }
     }
 
-    /// A delegated sub-agent session that has no task execution scope. The
-    /// registry is in-memory only and never enters a persisted checkpoint.
-    ///
-    /// A session with a `coordinatorReservationID` is the delegated
-    /// coordinator of its root session (see
-    /// ``reserveDelegatedCoordinator(rootSessionID:executionSessionID:)``): it
-    /// owns the root task graph, while the root only supervises. Without one
-    /// it is a child without a task, which can never mutate the task graph.
-    ///
-    /// The coordinator role depends only on this registration, never on the
-    /// reservation it records: that reservation is excluded from every
-    /// taskless-delegation check (see
-    /// ``tasklessDelegationReservations(excludingDelegatedCoordinatorOf:)``),
-    /// so the runtime may release it at the end of a turn without effect. Only
-    /// ``unregisterDelegatedSession(executionSessionID:)`` (or discarding the
-    /// root) ends the role and gives the task graph back to the root.
-    struct DelegatedSession: Sendable {
-        let rootSessionID: String
-        let coordinatorReservationID: UUID?
-
-        init(rootSessionID: String, coordinatorReservationID: UUID? = nil) {
-            self.rootSessionID = rootSessionID
-            self.coordinatorReservationID = coordinatorReservationID
-        }
-    }
-
     public let limits: Limits
     let store: SessionTaskGraphStore?
     var sessionStates: [String: SessionState] = [:]
@@ -114,7 +88,10 @@ public actor SessionTaskOrchestrator {
     var persistedCheckpoints: [String: SessionTaskGraphCheckpoint] = [:]
     var restoredSessionIDs = Set<String>()
     var executionScopes: [String: TaskExecutionScope] = [:]
-    var delegatedSessions: [String: DelegatedSession] = [:]
+    /// The root session of each delegated sub-agent session that has no task
+    /// execution scope, by session ID. In-memory only: it never enters a
+    /// persisted checkpoint.
+    var delegatedSessions: [String: String] = [:]
     var tasklessDelegationReservations: [String: Set<UUID>] = [:]
     var eventContinuations: [String: [UUID: AsyncStream<TaskGraphEvent>.Continuation]] = [:]
 
@@ -416,21 +393,18 @@ public actor SessionTaskOrchestrator {
     /// its checkpoint (when `deleteCheckpoint` is `true`), and its pending
     /// taskless-delegation reservations; its event streams are finished. It
     /// also removes the execution scopes and the delegated-session
-    /// registrations rooted in the session, its delegated coordinator and the
-    /// coordinator's reservation included.
+    /// registrations rooted in the session.
     ///
     /// The caller must first interrupt the sub-agents of the session, as
     /// ``AgentCoreSessionRunner`` does: a sub-agent still alive when the
     /// registrations are removed would lose its delegated-session registration,
     /// and with it the refusal of task-graph mutations from its session.
     ///
-    /// Discarding a delegated session itself (`rawSessionID` is the session of
-    /// a delegated coordinator or of another sub-agent) removes nothing of its
+    /// Discarding a delegated session itself removes nothing of its
     /// registration and leaves the root task graph untouched: the session owns
     /// no graph of its own, and the runtime unregisters it with
     /// ``unregisterDelegatedSession(executionSessionID:)`` only after its
-    /// backend has shut down, so a delegated coordinator keeps the root
-    /// supervised until then.
+    /// backend has shut down.
     public func discardSession(
         id rawSessionID: String,
         deleteCheckpoint: Bool = true
@@ -452,7 +426,7 @@ public actor SessionTaskOrchestrator {
         persistedCheckpoints.removeValue(forKey: sessionID)
         restoredSessionIDs.remove(sessionID)
         executionScopes = executionScopes.filter { $0.value.rootSessionID != sessionID }
-        delegatedSessions = delegatedSessions.filter { $0.value.rootSessionID != sessionID }
+        delegatedSessions = delegatedSessions.filter { $0.value != sessionID }
         tasklessDelegationReservations.removeValue(forKey: sessionID)
         emit(sessionID: sessionID, graphID: nil, revision: nil, kind: .cleared)
         finishEventStreams(sessionID: sessionID)

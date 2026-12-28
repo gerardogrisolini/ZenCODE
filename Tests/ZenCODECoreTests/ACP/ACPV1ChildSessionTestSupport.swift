@@ -18,12 +18,11 @@ extension ACPV2PromptTestSession {
     /// Runs `body` with an open session, then checks that the whole wire keeps
     /// the rules of the child sessions (`ACPV2WireRules+V1.swift`).
     static func runV1(
-        isAssistant: Bool = false,
         capabilities: [String: JSONValue] = [:],
         _ body: (ACPV2PromptTestSession) async throws -> Void
     ) async throws {
         let capabilities = capabilities.merging(["subagents": .object([:])]) { given, _ in given }
-        try await ACPSubAgentTestSession.run(isAssistant: isAssistant, capabilities: capabilities) { played in
+        try await ACPSubAgentTestSession.run(capabilities: capabilities) { played in
             let session = ACPV2PromptTestSession(played: played, version: .v1)
             try await withTaskCancellationHandler {
                 try await body(session)

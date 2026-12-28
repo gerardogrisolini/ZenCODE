@@ -32,6 +32,24 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Breaking:** the `Assistant` behaves like every other agent. `agent.create`
+  delegates by profile name in every session, with `profile`, `model`,
+  `taskID`, `prompt`, `name`, and `workingDirectory`. The Assistant reads the
+  roster of its project and the task graph and collaboration policies, sees the
+  `tasks.*` tools, uses `/goal`, `/plan`, and `/review`, appears in the rosters,
+  and can be delegated to like any profile associated with the project. The
+  `generic` role has no runtime effect, with no exception. Every sub-agent is a
+  child of the root session, which always owns its task graph.
+- **Breaking:** the memory of the `Assistant` is the memory of its working
+  directory, no longer one global graph, with the same author rule, automatic
+  learning, verification, and annotations as for every profile. A
+  `<support>/memory/global/` folder made by an earlier version is no longer
+  read, and is not migrated or deleted: **Clean memory** lists it as `global`,
+  where you can clean or delete it. The recommended instructions of the
+  Assistant no longer mention a global memory or a delegated coordinator: it
+  delegates to an agent of the roster the work that depends on the content of a
+  project. An installed `Assistant` keeps its old instructions until you choose
+  `zen --setup` > **Agents** > `Use recommended instructions`.
 - **macOS app:** the conversation has one text size, 12 points as in Terminal by
   default, for everything it shows: prompts, answers with their headings,
   reasoning, code, tool calls, cards, labels, and the composer. The sidebars, the
@@ -57,6 +75,39 @@ Release tags follow the strict `vX.Y.Z` contract described in
   task changes you have not seen. See "Tasks sidebar" in `Docs/app.md`.
 - **macOS app:** the border of an artifact you have not opened yet is the soft
   orange of the composer's border, no longer the full accent color.
+
+### Removed
+
+- **Breaking:** the delegated coordinator. No sub-agent creates, waits for, or
+  closes other sub-agents, and `agent.create` has no `coordinator` or
+  `profileRole`, in its schema or in the runtime. The rows of `agent.list` and
+  `agent.get` have no `coordinator=true` or `parent=`, and in ACP the parent of
+  every child session is the root session.
+- **Breaking:** public Swift API. `MemoryGraphTarget`,
+  `AgentCoreSessionConfiguration.memoryGraphTarget`, and
+  `ChatMemoryBrowser.graphTarget` are removed. The `MemoryService` methods
+  (`readEntries`, `searchEntries`, `entry`, `writeEntry`, `updateEntry`,
+  `setArchived`, `deleteEntry`) and `MemoryToolContext` take
+  `workspaceRootURL: URL?` instead of `target` and `graphTarget`. Also removed:
+  - `isAssistant` of `AgentProfile`, `AgentProfileStore`, and
+    `ToolExecutionContext`;
+  - `isDelegatedCoordinator` of `ToolExecutionContext`,
+    `AgentRuntimeConfiguration` (with `withDelegatedCoordinator(_:)`), and
+    `DirectSubAgentRuntime.BackendContext`;
+  - `parentAgentID` and `isDelegatedCoordinator` of
+    `DirectSubAgentRuntime.AgentSnapshot`, and `profileRole` and
+    `isCoordinator` of `DirectSubAgentRuntime.RequestedAgentPayload`;
+  - `DirectSubAgentRuntime.profileCatalogProvider`,
+    `liveProfileCatalogProvider()`, `parentProfileRole`,
+    `coordinatorPromptSections`, the `coordinatorSections:` argument of
+    `systemPrompt`, the `actingAgentID:` argument of `waitForAgents`,
+    `DirectSubAgentProfileCatalogProvider`, and
+    `DirectSubAgentRuntimeError.agentProfileRoleNotAvailableForProject`;
+  - `SessionTaskOrchestrator.delegatedCoordinatorSessionID(forRootSessionID:)`;
+  - `SystemPromptBuilder.delegatedCoordinatorHandoffSection`, the
+    `includesTaskOrchestration:` argument of `standalonePromptSections`, and the
+    `selectedAgentRole:` and `selectedAgentIsAssistant:` arguments of
+    `AgentStandaloneSystemPrompt.promptSections`.
 
 ### Fixed
 

@@ -82,17 +82,8 @@ enum ChatMemoryVerificationText {
             return .operationFailed(
                 description: "No active memory entry with ID \(id) for agent \(inline(author, limit: Bound.title))."
             )
-        case .globalGraphNotVerified:
-            return .memoryVerification(globalMemoryText)
         }
     }
-
-    /// The answer for the global memory of the Assistant, which belongs to no
-    /// checkout: it is not opened.
-    static let globalMemoryText = """
-        The global memory is not verified: it belongs to no checkout, so there are no cited paths to look up. \
-        Nothing was read or changed.
-        """
 
     // MARK: - Summary
 

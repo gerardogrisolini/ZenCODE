@@ -16,26 +16,16 @@ extension DirectSubAgentRuntime {
         let id: String
         let profile: AgentProfile
         let workingDirectory: URL
-        let note: String?
         /// The tool grant of the agent's session, resolved by
         /// ``SubAgentToolGrant/resolve(parentAllowedToolNames:parentProfileID:parentProfileName:profile:isTaskBound:)``
         /// during preparation; `nil` is unrestricted.
         let allowedToolNames: Set<String>?
-        /// For the delegated coordinator item (`coordinator: true`), what its
-        /// prompt lists for its delegation by name; `nil` for any other item.
-        let coordinatorDelegation: CoordinatorDelegation?
 
         var sessionID: String { "\(id)_session" }
     }
 
-    /// The profiles visible to a delegated coordinator's working directory
-    /// and the catalog snapshot of the batch that created it, from which its
-    /// prompt lists the profiles and bindings it delegates to by name.
-    struct CoordinatorDelegation {
-        let projectProfiles: [AgentProfile]
-        let snapshot: AgentDelegationCatalogSnapshot
-    }
-
+    /// Creates the agents of one `agent.create`.
+    ///
     /// `delegatingSessionID` is the ID of the session executing this
     /// `agent.create` (before root-room resolution); each child receives it
     /// in its ``BackendContext/delegatingSessionID``. A child created with the
@@ -44,12 +34,7 @@ extension DirectSubAgentRuntime {
     /// (``BackendContext/inheritsFeatureExposures``).
     ///
     /// Only the runtime of the root coordinator creates agents: the runtime a
-    /// sub-agent owns (``sharedChatSenderID`` set) refuses every call, since a
-    /// sub-agent's `agent.*` calls reach its coordinator's runtime through the
-    /// borrowed executor. While a delegated coordinator is active for
-    /// `rootSessionID`, the root coordinator is refused too: only that
-    /// delegate creates sub-agents, through
-    /// ``createAgents(arguments:actingCoordinator:)``.
+    /// sub-agent owns (``sharedChatSenderID`` set) refuses every call.
     public func createAgents(
         arguments: [String: JSONValue],
         workingDirectory: URL,
@@ -57,70 +42,18 @@ extension DirectSubAgentRuntime {
         rootSessionID: String = "default",
         delegatingSessionID: String? = nil
     ) async throws -> String {
-        try await createAgents(
-            arguments: arguments,
-            workingDirectory: workingDirectory,
-            parentAllowedToolNames: parentAllowedToolNames,
-            rootSessionID: rootSessionID,
-            delegatingSessionID: delegatingSessionID,
-            actingCoordinator: nil
-        )
-    }
-
-    /// The `agent.create` that the active delegated coordinator `coordinator`
-    /// forwards through the borrowed surface; the caller
-    /// (``executeBorrowedSubAgentTool(senderID:rootSessionID:toolCall:)``)
-    /// has just resolved it. Its items delegate by name, like the root's of
-    /// any role but `generic`: `coordinator` and `profileRole` are refused (see
-    /// ``validateDelegationForm(_:createsDelegatedCoordinatorOnly:)``). The
-    /// working directory resolves inside its own, the grant
-    /// derives from its profile and grant, task claims and taskless
-    /// reservations go through its session, and every created record names it
-    /// as `parentAgentID`. Its root session stays the root: room, execution
-    /// scopes, and registrations.
-    ///
-    /// The delegating session of its sub-agents is the session whose feature
-    /// exposures it reads (``AgentRecord/featureExposureSessionID``): the
-    /// root's when it inherits them, its own otherwise. A Builder it creates
-    /// exposes its features there, where the delegated coordinator sees them,
-    /// and a sub-agent with its profile under its restricted grant inherits
-    /// them from that same session.
-    func createAgents(
-        arguments: [String: JSONValue],
-        actingCoordinator coordinator: AgentRecord
-    ) async throws -> String {
-        try await createAgents(
-            arguments: arguments,
-            workingDirectory: coordinator.workingDirectory,
-            parentAllowedToolNames: coordinator.allowedToolNames,
-            rootSessionID: coordinator.rootSessionID,
-            delegatingSessionID: coordinator.featureExposureSessionID,
-            actingCoordinator: coordinator
-        )
-    }
-
-    /// Creates the agents of one `agent.create`: for the root coordinator
-    /// when `actingCoordinator` is `nil`, otherwise for that delegated
-    /// coordinator. It may stop during any await, so it is checked again just
-    /// before the taskless reservations, the task claims, and each record.
-    private func createAgents(
-        arguments: [String: JSONValue],
-        workingDirectory: URL,
-        parentAllowedToolNames: Set<String>?,
-        rootSessionID: String,
-        delegatingSessionID: String?,
-        actingCoordinator: AgentRecord?
-    ) async throws -> String {
-        // MARK: Validate
-        let payloads = try validatedCreationPayloads(
-            from: arguments,
-            rootSessionID: rootSessionID,
-            actingCoordinator: actingCoordinator
-        )
-        // The session that claims tasks and reserves taskless delegations: the
-        // delegated coordinator's own, which the orchestrator resolves to the
-        // root it owns without the supervised-root refusal.
-        let orchestratorSessionID = actingCoordinator?.sessionID ?? rootSessionID
+        // Defensive: the borrowed executor receives every `agent.*` call of a
+        // sub-agent, so reaching its own runtime means that executor is missing.
+        if let sharedChatSenderID {
+            throw SessionTaskOrchestratorError.permissionDenied(
+                "agent.create is unavailable in the own runtime of sub-agent '\(sharedChatSenderID)': "
+                    + "only its coordinator's runtime creates sub-agents."
+            )
+        }
+        let payloads = try Self.requestedAgentPayloads(from: arguments)
+        guard !payloads.isEmpty else {
+            throw DirectSubAgentRuntimeError.missingArgument("agents")
+        }
         if let taskOrchestrator,
            await taskOrchestrator.executionScope(for: rootSessionID) != nil {
             throw SessionTaskOrchestratorError.permissionDenied(
@@ -134,20 +67,12 @@ extension DirectSubAgentRuntime {
         let overviewBatchID = currentOverviewWaveID()
         let previousOverviewBatchID = latestOverviewBatchID
 
-        // The grant of every child derives from the profile of the session
-        // that delegates: the delegated coordinator's when it acts.
-        let (delegatorProfileID, delegatorProfileName) = actingCoordinator.map {
-            ($0.profileID, $0.profileName)
-        } ?? (parentProfileID, parentProfileName)
-
         // MARK: Prepare
         let prepare = {
             try self.prepareAgents(
                 payloads,
                 workingDirectory: workingDirectory,
-                parentAllowedToolNames: parentAllowedToolNames,
-                delegatorProfileID: delegatorProfileID,
-                delegatorProfileName: delegatorProfileName
+                parentAllowedToolNames: parentAllowedToolNames
             )
         }
         let prepared = if coordinatesLiveManifestReads {
@@ -157,25 +82,19 @@ extension DirectSubAgentRuntime {
         }
 
         // MARK: Materialize
-        let reservationIDs = try await reserveDelegations(
-            for: prepared,
-            rootSessionID: rootSessionID,
-            orchestratorSessionID: orchestratorSessionID,
-            parentAllowedToolNames: parentAllowedToolNames,
-            actingCoordinator: actingCoordinator
-        )
         let tasklessAgentIDs = prepared
             .filter { $0.payload.taskID == nil }
             .map(\.id)
+        let reservationIDs = try await reserveTasklessDelegationReservations(
+            count: tasklessAgentIDs.count,
+            parentAllowedToolNames: parentAllowedToolNames,
+            rootSessionID: rootSessionID
+        )
         let batch = AgentCreationBatch(
             items: prepared,
             rootSessionID: rootSessionID,
-            orchestratorSessionID: orchestratorSessionID,
             delegatingSessionID: delegatingSessionID,
             parentAllowedToolNames: parentAllowedToolNames,
-            delegatorProfileID: delegatorProfileID,
-            delegatorProfileName: delegatorProfileName,
-            actingCoordinator: actingCoordinator,
             overviewBatchID: overviewBatchID,
             reservationIDs: reservationIDs,
             reservationIDsByAgentID: Dictionary(
@@ -186,7 +105,7 @@ extension DirectSubAgentRuntime {
             responseLanguageSection: await responseLanguageSectionProvider?(rootSessionID)
         )
 
-        var progress = AgentCreationProgress(advisories: prepared.compactMap(\.note))
+        var progress = AgentCreationProgress()
         do {
             try await claimTasks(of: batch, progress: &progress)
             _ = try await sharedChat.registerCoordinator(roomID: rootSessionID)

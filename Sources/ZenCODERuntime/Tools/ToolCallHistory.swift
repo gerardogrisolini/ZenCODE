@@ -55,7 +55,7 @@ package struct ToolCallHistoryEntry: Encodable, Sendable, Equatable {
     /// session (`<agent id>_session`), never the one the operator reads.
     let sessionID: String?
     /// The root session that owns the call, kept only when it differs from
-    /// ``sessionID``: a delegated agent, nested ones included.
+    /// ``sessionID``: a delegated agent.
     let rootSessionID: String?
     let workingDirectory: String
     package let status: DirectAgentToolResult.Status
@@ -112,9 +112,9 @@ package struct ToolCallHistoryEntry: Encodable, Sendable, Equatable {
 /// owns one (the only reader of it): it keeps it for its whole life, so it
 /// survives the backend rebuilt for a model, agent, or working-directory
 /// change; the coordinator's executor and every executor of its delegated
-/// agents, nested ones included, record in it (it travels with the
-/// ``AgentRuntimeConfiguration`` of their backend), so the calls of an agent
-/// stay after the agent closed. An executor without one records nothing.
+/// agents record in it (it travels with the ``AgentRuntimeConfiguration`` of
+/// their backend), so the calls of an agent stay after the agent closed. An
+/// executor without one records nothing.
 ///
 /// A call belongs to one session (``owner(sessionID:rootSessionID:)``): the
 /// root session of its executor when it differs from the session that ran it
@@ -198,9 +198,9 @@ final class ToolCallHistory: Sendable {
     /// The session that owns a call run in `sessionID` by an executor whose
     /// root session is `rootSessionID` (the executor's
     /// `sharedChatRootSessionID`): the root when it is not blank and differs
-    /// from `sessionID`, which is the case of a delegated agent (nested or
-    /// closed alike); otherwise `sessionID`. `nil` when neither is a non-blank
-    /// ID, and the call is not kept.
+    /// from `sessionID`, which is the case of a delegated agent, closed or not;
+    /// otherwise `sessionID`. `nil` when neither is a non-blank ID, and the
+    /// call is not kept.
     static func owner(sessionID: String?, rootSessionID: String?) -> String? {
         let session = sessionID?.nilIfBlank
         if let root = rootSessionID?.nilIfBlank, root != session {

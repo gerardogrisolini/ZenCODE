@@ -626,9 +626,9 @@ until you choose.`:
 | **Stop** | The turn and the open requests |
 | **Cancel** (Esc) | Nothing: the turn goes on |
 
-When sub-agents are working (queued or running, the delegated coordinator
-included), the alert says how many (`2 sub-agents are working. The turn goes on
-until you choose.`) and asks what to stop:
+When sub-agents are working (queued or running), the alert says how many
+(`2 sub-agents are working. The turn goes on until you choose.`) and asks what
+to stop:
 
 | Button | What stops |
 | --- | --- |
@@ -878,8 +878,9 @@ stops when the app quits, and a `/voice off` is forgotten at the next launch.
 
 ## Live
 
-**Live** is a voice session that drives the other sessions of the app. You talk
-to the `Assistant` on a live model. Instead of sub-agents it has the
+**Live** is a voice session that drives the other sessions of the app, the place
+to work on several projects at once. You talk to the `Assistant` on a live
+model. Instead of sub-agents it has the
 `sessions.*` tools: it opens sessions in your projects, sends them prompts,
 reads what they write, and tells you when they finish or need you. It has no
 file or shell tools either, even when your `Assistant` profile has them: that
@@ -909,10 +910,10 @@ marks a request that waits in Live, or a turn that runs.
 
 Live works in your home folder, which does not become a [project](#projects).
 Its conversation is never saved: every start begins with an empty one, and only
-the global memory of the `Assistant` carries over. It has a composer, so you can
-also type to it. Closing the last session of the window while Live runs keeps
-the window open on Live; the window closes when Live stops, unless a session
-opened meanwhile. Closing the window stops Live.
+the memory of the home folder, the same at every start, carries over. It has a
+composer, so you can also type to it. Closing the last session of the window
+while Live runs keeps the window open on Live; the window closes when Live
+stops, unless a session opened meanwhile. Closing the window stops Live.
 
 **Full Access** applies to Live too. Live has no `/models`, `/agents`, `/tools`,
 `/sessions`, `/telegram`, or `/cron`: there they are unknown commands. Its

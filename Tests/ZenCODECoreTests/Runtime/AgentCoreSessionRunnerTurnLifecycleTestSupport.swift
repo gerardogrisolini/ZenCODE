@@ -54,7 +54,7 @@ struct TurnLifecycleFixture {
 
     /// The graph the sessions of this fixture address. Valid inside `run`.
     var graphURL: URL {
-        MemoryGraphLocation.graphURL(for: .workspace(workspace.workspaceURL.standardizedFileURL))
+        MemoryGraphLocation.graphURL(for: workspace.workspaceURL.standardizedFileURL)
     }
 
     func makeRunner() -> AgentCoreSessionRunner {

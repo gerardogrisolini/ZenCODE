@@ -11,8 +11,8 @@ import Foundation
 
 /// The check behind `/memory verify [id]`: the active entries one profile owns
 /// in a workspace graph (``MemoryAuthorScope``), against the checkout and
-/// against each other. Never the Assistant's global graph. Everything it
-/// reports is a hint to inspect, never a verdict:
+/// against each other. Everything it reports is a hint to inspect, never a
+/// verdict:
 ///
 /// - **Sources.** The paths an entry cites (``MemoryCitedPaths``) are looked up
 ///   under the workspace root, one component at a time with `attributesOfItem`
@@ -74,8 +74,6 @@ package enum MemoryVerification {
         /// No visible active entry has the id: unknown, archived and another
         /// profile's entries are not told apart.
         case notFound
-        /// The Assistant's global graph, tied to no checkout, is not opened.
-        case globalGraphNotVerified
     }
 
     package enum Kind: String, Sendable, Equatable {

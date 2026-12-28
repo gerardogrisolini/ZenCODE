@@ -77,17 +77,17 @@ public final class MemoryService: @unchecked Sendable {
     // `MemoryAuthorScope.fallbackAuthor`): it sees and changes only that
     // profile's entries, and another profile's entry is not found.
 
-    /// Journal page of the graph addressed by `target`: newest first,
+    /// Journal page of the graph of `workspaceRootURL`: newest first,
     /// skipping `offset` matching entries, narrowed by `filter`.
     public func readEntries(
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         includeArchived: Bool = false,
         offset: Int = 0,
         limit: Int,
         filter: MemoryEntryFilter = .none
     ) async throws -> [MemoryEntry] {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         return try await store
             .entries(
                 includeArchived: includeArchived,
@@ -99,10 +99,10 @@ public final class MemoryService: @unchecked Sendable {
             .map { MemoryEntry($0) }
     }
 
-    /// Ranked lookup in the graph addressed by `target`, narrowed by `filter`.
+    /// Ranked lookup in the graph of `workspaceRootURL`, narrowed by `filter`.
     public func searchEntries(
         query: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         includeArchived: Bool = false,
         limit: Int,
@@ -112,7 +112,7 @@ public final class MemoryService: @unchecked Sendable {
         guard !normalizedQuery.isEmpty else {
             throw MemoryServiceError.missingField("query")
         }
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         return try await store.search(
             query: normalizedQuery,
             includeArchived: includeArchived,
@@ -124,10 +124,10 @@ public final class MemoryService: @unchecked Sendable {
 
     public func entry(
         id: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil
     ) async throws -> MemoryEntry? {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         return try await store
             .entry(id: MemoryIdentifier.validated(id), visibility: visibility)
             .map { MemoryEntry($0) }
@@ -135,19 +135,19 @@ public final class MemoryService: @unchecked Sendable {
 
     // MARK: - Mutations
 
-    /// Writes an entry in the graph addressed by `target`; a write that
+    /// Writes an entry in the graph of `workspaceRootURL`; a write that
     /// duplicates an active entry of the same author returns that entry.
     @discardableResult
     public func writeEntry(
         content: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         category: MemoryCategory = .fact,
         tags: [String] = []
     ) async throws -> MemoryEntry {
         try await writeEntryOutcome(
             content: content,
-            target: target,
+            workspaceRootURL: workspaceRootURL,
             author: author,
             category: category,
             tags: tags
@@ -168,13 +168,13 @@ public final class MemoryService: @unchecked Sendable {
     /// therefore keeps a literal duplicate check.
     func writeEntryOutcome(
         content: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         category: MemoryCategory = .fact,
         tags: [String] = [],
         generatedTimestamp: Bool = false
     ) async throws -> MemoryWriteOutcome {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         let result = try await store.writeDetailed(
             content: content,
             category: category.engineCategory,
@@ -205,19 +205,19 @@ public final class MemoryService: @unchecked Sendable {
         )
     }
 
-    /// Replaces the content of an entry of the graph addressed by `target`.
+    /// Replaces the content of an entry of the graph of `workspaceRootURL`.
     /// The entry keeps its author.
     @discardableResult
     public func updateEntry(
         id: String,
         content: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         tags: [String]? = nil,
         updatedAt: Date = Date(),
         timeZone: TimeZone = .current
     ) async throws -> MemoryEntry {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         let entry = try await store.update(
             id: id,
             content: content,
@@ -234,10 +234,10 @@ public final class MemoryService: @unchecked Sendable {
     public func setArchived(
         _ isArchived: Bool,
         id: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil
     ) async throws -> MemoryEntry {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         let entry = try await store.setArchived(isArchived, id: id, visibility: visibility)
         Self.notifyMemoryEntriesChanged()
         return MemoryEntry(entry)
@@ -245,10 +245,10 @@ public final class MemoryService: @unchecked Sendable {
 
     public func deleteEntry(
         id: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil
     ) async throws {
-        let (store, visibility) = try await scoped(target, author: author)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
         try await store.delete(id: id, visibility: visibility)
         Self.notifyMemoryEntriesChanged()
     }
@@ -256,22 +256,18 @@ public final class MemoryService: @unchecked Sendable {
     // MARK: - Verification
 
     /// `/memory verify`: the read-only check of every active entry `author`
-    /// owns in the workspace graph addressed by `target`, against the
-    /// checkout of that workspace and against each other (see
-    /// ``MemoryVerification``). The Assistant's global graph is not verified
-    /// and not opened (``MemoryVerification/Outcome/globalGraphNotVerified``).
+    /// owns in the graph of `workspaceRootURL`, against the checkout of that
+    /// workspace and against each other (see ``MemoryVerification``).
     /// Nothing is written: no graph file, no recall maintenance, no vector.
     /// A cancelled call throws `CancellationError`.
     /// `flaggedOffset` skips that many entries with signals in the listed
     /// ones, for the further pages of `/memory verify`.
     package func verifyEntries(
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         flaggedOffset: Int = 0
     ) async throws -> MemoryVerification.Outcome {
-        guard let snapshot = try await verificationSnapshot(target, author: author) else {
-            return .globalGraphNotVerified
-        }
+        let snapshot = try await verificationSnapshot(workspaceRootURL, author: author)
         let summary = MemoryVerification.summary(
             of: snapshot.graph,
             workspaceRoot: snapshot.workspaceRoot,
@@ -284,20 +280,18 @@ public final class MemoryService: @unchecked Sendable {
     }
 
     /// `/memory verify <id>`: the check of one entry, as
-    /// ``verifyEntries(target:author:limits:)``, with the entries to
+    /// ``verifyEntries(workspaceRootURL:author:flaggedOffset:)``, with the entries to
     /// consolidate it with and those in possible conflict with it. An id no
     /// active entry of `author` has (unknown, archived, or another profile's)
     /// is ``MemoryVerification/Outcome/notFound``, whichever it is; a malformed
-    /// id throws, as ``entry(id:target:author:)`` does.
+    /// id throws, as ``entry(id:workspaceRootURL:author:)`` does.
     package func verifyEntry(
         id: String,
-        target: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil
     ) async throws -> MemoryVerification.Outcome {
         let identifier = try MemoryIdentifier.validated(id)
-        guard let snapshot = try await verificationSnapshot(target, author: author) else {
-            return .globalGraphNotVerified
-        }
+        let snapshot = try await verificationSnapshot(workspaceRootURL, author: author)
         let entry = MemoryVerification.entry(
             id: identifier,
             in: snapshot.graph,
@@ -309,39 +303,37 @@ public final class MemoryService: @unchecked Sendable {
         return entry.map { .entry($0) } ?? .notFound
     }
 
-    /// The snapshot `author` sees of the workspace graph of `target`, and the
-    /// root of that workspace; `nil` for the global graph, which is not opened.
+    /// The snapshot `author` sees of the graph of `workspaceRootURL`, and the
+    /// root of that workspace.
     private func verificationSnapshot(
-        _ target: MemoryGraphTarget?,
+        _ workspaceRootURL: URL?,
         author: String?
-    ) async throws -> (graph: MemoryGraph, workspaceRoot: URL)? {
-        guard case .workspace(let workspaceRoot)? = target else {
-            guard target != nil else {
-                throw MemoryServiceError.scopeUnavailable("project")
-            }
-            return nil
+    ) async throws -> (graph: MemoryGraph, workspaceRoot: URL) {
+        guard let workspaceRootURL else {
+            throw MemoryServiceError.scopeUnavailable("project")
         }
-        let (store, visibility) = try await scoped(target, author: author)
-        return (try await store.verificationSnapshot(visibility: visibility), workspaceRoot)
+        let (store, visibility) = try await scoped(workspaceRootURL, author: author)
+        return (try await store.verificationSnapshot(visibility: visibility), workspaceRootURL)
     }
 
     // MARK: - Store resolution
 
-    /// The store of `target` and the scope `author` works in there.
+    /// The store of the graph of `workspaceRootURL` and the scope `author`
+    /// works in there.
     private func scoped(
-        _ target: MemoryGraphTarget?,
+        _ workspaceRootURL: URL?,
         author: String?
     ) async throws -> (store: MemoryGraphStore, visibility: MemoryAuthorScope) {
-        guard let target else {
+        guard let workspaceRootURL else {
             throw MemoryServiceError.scopeUnavailable("project")
         }
         let store = try await MemoryGraphStoreRegistry.shared.store(
             graphURL: MemoryGraphLocation.graphURL(
-                for: target,
+                for: workspaceRootURL,
                 fileManager: fileManager
             )
         )
-        return (store, MemoryAuthorScope(profileName: author, graphTarget: target))
+        return (store, MemoryAuthorScope(profileName: author))
     }
 
     // MARK: - Journal metadata

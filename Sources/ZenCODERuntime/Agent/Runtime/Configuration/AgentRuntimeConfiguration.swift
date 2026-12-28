@@ -211,10 +211,7 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// inherit the coordinator's effective session allowlist.
     public private(set) var profileID: String?
     public private(set) var profileName: String?
-    /// Role of the selected profile; with ``profileID`` it tells whether the
-    /// session is the Assistant's
-    /// (``AgentProfileStore/isAssistant(profileID:role:)``). `nil` when no
-    /// profile is selected.
+    /// Role of the selected profile; `nil` when no profile is selected.
     public private(set) var profileRole: AgentProfileRole?
     /// ID of the session that delegated this sub-agent with `agent.create`,
     /// projected into the child's ``ToolExecutionContext``; `nil` for a
@@ -224,10 +221,6 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// ``delegatingSessionID``, projected into the child's
     /// ``ToolExecutionContext``; `false` for a top-level session.
     public private(set) var inheritsFeatureExposures: Bool
-    /// Whether this sub-agent is the delegated coordinator of its root session
-    /// (`coordinator: true` of `agent.create`), projected into the child's
-    /// ``ToolExecutionContext``; `false` for any other session.
-    public private(set) var isDelegatedCoordinator: Bool
     /// The session's feature runtime, which a backend factory must reuse when
     /// it builds a backend. Reusing it keeps the feature processes (and the
     /// connections they hold, such as one the user had to authorize) alive
@@ -241,7 +234,7 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// rebuilt for a model, agent, or working-directory change keeps the calls
     /// already recorded. The configuration of every delegated agent descends
     /// from its parent's (`applyingSubAgentBackendContext(_:)`), so the history
-    /// reaches the executors of the agents too, nested ones included.
+    /// reaches the executors of the agents too.
     private(set) var toolCallHistory: ToolCallHistory?
 
     /// Where the background jobs of a backend built from this configuration are
@@ -267,7 +260,6 @@ public struct AgentRuntimeConfiguration: Sendable {
         profileRole: AgentProfileRole? = nil,
         delegatingSessionID: String? = nil,
         inheritsFeatureExposures: Bool = false,
-        isDelegatedCoordinator: Bool = false,
         swiftFeatureRuntime: SwiftFeatureRuntime? = nil
     ) {
         self.modelID = modelID?.nilIfBlank
@@ -288,7 +280,6 @@ public struct AgentRuntimeConfiguration: Sendable {
         self.profileRole = profileRole
         self.delegatingSessionID = delegatingSessionID?.nilIfBlank
         self.inheritsFeatureExposures = inheritsFeatureExposures
-        self.isDelegatedCoordinator = isDelegatedCoordinator
         self.swiftFeatureRuntime = swiftFeatureRuntime
     }
 
@@ -372,21 +363,12 @@ public struct AgentRuntimeConfiguration: Sendable {
         }
     }
 
-    /// This configuration for the delegated coordinator of its root session
-    /// (see ``isDelegatedCoordinator``), or, with `false`, for any other
-    /// session.
-    public func withDelegatedCoordinator(
-        _ isDelegatedCoordinator: Bool
-    ) -> AgentRuntimeConfiguration {
-        renormalized { $0.isDelegatedCoordinator = isDelegatedCoordinator }
-    }
-
     /// The identity a backend built from this configuration attaches to the
     /// tool executions of its executor: the agent and profile identity, the
-    /// delegating session, and the flags that shape what the executor offers
-    /// (``inheritsFeatureExposures``, ``isDelegatedCoordinator``). `modelID` is
-    /// the one the backend runs, which each backend resolves from its own
-    /// provider; `isSubAgent` says whether the backend serves a sub-agent.
+    /// delegating session, and whether its feature exposures are inherited
+    /// (``inheritsFeatureExposures``). `modelID` is the one the backend runs,
+    /// which each backend resolves from its own provider; `isSubAgent` says
+    /// whether the backend serves a sub-agent.
     func toolExecutionContext(
         modelID: String?,
         isSubAgent: Bool
@@ -400,8 +382,7 @@ public struct AgentRuntimeConfiguration: Sendable {
             modelID: modelID,
             isSubAgent: isSubAgent,
             delegatingSessionID: delegatingSessionID,
-            inheritsFeatureExposures: inheritsFeatureExposures,
-            isDelegatedCoordinator: isDelegatedCoordinator
+            inheritsFeatureExposures: inheritsFeatureExposures
         )
     }
 
@@ -429,7 +410,6 @@ public struct AgentRuntimeConfiguration: Sendable {
             profileRole: copy.profileRole,
             delegatingSessionID: copy.delegatingSessionID,
             inheritsFeatureExposures: copy.inheritsFeatureExposures,
-            isDelegatedCoordinator: copy.isDelegatedCoordinator,
             swiftFeatureRuntime: copy.swiftFeatureRuntime
         )
         result.toolCallHistory = copy.toolCallHistory

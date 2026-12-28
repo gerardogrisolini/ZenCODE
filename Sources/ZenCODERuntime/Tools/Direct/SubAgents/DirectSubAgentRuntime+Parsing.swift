@@ -15,8 +15,6 @@ private struct RequestedAgentPayloadSignature: Equatable {
     let prompt: String?
     let modelID: String?
     let workingDirectory: String?
-    let profileRole: AgentProfileRole?
-    let isCoordinator: Bool
 
     init(_ payload: DirectSubAgentRuntime.RequestedAgentPayload) {
         name = payload.name
@@ -25,8 +23,6 @@ private struct RequestedAgentPayloadSignature: Equatable {
         prompt = payload.prompt
         modelID = payload.requestedModelID?.lowercased()
         workingDirectory = payload.workingDirectory
-        profileRole = payload.profileRole
-        isCoordinator = payload.isCoordinator
     }
 }
 
@@ -139,55 +135,8 @@ extension DirectSubAgentRuntime {
                 ["workingDirectory", "working_directory"],
                 field: "workingDirectory",
                 in: object
-            ),
-            profileRole: try resolvedAgentProfileRole(in: object),
-            coordinator: try resolvedAgentCoordinator(in: object)
+            )
         )
-    }
-
-    /// Parses `coordinator` with ``firstBool(_:in:)``, like the other boolean
-    /// arguments of the sub-agent tools: a boolean, a string such as `true`,
-    /// `1`, `yes`, `false`, `0`, `no`, or a number (nonzero is true). An absent
-    /// key is `false`; a present key that ``firstBool(_:in:)`` cannot interpret
-    /// (`null`, an array, an object, any other string) is rejected so the flag
-    /// that grants the delegated coordinator role never falls back to `false`
-    /// silently. An empty or blank string (`"coordinator": ""`) is one of
-    /// those: it is rejected, not read as `false`.
-    private static func resolvedAgentCoordinator(
-        in arguments: [String: JSONValue]
-    ) throws -> Bool {
-        guard arguments["coordinator"] != nil else {
-            return false
-        }
-        guard let coordinator = firstBool(["coordinator"], in: arguments) else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create coordinator must be a boolean"
-            )
-        }
-        return coordinator
-    }
-
-    /// Parses `profileRole` (or `profile_role`) into one of the fixed
-    /// ``AgentProfileRole`` cases. Matching is case-insensitive; unknown values
-    /// are rejected so a typo cannot silently fall back to another role.
-    private static func resolvedAgentProfileRole(
-        in arguments: [String: JSONValue]
-    ) throws -> AgentProfileRole? {
-        guard let value = try resolvedAgentString(
-            ["profileRole", "profile_role"],
-            field: "profileRole",
-            in: arguments,
-            comparisonKey: { $0.lowercased() }
-        ) else {
-            return nil
-        }
-        guard let role = AgentProfileRole(rawValue: value.lowercased()) else {
-            throw DirectSubAgentRuntimeError.invalidArgument(
-                "agent.create profileRole must be one of: "
-                    + AgentProfileRole.allowedValuesDescription
-            )
-        }
-        return role
     }
 
     /// Resolves the canonical `agents` batch and its legacy `items` alias
@@ -254,19 +203,11 @@ extension DirectSubAgentRuntime {
             "taskID", "task_id",
             "prompt", "message", "initialPrompt", "initial_prompt",
             "model", "modelID", "model_id",
-            "profileRole", "profile_role",
             "workingDirectory", "working_directory",
-            "coordinator",
         ]
         for key in rootKeys {
             guard let value = arguments[key] else {
                 continue
-            }
-            // `coordinator` is a boolean, not a string: whatever value it
-            // carries (even false or null) is an item field misplaced at the
-            // root of a batch call.
-            if key == "coordinator" {
-                return true
             }
             guard let string = stringValue(from: value) else {
                 throw DirectSubAgentRuntimeError.invalidArgument(

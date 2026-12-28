@@ -35,17 +35,13 @@ extension SessionTaskOrchestrator {
     /// and a failure cannot erase the last saved version of any of them. Each
     /// draft follows the `savePlanDraft` rules; two drafts that share a
     /// normalized plan ID are rejected. An empty batch returns `[]` without
-    /// committing. Snapshots are returned in the order of `drafts`. A root
-    /// session supervised by a delegated coordinator may still save drafts as
-    /// new or non-current graphs, but rewriting the current graph (the
-    /// coordinator's work) is refused with the supervised-root denial.
+    /// committing. Snapshots are returned in the order of `drafts`.
     @discardableResult
     public func savePlanDrafts(
         _ drafts: [SavedPlanDraft],
         sessionID rawSessionID: String
     ) throws -> [TaskGraphSnapshot] {
-        let access = try ownerAccess(rawSessionID)
-        let sessionID = access.sessionID
+        let sessionID = try requireRootAccess(rawSessionID)
         guard !drafts.isEmpty else {
             return []
         }
@@ -70,10 +66,6 @@ extension SessionTaskOrchestrator {
             let records = try makeTaskRecords(draft.tasks, existingTasks: [], now: now)
             var graph: TaskGraphSnapshot
             if let existing = sessionState.graphs[graphID] {
-                if let coordinatorSessionID = access.supervisingCoordinatorSessionID,
-                   sessionState.currentGraphID == graphID {
-                    throw Self.supervisedRootDenied(coordinatorSessionID: coordinatorSessionID)
-                }
                 guard existing.source.planID == graphID,
                       existing.state != .active,
                       !existing.hasActiveAttempt else {

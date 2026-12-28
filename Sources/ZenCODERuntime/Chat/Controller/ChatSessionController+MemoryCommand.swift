@@ -60,23 +60,21 @@ extension ChatSessionController {
         }
     }
 
-    /// The graph `/memory` reads for the selected agent and the author it
-    /// reads as, which every form of the command shares
-    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``): the
-    /// Assistant's global graph, otherwise the workspace graph of the working
-    /// directory, and the name of the selected agent (without one, the author
-    /// of a session without a profile). `author` is that name as the memory
-    /// records it, for the texts.
-    private func memoryCommandScope() -> (target: MemoryGraphTarget, agentName: String?, author: String) {
-        let target = MemoryGraphTarget.forSession(agent: selection.agent, workingDirectory: workingDirectory)
+    /// The graph `/memory` reads and the author it reads as, which every form
+    /// of the command shares: the graph of the working directory, and the name
+    /// of the selected agent (without one, the author of a session without a
+    /// profile). `author` is that name as the memory records it, for the texts.
+    private func memoryCommandScope() -> (workspaceRootURL: URL, agentName: String?, author: String) {
         let agentName = selection.agent?.name
-        return (target, agentName, MemoryAuthorScope(profileName: agentName, graphTarget: target).author)
+        return (
+            workingDirectory.standardizedFileURL,
+            agentName,
+            MemoryAuthorScope(profileName: agentName).author
+        )
     }
 
-    /// `/memory`: the newest entries of the selected agent in its memory graph
-    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``: the
-    /// Assistant's global graph, otherwise the workspace graph of the working
-    /// directory), archived ones included and marked, as an
+    /// `/memory`: the newest entries of the selected agent in the memory graph
+    /// of the working directory, archived ones included and marked, as an
     /// index of titles, IDs, tags, and dates (``ChatMemoryIndex``): the entries
     /// the terminal's panel lists. It reads through
     /// ``MemoryService`` as the agent's own `memory.read` does, so the author
@@ -88,7 +86,7 @@ extension ChatSessionController {
         do {
             // One entry more than the page tells whether the journal goes on.
             let page = try await MemoryService().readEntries(
-                target: scope.target,
+                workspaceRootURL: scope.workspaceRootURL,
                 author: scope.agentName,
                 includeArchived: true,
                 offset: 0,
@@ -108,11 +106,11 @@ extension ChatSessionController {
 
     /// `/memory verify [id|page <n>]`: the read-only check of the selected
     /// agent's active entries in its memory graph, or of the one with `id`,
-    /// through ``MemoryService/verifyEntries(target:author:flaggedOffset:)``
-    /// and ``MemoryService/verifyEntry(id:target:author:)``, on the graph and
-    /// as the author `/memory` reads (``memoryCommandScope()``): another
-    /// agent's entries are neither checked nor named, the global memory of the
-    /// Assistant is not opened, and nothing is written, embedded, or recalled.
+    /// through ``MemoryService/verifyEntries(workspaceRootURL:author:flaggedOffset:)``
+    /// and ``MemoryService/verifyEntry(id:workspaceRootURL:author:)``, on the
+    /// graph and as the author `/memory` reads (``memoryCommandScope()``):
+    /// another agent's entries are neither checked nor named, and nothing is
+    /// written, embedded, or recalled.
     /// `id` is the ID as it was typed, in any case; `page` (from 1, without an
     /// `id`) lists one page of the entries with signals.
     ///
@@ -129,10 +127,14 @@ extension ChatSessionController {
             let service = MemoryService()
             let outcome: MemoryVerification.Outcome
             if let id {
-                outcome = try await service.verifyEntry(id: id, target: scope.target, author: scope.agentName)
+                outcome = try await service.verifyEntry(
+                    id: id,
+                    workspaceRootURL: scope.workspaceRootURL,
+                    author: scope.agentName
+                )
             } else {
                 outcome = try await service.verifyEntries(
-                    target: scope.target,
+                    workspaceRootURL: scope.workspaceRootURL,
                     author: scope.agentName,
                     flaggedOffset: page.map { ChatMemoryVerificationText.pageOffset($0) } ?? 0
                 )

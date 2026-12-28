@@ -71,7 +71,7 @@ struct ChatPublicAPITests {
             #expect(try await memory.page(offset: 0, limit: 30) == ChatMemoryPage(entries: [], hasMore: false))
             let written = try await MemoryService().writeEntry(
                 content: "Summary: Public API memory note\nState: Written by the host test",
-                target: .workspace(memory.workspace),
+                workspaceRootURL: memory.workspace,
                 author: memory.author
             )
             let memoryPage = try await memory.page(offset: 0, limit: 30)

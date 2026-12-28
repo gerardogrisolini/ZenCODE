@@ -75,13 +75,13 @@ extension AgentCoreSessionRunner {
         // so the engine records no maintenance for it.
         let recall = Task(name: "Automatic memory recall") { [
             sessionID = configuration.sessionID,
-            graphTarget = configuration.memoryGraphTarget,
+            workspaceRootURL = configuration.workingDirectory.standardizedFileURL,
             author = configuration.agentName,
             registry = memoryGraphStoreRegistry
         ] in
             await MemoryTurnCoordinator.shared.memoryBlock(
                 sessionID: sessionID,
-                graphTarget: graphTarget,
+                workspaceRootURL: workspaceRootURL,
                 prompt: prompt,
                 author: author,
                 registry: registry
@@ -142,14 +142,6 @@ extension AgentCoreSessionRunner {
         let sessionGeneration = currentSessionGeneration(for: configuration.sessionID)
         let learningPermit = memoryLearningPermits[configuration.sessionID] ?? MemoryLearningPermit()
         memoryLearningPermits[configuration.sessionID] = learningPermit
-        // Only a workspace graph learns automatically. Evidence for the global
-        // graph would be discarded by `consolidateMemory`, so it is not recorded.
-        let learnsFromTurn: Bool
-        if case .workspace = configuration.memoryGraphTarget {
-            learnsFromTurn = true
-        } else {
-            learnsFromTurn = false
-        }
         let learningLedger = MemoryLearningLedger(workspace: configuration.workingDirectory, prompt: prompt)
         let initialSnapshot = await backend.snapshotSession(id: configuration.sessionID)
             ?? AgentRuntimeSessionSnapshot(configuration: configuration)
@@ -208,9 +200,7 @@ extension AgentCoreSessionRunner {
                                 attachments: attachments,
                                 onEvent: { event in
                                     await turnRecorder.record(event)
-                                    if learnsFromTurn {
-                                        await learningLedger.record(event)
-                                    }
+                                    await learningLedger.record(event)
                                     if case let .toolCallStarted(toolCall) = event {
                                         await onToolWillExecute?(toolCall)
                                     }
@@ -238,7 +228,7 @@ extension AgentCoreSessionRunner {
             // has returned, as background work tracked for the session, with
             // the ledger, permit, and evidence of this turn. It is best effort:
             // errors are only logged and the response is never altered.
-            if mayWriteMemory && learnsFromTurn && !Task.isCancelled {
+            if mayWriteMemory && !Task.isCancelled {
                 let authorize = authorizeTool ?? defaultToolAuthorizationHandler
                 startMemoryConsolidation(sessionID: configuration.sessionID) { [self] in
                     await self.consolidateMemory(ledger: learningLedger, permit: learningPermit, event: promptID,

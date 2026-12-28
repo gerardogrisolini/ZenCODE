@@ -68,7 +68,7 @@ extension MemoryServiceTests {
                 try await MemoryTool.executeAsync(
                     ToolRequest(name: toolName, arguments: Self.projectArguments(for: toolName)),
                     context: MemoryToolContext(
-                        graphTarget: .workspace(workspace.workspaceURL),
+                        workspaceRootURL: workspace.workspaceURL,
                         author: "Generic"
                     ),
                     memoryService: MemoryService()
@@ -100,13 +100,13 @@ extension MemoryServiceTests {
             let service = MemoryService()
             let written = try await service.writeEntry(
                 content: "Summary: a null project reads the working directory's memory.",
-                target: .workspace(workspace.workspaceURL),
+                workspaceRootURL: workspace.workspaceURL,
                 author: "Generic"
             )
             let output = try await MemoryTool.executeAsync(
                 ToolRequest(name: "memory.read", arguments: ["project": .null]),
                 context: MemoryToolContext(
-                    graphTarget: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     author: "Generic"
                 ),
                 memoryService: service

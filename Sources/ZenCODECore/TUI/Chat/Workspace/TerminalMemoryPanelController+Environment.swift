@@ -151,12 +151,12 @@ extension TerminalMemoryPanelController {
         /// entries open and again right before every write. Without it the
         /// panel is read-only.
         var permissions: @ChatSessionActor () async -> Actions = { [] }
-        /// What the panel writes through (``memoryOperations(service:workspace:author:graphTarget:)``);
+        /// What the panel writes through (``memoryOperations(workspace:author:)``);
         /// `nil`: the panel is read-only.
         var operations: Operations? = nil
         /// Searches the memory for the query of the list's search: the entries
         /// found, most relevant first, as `ChatMemoryBrowser.search(_:)` finds
-        /// them (``memorySearch(service:workspace:author:graphTarget:)``, the
+        /// them (``memorySearch(workspace:author:)``, the
         /// search of `memory.search`). The list shows those the panel read
         /// (``listedRecords``). Called off the session actor,
         /// `ChatMemorySearchQuery.typingDelay` after the last key that changed

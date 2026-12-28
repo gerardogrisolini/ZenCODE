@@ -10,18 +10,18 @@ import ToolCore
 import ZenCODERuntime
 
 /// The delegated agents of a root session as its client knows them: each is a
-/// child session, of the root or of the delegated coordinator that created it.
+/// child session of the root.
 ///
 /// A value of the root's incarnation. It writes nothing: every change adds the
 /// messages the client is owed to one queue, in the order they must be read,
 /// and the one writer of the session's sub-agents takes them from there (see
 /// `ZenCODEACPBridge+ChildSessions.swift`). What the queue guarantees:
 ///
-/// - a child is announced, after its parent, before anything that names it;
+/// - a child is announced before anything that names it;
 /// - what made a turn start comes before its `running`, and its text and its
 ///   calls come before its `idle`;
-/// - a state of a child is followed at once by its mirror in the parent, and by
-///   the state of the parent when that lists it, before any later state;
+/// - a state of a child is followed at once by its mirror in the root, before
+///   any later state;
 /// - the client can cancel what a child does until its agent is gone.
 ///
 /// ACP v1 has less to say: no `state_update`, so the parent alone tells what a
@@ -52,13 +52,11 @@ struct ACPChildSessions: Sendable {
     let rootSessionID: String
     private let protocolVersion: ACPProtocolVersion
     private(set) var children: [String: ACPChildSession] = [:]
-    /// The agents with a child session in the order they were created: a parent
-    /// comes before its children.
+    /// The agents with a child session in the order they were created.
     private(set) var agentIDs: [String] = []
     /// The agents that stay in the rows of the root session as long as they
-    /// live: their parent or their directory is not known, or they were over
-    /// before the client could hear of them. And the ones whose session is
-    /// forgotten.
+    /// live: their directory is not known, or they were over before the client
+    /// could hear of them. And the ones whose session is forgotten.
     private var unexposedAgentIDs = Set<String>()
     /// The ones of those that are over.
     private var goneAgentIDs = Set<String>()
@@ -150,16 +148,10 @@ struct ACPChildSessions: Sendable {
 
     /// The children of the root that run in the background, all of them already
     /// announced.
-    var backgroundSessions: [ACPSessionActivity.BackgroundSession] { backgroundSessions(of: nil) }
-
-    private func backgroundSessions(of parentAgentID: String?) -> [ACPSessionActivity.BackgroundSession] {
+    var backgroundSessions: [ACPSessionActivity.BackgroundSession] {
         agentIDs.compactMap { children[$0] }
-            .filter { $0.parentAgentID == parentAgentID && !$0.activity.isQuiet }
+            .filter { !$0.activity.isQuiet }
             .map { .init(id: $0.id, agentID: $0.agentID) }
-    }
-
-    func parentSessionID(of child: ACPChildSession) -> String {
-        child.parentAgentID.flatMap { children[$0]?.id } ?? rootSessionID
     }
 
     // MARK: - Writing
@@ -175,24 +167,17 @@ struct ACPChildSessions: Sendable {
         messages.append(.update(update, sessionID: sessionID))
     }
 
-    /// Reports the state of the child, then its mirror in the parent, and then
-    /// the parent's own when its background changed with it.
+    /// Reports the state of the child, and then its mirror in the root.
     private mutating func reportState(of agentID: String) {
         guard protocolVersion == .v2 else {
             if let state = children[agentID]?.tellForegroundState(), let child = children[agentID] {
-                write(ACPChildSession.update(of: child.id, ["state": .object(state)]), to: parentSessionID(of: child))
+                write(ACPChildSession.update(of: child.id, ["state": .object(state)]), to: rootSessionID)
             }
             return
         }
         guard let child = children[agentID] else { return }
         write(child.activity.update, to: child.id)
-        write(ACPChildSession.update(of: child.id, ["state": .object(child.activity.snapshot)]),
-              to: parentSessionID(of: child))
-        guard let parentAgentID = child.parentAgentID else { return }
-        let sessions = backgroundSessions(of: parentAgentID)
-        if children[parentAgentID]?.activity.setBackgroundSessions(sessions) == true {
-            reportState(of: parentAgentID)
-        }
+        write(ACPChildSession.update(of: child.id, ["state": .object(child.activity.snapshot)]), to: rootSessionID)
     }
 
     /// Announces the child again as it is now, with `state` if any, and says how
@@ -200,7 +185,7 @@ struct ACPChildSessions: Sendable {
     mutating func announceAgain(_ agentID: String, state: [String: JSONValue]? = nil) {
         guard var fields = children[agentID]?.tellCurrentAnnouncement(), let child = children[agentID] else { return }
         fields["state"] = state.map(JSONValue.object)
-        write(ACPChildSession.update(of: child.id, fields), to: parentSessionID(of: child))
+        write(ACPChildSession.update(of: child.id, fields), to: rootSessionID)
         if let configuration = child.configuration {
             write(configuration, to: child.id)
         }
@@ -219,8 +204,8 @@ struct ACPChildSessions: Sendable {
     /// the others, and ends the turns the snapshots say are over.
     ///
     /// Where an agent is shown is decided by the first snapshot that has it, for
-    /// good. Nothing is guessed: an agent whose parent or directory is not known
-    /// is not announced at all. `isComplete` tells that `snapshots` is the next
+    /// good. Nothing is guessed: an agent whose directory is not known is not
+    /// announced at all. `isComplete` tells that `snapshots` is the next
     /// element of the runtime's ordered stream: only then a missing agent is
     /// gone, besides `goneAgentIDs`, which the caller knows to be. One that was not
     /// closed first was interrupted: its backend shut down.
@@ -253,8 +238,7 @@ struct ACPChildSessions: Sendable {
 
     private mutating func register(_ snapshot: DirectSubAgentRuntime.AgentSnapshot) {
         guard snapshot.status != .closed,
-              let workingDirectory = ACPChildSession.workingDirectory(of: snapshot),
-              snapshot.parentAgentID.map({ children[$0] != nil }) ?? true else {
+              let workingDirectory = ACPChildSession.workingDirectory(of: snapshot) else {
             unexposedAgentIDs.insert(snapshot.id)
             if snapshot.status == .closed { goneAgentIDs.insert(snapshot.id) }
             return
@@ -276,7 +260,7 @@ struct ACPChildSessions: Sendable {
             by: snapshot, taskTitle: taskTitle, modelNames: modelNames
         ), let child = children[snapshot.id] else { return }
         if !changes.announcement.isEmpty {
-            write(ACPChildSession.update(of: child.id, changes.announcement), to: parentSessionID(of: child))
+            write(ACPChildSession.update(of: child.id, changes.announcement), to: rootSessionID)
         }
         if changes.configurationDidChange, let configuration = child.configuration {
             write(configuration, to: child.id)
@@ -316,17 +300,14 @@ struct ACPChildSessions: Sendable {
         closedAgentIDs.append(agentID)
         messages.append(.withdrawRequests(sessionID: child.id, forGood: true))
         endTurn(of: agentID, stop: stop)
-        write(ACPChildSession.update(of: child.id, changes), to: parentSessionID(of: child))
+        write(ACPChildSession.update(of: child.id, changes), to: rootSessionID)
     }
 
     /// Keeps the last ``maximumClosedSessions`` agents that are gone. One whose
-    /// processes still run, or whose own agents have a session, stays.
+    /// processes still run stays.
     private mutating func forgetOldestClosed() {
         while closedAgentIDs.count > Self.maximumClosedSessions,
-              let index = closedAgentIDs.firstIndex(where: { agentID in
-                  children[agentID]?.activity.isQuiet == true
-                      && !children.values.contains { $0.parentAgentID == agentID }
-              }) {
+              let index = closedAgentIDs.firstIndex(where: { children[$0]?.activity.isQuiet == true }) {
             let agentID = closedAgentIDs.remove(at: index)
             agentIDs.removeAll { $0 == agentID }
             unexposedAgentIDs.insert(agentID)
@@ -351,7 +332,7 @@ struct ACPChildSessions: Sendable {
         guard let child = children[agentID], !child.isClosed else { return }
         switch prompt {
         case let .assignment(text):
-            receive(text, id: messageID, from: parentSessionID(of: child), agentID: agentID)
+            receive(text, id: messageID, from: rootSessionID, agentID: agentID)
         case let .direct(text):
             receive(text, id: messageID, from: nil, agentID: agentID)
         case .sharedChat:
@@ -413,20 +394,16 @@ struct ACPChildSessions: Sendable {
     // MARK: - Tool calls
 
     /// Presents the start of the call `callID` of the turn, as `creation`
-    /// describes it with the id it is given. `awaitedAgentIDs` are the agents it
-    /// waits for, which are not in the background meanwhile.
+    /// describes it with the id it is given.
     mutating func startToolCall(
         _ callID: String,
         agentID: String,
-        awaiting awaitedAgentIDs: Set<String>? = nil,
         creation: (_ id: String) -> JSONValue
     ) {
         guard let child = children[agentID], child.isRunning,
               let id = children[agentID]?.toolCalls.start(callID) else { return }
         write(creation(id), to: child.id)
-        updateTurn(of: agentID) { child in
-            child.activity.setAwaitedAgentIDs(awaitedAgentIDs, by: id)
-        }
+        updateTurn(of: agentID)
     }
 
     /// Presents the end of the call `callID`, after its `creation` when the
@@ -443,19 +420,17 @@ struct ACPChildSessions: Sendable {
             write(creation(call.id), to: child.id)
         }
         write(completion(call.id), to: child.id)
-        updateTurn(of: agentID) { child in
-            child.activity.setAwaitedAgentIDs(nil, by: call.id)
-        }
+        updateTurn(of: agentID)
     }
 
     /// Applies `change` to the child, decides again whether its turn waits for
-    /// the user, and reports the state when either changed it.
-    private mutating func updateTurn(of agentID: String, _ change: (inout ACPChildSession) -> Bool) {
+    /// the user, and reports the state when that changed.
+    private mutating func updateTurn(of agentID: String, _ change: (inout ACPChildSession) -> Void = { _ in }) {
         guard var child = children[agentID] else { return }
-        let didChange = change(&child)
+        change(&child)
         let didChangeBlock = child.activity.updateBlock(unfinishedToolCallIDs: child.toolCalls.openIDs)
         children[agentID] = child
-        if didChange || didChangeBlock {
+        if didChangeBlock {
             reportState(of: agentID)
         }
     }
@@ -474,7 +449,6 @@ struct ACPChildSessions: Sendable {
         guard let id = openToolCallID(of: callID, agentID: agentID) else { return }
         updateTurn(of: agentID) { child in
             child.activity.willAskPermission(toolCallID: id)
-            return false
         }
     }
 
@@ -487,7 +461,6 @@ struct ACPChildSessions: Sendable {
         }
         updateTurn(of: agentID) { child in
             child.activity.didAskPermission(toolCallID: id, isAllowed: isAllowed)
-            return false
         }
     }
 

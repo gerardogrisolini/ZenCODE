@@ -128,7 +128,7 @@ extension ZenCODESetupRunner {
                 item,
                 policy: policy,
                 heading: items.count > 1
-                    ? "[\(index + 1)/\(items.count)] \(memoryGraphDisplayName(item))"
+                    ? "[\(index + 1)/\(items.count)] \(item.directoryName)"
                     : nil
             )
         }
@@ -162,7 +162,7 @@ extension ZenCODESetupRunner {
             help: "The current graph is first copied to \(backupPath) and its vectors to \(backup.vectors.lastPathComponent) (replacing any previous copy); the cleanup is one atomic transaction."
         ) else {
             AgentOutput.standardError.writeString(
-                heading == nil ? "Cleanup cancelled.\n\n" : "Skipped \(memoryGraphDisplayName(item)).\n\n"
+                heading == nil ? "Cleanup cancelled.\n\n" : "Skipped \(item.directoryName).\n\n"
             )
             return
         }
@@ -177,13 +177,12 @@ extension ZenCODESetupRunner {
         AgentOutput.standardError.writeString(summary + "\n")
     }
 
-    /// Deletes the whole memory directory of the other projects, and of the
-    /// Assistant's global graph, among `items`, after one explicit
-    /// confirmation naming the exact paths. No copy is kept. The current
-    /// project's directory is never deleted: it is in use.
+    /// Deletes the whole memory directory of the other projects among `items`,
+    /// after one explicit confirmation naming the exact paths. No copy is kept.
+    /// The current project's directory is never deleted: it is in use.
     private static func runMemoryFolderDeletion(_ items: [MemoryGraphInventoryItem]) async throws {
         let targets = items.filter { !$0.isCurrent }
-        guard let first = targets.first else {
+        guard !targets.isEmpty else {
             return
         }
         let directoryLines = targets.map { "  \($0.directoryURL.path)" }.joined(separator: "\n")
@@ -199,7 +198,7 @@ extension ZenCODESetupRunner {
             """
         )
         let question = targets.count == 1
-            ? (first.isGlobal ? "Delete the Assistant's memory folder?" : "Delete this project's memory folder?")
+            ? "Delete this project's memory folder?"
             : "Delete these \(targets.count) memory folders?"
         guard try promptYesNo(question, defaultValue: false) else {
             AgentOutput.standardError.writeString("Deletion cancelled.\n\n")

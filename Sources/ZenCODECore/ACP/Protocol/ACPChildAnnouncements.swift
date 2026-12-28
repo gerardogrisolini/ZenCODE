@@ -13,10 +13,9 @@ import ToolCore
 /// replay the turn it runs.
 ///
 /// A client that loads or resumes the root forgets its children, so each has to be
-/// announced again, after its parent, before anything that names it. Whoever
-/// writes for a child cannot know that a resume came first, but the writer sees
-/// every message in its final order: ``messages(for:of:)`` puts the missing
-/// announcements before it.
+/// announced again before anything that names it. Whoever writes for a child
+/// cannot know that a resume came first, but the writer sees every message in its
+/// final order: ``messages(for:of:)`` puts the missing announcements before it.
 ///
 /// A resume that replays the history begins with the children
 /// (``replay(unansweredIDs:)``).
@@ -51,8 +50,7 @@ struct ACPChildAnnouncements: Sendable {
     }
 
     private var children: [String: Child] = [:]
-    /// The children in the order they were announced: a parent comes before its
-    /// own.
+    /// The children in the order they were announced.
     private var ids: [String] = []
     /// The children announced since the client last forgot them.
     private var knownIDs = Set<String>()
@@ -189,7 +187,6 @@ struct ACPChildAnnouncements: Sendable {
 
     private mutating func announce(_ id: String, in messages: inout [Message]) {
         guard !knownIDs.contains(id), let child = children[id] else { return }
-        announce(child.parentID, in: &messages)
         messages.append((child.parentID, .object(child.fields)))
         knownIDs.insert(id)
         mark(id, in: &messages)

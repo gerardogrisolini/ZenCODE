@@ -98,13 +98,11 @@ extension DirectSubAgentRuntime {
     ///   stay in the bounded mailbox and are drained when the queue has capacity
     ///   again (re-armed from ``nextWork(for:)`` when the agent goes idle).
     ///
-    /// An agent that can no longer take a prompt is skipped, before and after
-    /// every drain (``acceptsSharedChatPrompts(_:)``): a closed agent, and a
-    /// failed delegated coordinator, whose role ended. Its mailbox is left
-    /// untouched instead of being drained into a prompt that `queuePrompt`
+    /// A closed agent is skipped, before and after every drain: its mailbox is
+    /// left untouched instead of being drained into a prompt that `queuePrompt`
     /// would refuse, and its `latestError` keeps the reason it stopped.
     func drainSharedChatMailbox(for agentID: String) async {
-        guard let agent = agents[agentID], Self.acceptsSharedChatPrompts(agent) else {
+        guard let agent = agents[agentID], agent.status != .closed else {
             return
         }
         // A running turn owns its mailbox through DirectToolExecutor. Leaving
@@ -124,8 +122,8 @@ extension DirectSubAgentRuntime {
         }
         while true {
             // Re-check liveness on every iteration: the agent may have been
-            // closed, or its role ended, between two drain calls.
-            guard let current = agents[agentID], Self.acceptsSharedChatPrompts(current) else { return }
+            // closed between two drain calls.
+            guard let current = agents[agentID], current.status != .closed else { return }
             // Queueing the previous batch may already have started the agent.
             // Preserve any remaining mailbox entries for that active turn's
             // next tool boundary rather than creating a delayed second turn.
@@ -153,49 +151,14 @@ extension DirectSubAgentRuntime {
                     origin: .sharedChat
                 )
             } catch {
-                // An agent stopped during the drain keeps the error it
+                // An agent closed during the drain keeps the error it
                 // stopped with.
-                mutateAgent(agentID, where: Self.acceptsSharedChatPrompts) { current in
+                mutateAgent(agentID, where: { $0.status != .closed }) { current in
                     current.latestError = "Unable to deliver shared-chat message: \(error.localizedDescription)"
                     current.updatedAt = .now
                 }
                 return
             }
         }
-    }
-
-    /// Whether `agent` can still take a shared-chat prompt: it is not closed,
-    /// and it is not a failed delegated coordinator, whose role ended
-    /// (``isEndedDelegatedCoordinator(_:)``).
-    static func acceptsSharedChatPrompts(_ agent: AgentRecord) -> Bool {
-        agent.status != .closed && !isEndedDelegatedCoordinator(agent)
-    }
-
-    /// Whether a message from `senderID` is a coordinator message: the root
-    /// coordinator's (`nil`), or that of the active delegated coordinator of
-    /// `rootSessionID`.
-    func sendsAsCoordinator(senderID: String?, rootSessionID: String) -> Bool {
-        guard let senderID else {
-            return true
-        }
-        return activeDelegatedCoordinator(rootSessionID: rootSessionID)?.id == senderID
-    }
-
-    /// The ID of the active delegated coordinator of `rootSessionID` when
-    /// `senderID` is one of its sub-agents (the agents it created, whose
-    /// ``AgentRecord/parentAgentID`` is its ID); otherwise `nil`: the root's own
-    /// agents, the delegated coordinator itself, and every agent once the
-    /// delegate is closed or failed. They all keep the root as coordinator.
-    func delegatedCoordinatorID(
-        supervising senderID: String?,
-        rootSessionID: String
-    ) -> String? {
-        guard let senderID,
-              let parentAgentID = agents[senderID]?.parentAgentID,
-              let coordinator = activeDelegatedCoordinator(rootSessionID: rootSessionID),
-              coordinator.id == parentAgentID else {
-            return nil
-        }
-        return coordinator.id
     }
 }

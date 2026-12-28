@@ -9,9 +9,10 @@ import Foundation
 import ToolCore
 
 public struct MemoryToolContext: Sendable {
-    /// The graph every memory tool addresses; `nil` when none is available, in
-    /// which case the tools fail with `scopeUnavailable`.
-    public let graphTarget: MemoryGraphTarget?
+    /// The working directory whose graph every memory tool addresses; `nil`
+    /// when none is available, in which case the tools fail with
+    /// `scopeUnavailable`.
+    public let workspaceRootURL: URL?
     /// The `name` of the executing agent profile, `nil` without one: the tools
     /// see and change only that profile's entries, and new entries carry it
     /// (see `MemoryAuthorScope`).
@@ -20,12 +21,12 @@ public struct MemoryToolContext: Sendable {
     public let currentTimeZone: TimeZone
 
     public init(
-        graphTarget: MemoryGraphTarget?,
+        workspaceRootURL: URL?,
         author: String? = nil,
         currentDate: Date = Date(),
         currentTimeZone: TimeZone = .current
     ) {
-        self.graphTarget = graphTarget
+        self.workspaceRootURL = workspaceRootURL
         self.author = author
         self.currentDate = currentDate
         self.currentTimeZone = currentTimeZone
@@ -116,7 +117,7 @@ public enum MemoryTool {
 
         // One extra entry tells whether the journal continues past this page.
         let page = try await memoryService.readEntries(
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author,
             includeArchived: includeArchived,
             offset: offset,
@@ -167,7 +168,7 @@ public enum MemoryTool {
 
         let entries = try await memoryService.searchEntries(
             query: query,
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author,
             includeArchived: includeArchived,
             limit: limit,
@@ -202,7 +203,7 @@ public enum MemoryTool {
         }
         guard let entry = try await memoryService.entry(
             id: rawIdentifier,
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author
         ) else {
             throw MemoryServiceError.entryNotFound(rawIdentifier)
@@ -239,7 +240,7 @@ public enum MemoryTool {
         )
         let outcome = try await memoryService.writeEntryOutcome(
             content: stamped.content,
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author,
             category: category,
             tags: tags,
@@ -340,7 +341,7 @@ public enum MemoryTool {
         let entry = try await memoryService.updateEntry(
             id: rawIdentifier,
             content: content,
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author,
             tags: tags,
             updatedAt: context.currentDate,
@@ -372,7 +373,7 @@ public enum MemoryTool {
         let entry = try await memoryService.setArchived(
             isArchived,
             id: entryID,
-            target: context.graphTarget,
+            workspaceRootURL: context.workspaceRootURL,
             author: context.author
         )
 

@@ -25,20 +25,19 @@ extension ACPChildSessions {
     }
 
     /// Announces every current child again, as it is and with what the client can
-    /// send for it, a parent before its children.
+    /// send for it.
     mutating func repeatAnnouncements() {
         for agentID in currentAgentIDs {
             announceAgain(agentID)
         }
     }
 
-    /// Reports the state of every current child again, a child before the parent
-    /// that can list it.
+    /// Reports the state of every current child again, the newest first.
     mutating func repeatStates() {
         for child in currentAgentIDs.reversed().compactMap({ children[$0] }) {
             write(child.activity.update, to: child.id)
             write(ACPChildSession.update(of: child.id, ["state": .object(child.activity.snapshot)]),
-                  to: parentSessionID(of: child))
+                  to: rootSessionID)
         }
     }
 

@@ -116,12 +116,6 @@ actor BatchRecordingBackend: InertAgentBackend {
         record("events")
     }
 
-    func updateSubAgentResponseLanguageSectionProvider(
-        _: DirectSubAgentResponseLanguageSectionProvider?
-    ) {
-        record("language")
-    }
-
     func installTaskOrchestrator(_ orchestrator: SessionTaskOrchestrator) async {
         record("orchestrator")
         await probe.onOrchestratorInstall?("\(agentID)_session", orchestrator)

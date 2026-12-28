@@ -384,6 +384,87 @@ struct SessionTaskOrchestratorTests {
         #expect(TaskPresentation.overallPercent(of: tasks) == 70)
     }
 
+    @Test
+    func scopedSessionKeepsItsLimitsOnTheRootGraph() async throws {
+        let orchestrator = try await makeTwoTaskGraph()
+        let claim = try #require(try await orchestrator.claimTasks(
+            sessionID: "session",
+            claims: [TaskClaim(taskID: "a", agentID: "worker")]
+        ).first)
+        let scope = TaskExecutionScope(
+            rootSessionID: "session", graphID: claim.graphID,
+            taskID: claim.taskID, attemptID: claim.attemptID
+        )
+        await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
+            "A delegated execution session must differ from its root session."
+        )) {
+            try await orchestrator.registerExecutionScope(executionSessionID: "session", scope: scope)
+        }
+        try await orchestrator.registerExecutionScope(executionSessionID: "worker", scope: scope)
+
+        #expect(try await orchestrator.listTasks(sessionID: "worker").map(\.task.id) == ["a"])
+        _ = try await orchestrator.updateTask(
+            sessionID: "worker", taskID: "a", update: TaskUpdate(output: "progress")
+        )
+        await #expect(throws: SessionTaskOrchestratorError.permissionDenied(
+            "A delegated sub-agent may only append progress output to its own attempt."
+        )) {
+            _ = try await orchestrator.updateTask(
+                sessionID: "worker", taskID: "a", update: TaskUpdate(title: "Hijacked")
+            )
+        }
+        #expect(try await orchestrator.completeAttempt(
+            sessionID: "worker", taskID: "a", attemptID: claim.attemptID,
+            output: "A done", requiresValidation: false
+        ))
+        #expect(try await orchestrator.task(sessionID: "session", taskID: "a").task.status == .completed)
+    }
+
+    /// The runtime ends the attempts of its agents with the root session ID.
+    @Test
+    func theEndOfAnAttemptDecidesTheStatusOfItsTask() async throws {
+        let orchestrator = SessionTaskOrchestrator()
+        let taskIDs = ["running", "completed", "failed", "cancelled", "interrupted"]
+        _ = try await orchestrator.createGraph(
+            sessionID: "session", id: "graph", source: .manual, state: .active,
+            tasks: taskIDs.map { TaskDefinition(id: $0, title: $0.capitalized) }
+        )
+        let receipts = try await orchestrator.claimTasks(
+            sessionID: "session",
+            claims: taskIDs.map { TaskClaim(taskID: $0, agentID: "agent-\($0)") }
+        )
+        let attempts = Dictionary(uniqueKeysWithValues: receipts.map { ($0.taskID, $0.attemptID) })
+        for taskID in taskIDs {
+            #expect(try await orchestrator.markAttemptRunning(
+                sessionID: "session", taskID: taskID, attemptID: try #require(attempts[taskID])
+            ))
+        }
+        #expect(try await orchestrator.completeAttempt(
+            sessionID: "session", taskID: "completed", attemptID: try #require(attempts["completed"]),
+            output: "done", requiresValidation: false
+        ))
+        #expect(try await orchestrator.failAttempt(
+            sessionID: "session", taskID: "failed", attemptID: try #require(attempts["failed"]),
+            error: "boom"
+        ))
+        #expect(try await orchestrator.cancelAttempt(
+            sessionID: "session", taskID: "cancelled", attemptID: try #require(attempts["cancelled"])
+        ))
+        #expect(try await orchestrator.interruptAttempt(
+            sessionID: "session", taskID: "interrupted", attemptID: try #require(attempts["interrupted"])
+        ))
+
+        let statuses = Dictionary(uniqueKeysWithValues: try await orchestrator
+            .listTasks(sessionID: "session").map { ($0.task.id, $0.task.status) })
+        #expect(statuses == [
+            "running": .inProgress,
+            "completed": .completed,
+            "failed": .failed,
+            "cancelled": .cancelled,
+            "interrupted": .blocked,
+        ])
+    }
+
     /// The checkpoint is a property list encoded from `SessionTaskGraphCheckpoint`;
     /// its top-level keys are the persisted format a future change must not alter
     /// silently. The set of keys holds for this state: optional fields that are

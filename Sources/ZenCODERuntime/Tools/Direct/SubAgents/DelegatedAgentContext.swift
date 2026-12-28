@@ -11,7 +11,7 @@ import Foundation
 /// without a parameter that names it, such as the client's text file system.
 ///
 /// The work loop of the agent binds it around the one `sendPrompt` of a turn,
-/// so a nested agent replaces the identity of the one that created it. It is
+/// replacing the identity of an agent whose message started that turn. It is
 /// `nil` in a turn of the root session.
 package enum DelegatedAgentContext {
     @TaskLocal package static var agentID: String?

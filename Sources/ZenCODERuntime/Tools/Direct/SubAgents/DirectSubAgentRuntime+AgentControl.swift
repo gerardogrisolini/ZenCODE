@@ -34,9 +34,6 @@ extension DirectSubAgentRuntime {
             guard agent.status != .closed else {
                 throw DirectSubAgentRuntimeError.agentClosed(agent.name)
             }
-            guard !Self.isEndedDelegatedCoordinator(agent) else {
-                throw Self.endedDelegatedCoordinatorDenial(agent)
-            }
             guard await canReceiveMessages(agent) else {
                 throw SessionTaskOrchestratorError.permissionDenied(
                     "This delegated sub-agent's task attempt is no longer active "
@@ -47,23 +44,6 @@ extension DirectSubAgentRuntime {
                 )
             }
         }
-    }
-
-    /// True for a delegated coordinator that failed: its failure ends its
-    /// role, closing its sub-agents and shutting its backend down, so unlike
-    /// an ordinary agent without a task it cannot be reactivated by a message.
-    static func isEndedDelegatedCoordinator(_ agent: AgentRecord) -> Bool {
-        agent.isDelegatedCoordinator && agent.status == .failed
-    }
-
-    /// The denial for a message or prompt addressed to the failed delegated
-    /// coordinator `agent` (see ``isEndedDelegatedCoordinator(_:)``).
-    static func endedDelegatedCoordinatorDenial(_ agent: AgentRecord) -> SessionTaskOrchestratorError {
-        .permissionDenied(
-            "Delegated coordinator '\(agent.name)' (\(agent.id)) failed and its role ended, "
-                + "so it cannot be reactivated: create a new delegated coordinator with "
-                + "agent.create coordinator: true if needed."
-        )
     }
 
     func hasActiveTaskAttempt(_ agent: AgentRecord) async -> Bool {
@@ -137,18 +117,9 @@ extension DirectSubAgentRuntime {
     /// else. The mailbox is only probed, never drained: the caller's executor
     /// delivers the batch inline in this same tool result. A nil `roomID`
     /// keeps the original completion/timeout-only behaviour.
-    ///
-    /// `actingAgentID` is the delegated coordinator whose `agent.wait` the
-    /// borrowed surface forwards. The calling participant is then that agent,
-    /// and the wait considers only the sub-agents it created
-    /// (``delegatedSubAgents(of:)``): an identifier naming any other agent,
-    /// the coordinator itself included, is ignored here, after
-    /// ``executeBorrowedSubAgentTool(senderID:rootSessionID:toolCall:)`` has
-    /// already refused it as `agent.close` does.
     public func waitForAgents(
         arguments: [String: JSONValue],
-        roomID: String? = nil,
-        actingAgentID: String? = nil
+        roomID: String? = nil
     ) async -> String {
         let requestedTimeout = Self.firstNumber(
             ["timeoutSeconds", "timeout_seconds", "timeout"],
@@ -162,17 +133,13 @@ extension DirectSubAgentRuntime {
             5
         )
         let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
-        let targetIDs = if let actingAgentID {
-            Self.waitTargetIDs(arguments: arguments, in: delegatedSubAgents(of: actingAgentID))
-        } else {
-            resolveWaitTargetIDs(arguments: arguments)
-        }
+        let targetIDs = resolveWaitTargetIDs(arguments: arguments)
         guard !targetIDs.isEmpty else {
             return "No active delegated sub-agents."
         }
         let mailboxParticipantID = roomID.map {
             AgentSharedChat.mailboxParticipantID(
-                senderID: actingAgentID ?? sharedChatSenderID,
+                senderID: sharedChatSenderID,
                 roomID: $0
             )
         }
@@ -228,100 +195,23 @@ extension DirectSubAgentRuntime {
     static let liveChatMessagesWaitingNotice =
         "Live chat messages are waiting for you; reply with agent.message, then call agent.wait again."
 
+    /// Closes the most recent agent assigned to `taskID` in `rootSessionID`
+    /// that is still working (pending) or in standby.
     @discardableResult
     public func closeAgentAssigned(
         to taskID: String,
         rootSessionID: String
     ) async -> Bool {
-        guard let agent = latestOpenAgentAssigned(
-            to: taskID,
-            rootSessionID: rootSessionID,
-            in: agents
-        ) else {
-            return false
-        }
-        return await closeAgent(id: agent.id)
-    }
-
-    /// The most recent agent of `registry` assigned to `taskID` in
-    /// `rootSessionID` that is still working (pending) or in standby.
-    func latestOpenAgentAssigned(
-        to taskID: String,
-        rootSessionID: String,
-        in registry: [String: AgentRecord]
-    ) -> AgentRecord? {
-        registry.values
-            .filter { agent in
+        guard let agent = agents.values
+            .filter({ agent in
                 agent.rootSessionID == rootSessionID
                     && agent.taskID == taskID
                     && (agent.status.isPending || agent.status == .standby)
-            }
-            .max(by: { $0.createdAt < $1.createdAt })
-    }
-
-    /// `agent.close` forwarded by the delegated coordinator `coordinator`,
-    /// which closes only the sub-agents it created
-    /// (``delegatedSubAgents(of:)``), each with ``closeAgent(arguments:)``,
-    /// whose output it returns and whose error it throws (a task attempt that
-    /// cannot be cancelled is reported once the sub-agent is closed):
-    /// - when `rawArguments` hold only `taskID` (or `task_id`), its most
-    ///   recent pending or standby sub-agent assigned to that task, as
-    ///   ``closeAgentAssigned(to:rootSessionID:)`` does for the root; without
-    ///   one it reports that nothing was closed, without an error;
-    /// - when `arguments` name an agent, that sub-agent: an agent it did not
-    ///   create, itself included, is refused with an `invalidArgument`
-    ///   (``delegatedSubAgentID(matching:coordinator:toolName:)``), and an
-    ///   unknown one with `agentNotFound`;
-    /// - otherwise its only sub-agent that is not closed; with none or more
-    ///   than one the target is ambiguous and `missingArgument("id")` is
-    ///   thrown, as for the root.
-    func closeDelegatedSubAgent(
-        arguments: [String: JSONValue],
-        rawArguments: [String: JSONValue],
-        coordinator: AgentRecord
-    ) async throws -> String {
-        let targetID: String?
-        if let taskID = Self.taskIDOnlyCloseRequest(rawArguments) {
-            guard let agent = latestOpenAgentAssigned(
-                to: taskID,
-                rootSessionID: coordinator.rootSessionID,
-                in: delegatedSubAgents(of: coordinator.id)
-            ) else {
-                return "No pending or standby sub-agent of yours is assigned to task '\(taskID)': "
-                    + "nothing to close."
-            }
-            targetID = agent.id
-        } else if let identifier = Self.requestedAgentIdentifiers(from: arguments).first {
-            guard let id = try delegatedSubAgentID(
-                matching: identifier,
-                coordinator: coordinator,
-                toolName: "agent.close"
-            ) else {
-                throw DirectSubAgentRuntimeError.agentNotFound(identifier)
-            }
-            targetID = id
-        } else {
-            let openSubAgents = delegatedSubAgents(of: coordinator.id).values
-                .filter { $0.status != .closed }
-            targetID = openSubAgents.count == 1 ? openSubAgents.first?.id : nil
+            })
+            .max(by: { $0.createdAt < $1.createdAt }) else {
+            return false
         }
-        guard let targetID else {
-            throw DirectSubAgentRuntimeError.missingArgument("id")
-        }
-        return try await closeAgent(arguments: ["id": .string(targetID)])
-    }
-
-    /// The task ID of an `agent.close` whose raw arguments hold only `taskID`
-    /// or `task_id` (or both), with a non-blank value; `nil` otherwise.
-    static func taskIDOnlyCloseRequest(_ rawArguments: [String: JSONValue]) -> String? {
-        let taskIDKeys: Set<String> = ["taskID", "task_id"]
-        guard !rawArguments.isEmpty,
-              Set(rawArguments.keys).isSubset(of: taskIDKeys) else {
-            return nil
-        }
-        return firstString(["taskID", "task_id"], in: rawArguments)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfBlank
+        return await closeAgent(id: agent.id)
     }
 
     @discardableResult
@@ -333,16 +223,12 @@ extension DirectSubAgentRuntime {
         let targetIDs = agents.values
             .filter { $0.rootSessionID == rootSessionID && $0.status != .closed }
             .map(\.id)
-        // Every agent stops in this one actor turn, the delegated coordinator
-        // included: once it is closed it can create no further sub-agent (the
-        // forwarded `agent.create` re-checks it), so the agents stopped here
-        // are all of its sub-agents.
+        // Every agent stops in this one actor turn, before any backend ends.
         var interruptions: [(
             agent: AgentRecord,
             isStandby: Bool,
             runTask: Task<Void, Never>?,
-            releasedReservation: (rootSessionID: String, reservationID: UUID)?,
-            endsCoordination: Bool
+            releasedReservation: (rootSessionID: String, reservationID: UUID)?
         )] = []
         for id in targetIDs {
             guard let interruption = mutateAgent(id, { agent in
@@ -354,14 +240,12 @@ extension DirectSubAgentRuntime {
                 agent.latestError = "Delegated execution interrupted with its root session."
                 agent.prepareForTerminalRetention()
                 agent.updatedAt = .now
-                let endsCoordination = takeOverCoordinationEnd(of: &agent)
                 let releasedReservation = takeTasklessDelegationReservation(from: &agent)
                 return (
                     agent: agent,
                     isStandby: isStandby,
                     runTask: runTask,
-                    releasedReservation: releasedReservation,
-                    endsCoordination: endsCoordination
+                    releasedReservation: releasedReservation
                 )
             }) else {
                 continue
@@ -369,16 +253,7 @@ extension DirectSubAgentRuntime {
             interruptions.append(interruption)
         }
 
-        // The delegated coordinator stops working at once, but ends last, as
-        // on every exit: its sub-agents end while its backend still runs, its
-        // backend shuts down after theirs, and its session is unregistered
-        // only after its own backend.
-        for interruption in interruptions where interruption.agent.isDelegatedCoordinator {
-            interruption.runTask?.cancel()
-        }
-        let orderedInterruptions = interruptions.filter { !$0.agent.isDelegatedCoordinator }
-            + interruptions.filter(\.agent.isDelegatedCoordinator)
-        for interruption in orderedInterruptions {
+        for interruption in interruptions {
             let agent = interruption.agent
             if let taskID = agent.taskID,
                let attemptID = agent.taskAttemptID,
@@ -406,14 +281,8 @@ extension DirectSubAgentRuntime {
                 )
             }
             interruption.runTask?.cancel()
-            await endBackendAndSession(of: agent, endsCoordination: interruption.endsCoordination)
+            await endBackendAndSession(of: agent)
             await releaseTasklessDelegationReservation(interruption.releasedReservation)
-        }
-        // A delegated coordinator whose end another exit took over (it failed
-        // just before): the root session ends only once that end is complete.
-        for interruption in interruptions
-        where interruption.agent.isDelegatedCoordinator && !interruption.endsCoordination {
-            _ = await awaitDelegatedCoordinationEnd(of: interruption.agent.id)
         }
         stopStandbyReaperIfIdle()
         pruneTerminalAgentRecords()

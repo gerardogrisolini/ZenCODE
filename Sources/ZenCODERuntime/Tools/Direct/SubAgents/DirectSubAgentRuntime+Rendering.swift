@@ -43,60 +43,8 @@ extension DirectSubAgentRuntime {
         .map { "`\($0)`" }
         .joined(separator: ", ")
 
-    /// The line that tells a delegated coordinator (a sub-agent created with
-    /// `agent.create` `coordinator: true`) what it is: it owns the session task
-    /// graph, including the one the session already had when it was created,
-    /// and delegates by name, like any coordinator, while the session that
-    /// created it supervises it. It follows the `Shared chat` line, which it
-    /// qualifies: the `coordinator` that line names is that supervising
-    /// session.
-    static let delegatedCoordinatorRoleLine = "Delegated coordinator: you are the delegated coordinator of this session. You own its task graph, and you create, wait for, and close sub-agents. A task graph the session already has is yours too: read it with tasks.list and assign its runnable tasks with agent.create and taskID before you create another. The session that created you supervises you and is reachable with agent.message to=\"coordinator\". Before you end a turn, wait for your own sub-agents with agent.wait: once the turn ends you stay idle until a message arrives in the chat."
-
-    /// The prompt sections a delegated coordinator reads, in the order
-    /// ``systemPrompt(name:taskID:taskAttemptID:allowedToolNames:selectedProfile:workingDirectory:responseLanguageSection:coordinatorSections:)``
-    /// appends them: the task workflow policy, the collaboration policy, and
-    /// the roster of the profiles it delegates to by name, as a root session
-    /// of its project reads them. A section is left out when the tool grant
-    /// (`allowedToolNames`) cannot use it; `nil` grants everything.
-    ///
-    /// - Parameter projectProfiles: The profiles visible to the coordinator's
-    ///   working directory, which is where it delegates. With none, the
-    ///   notice that no profile is associated with the project replaces the
-    ///   roster. The response language is not a section here: it stays the
-    ///   `responseLanguageSection` of `systemPrompt`.
-    /// - Parameter snapshot: The catalog snapshot of the batch that created
-    ///   the coordinator, from which the roster lists the bindings.
-    public static func coordinatorPromptSections(
-        allowedToolNames: Set<String>?,
-        projectProfiles: [AgentProfile],
-        snapshot: AgentDelegationCatalogSnapshot
-    ) -> [String] {
-        let delegationSection = projectProfiles.isEmpty
-            ? SystemPromptBuilder.noProjectAgentsSection(allowedToolNames: allowedToolNames)
-            : SystemPromptBuilder.delegatableAgentsSection(
-                agents: projectProfiles,
-                allowedToolNames: allowedToolNames,
-                snapshot: snapshot
-            )
-        return [
-            SystemPromptBuilder.taskOrchestrationSection(allowedToolNames: allowedToolNames),
-            SystemPromptBuilder.collaborationSection(allowedToolNames: allowedToolNames),
-            delegationSection
-        ].compactMap { $0 }
-    }
-
     /// - Parameter responseLanguageSection: The coordinator's locked
     ///   response-language section; `nil` keeps the generic rule.
-    /// - Parameter coordinatorSections: Makes the sub-agent a delegated
-    ///   coordinator (see ``delegatedCoordinatorRoleLine``) when it has no
-    ///   `taskID`: the role line follows the `Shared chat` line and precedes
-    ///   the working-directory section, and the sections (see
-    ///   ``coordinatorPromptSections(allowedToolNames:projectProfiles:snapshot:)``)
-    ///   follow that section in the order received, ahead of the Builder
-    ///   workflow and of the profile section, which stays last. They come
-    ///   after the working directory because the roster refers to "your
-    ///   working directory". `nil` (the default) leaves the prompt
-    ///   unchanged, as does a `taskID`: a task-bound agent never coordinates.
     public static func systemPrompt(
         name: String,
         taskID: String? = nil,
@@ -104,8 +52,7 @@ extension DirectSubAgentRuntime {
         allowedToolNames: Set<String>? = nil,
         selectedProfile: AgentProfile? = nil,
         workingDirectory: URL? = nil,
-        responseLanguageSection: String? = nil,
-        coordinatorSections: [String]? = nil
+        responseLanguageSection: String? = nil
     ) -> String {
         var lines = [
             "You are ZenCODE delegated sub-agent \(name).",
@@ -125,21 +72,10 @@ extension DirectSubAgentRuntime {
             lines.append("After your turn completes you remain in standby while the task graph is active: you can receive and reply to messages from the coordinator and peers in the chat, but you cannot mutate the task graph or resume implementation. For new implementation work the coordinator will open a new attempt.")
         }
         lines.append("Shared chat: when you hit an ambiguity, a decision outside your brief, or a conflict with it, stop and ask with agent.message to=\"coordinator\" and awaitReply=true, and do not proceed on assumptions until the reply arrives. Do not use the chat for progress reports. Unless your role or profile defines its own protocol for questions, follow this rule.")
-        // A delegated coordinator (never a task-bound agent) learns its role
-        // right after the chat rule it qualifies.
-        let delegatedCoordinatorSections = taskID == nil ? coordinatorSections : nil
-        if delegatedCoordinatorSections != nil {
-            lines.append(delegatedCoordinatorRoleLine)
-        }
         // Only an explicit `agent.create` workingDirectory is announced; an
         // inherited directory leaves the prompt unchanged.
         if let workingDirectory {
             lines.append(SystemPromptBuilder.workingDirectorySection(path: workingDirectory.path))
-        }
-        for section in delegatedCoordinatorSections ?? [] {
-            if let section = section.nilIfBlank {
-                lines.append(section)
-            }
         }
         // A Builder delegated by another agent has no operator at its
         // prompt: it gets the whole workflow, right before its
@@ -158,12 +94,8 @@ extension DirectSubAgentRuntime {
 
     /// Renders one summary line per agent, in order:
     /// `- <id> name=<name> status=<status> pending=<bool>`, then, each one only
-    /// when present, ` profile=<name>`, ` coordinator=true` (a delegated
-    /// coordinator), ` parent=<agent id>` (an agent created by another agent),
-    /// ` task=<id>`, ` attempt=<n>`, ` model=<id>`, and ` tool=<name>`. The
-    /// identity fields (profile, coordinator, parent) come before the work
-    /// fields; an ordinary agent, with neither coordinator nor parent, renders
-    /// exactly as it always has.
+    /// when present, ` profile=<name>`, ` task=<id>`, ` attempt=<n>`,
+    /// ` model=<id>`, and ` tool=<name>`.
     public static func renderSnapshots(
         _ snapshots: [AgentSnapshot],
         includeLatestOutput: Bool = false
@@ -177,12 +109,6 @@ extension DirectSubAgentRuntime {
             var summary = "- \(snapshot.id) name=\(snapshot.name) status=\(snapshot.status.rawValue) pending=\(snapshot.pending)"
             if let profileName = snapshot.profileName?.nilIfBlank {
                 summary += " profile=\(profileName)"
-            }
-            if snapshot.isDelegatedCoordinator {
-                summary += " coordinator=true"
-            }
-            if let parentAgentID = snapshot.parentAgentID?.nilIfBlank {
-                summary += " parent=\(parentAgentID)"
             }
             if let taskID = snapshot.taskID?.nilIfBlank {
                 summary += " task=\(taskID)"

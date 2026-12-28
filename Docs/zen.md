@@ -1273,8 +1273,8 @@ it stops the turn. With no sub-agent of the session working, a card asks
 | `S` | The turn |
 | `C` (Cancel), `Esc`, or `Ctrl+D` | Nothing: the turn goes on |
 
-When sub-agents of the session are working (queued or running, the delegated
-coordinator included), the card says how many and asks what to stop:
+When sub-agents of the session are working (queued or running), the card says
+how many and asks what to stop:
 
 | Key | What stops |
 | --- | --- |
@@ -1623,8 +1623,7 @@ code, descriptions, and underlying errors, four levels deep and four wide at
 most). The limits of the texts count characters, not bytes. Nothing of the
 output of a call that succeeded is kept. A delegated agent runs in a private
 session of its own (`<agent id>_session`), so its calls are kept under the root
-session that owns it, however deeply the agent is nested and even after it
-ended.
+session that owns it, even after it ended.
 
 The history lives only in the running process: it is never written to disk or
 to the system log, and it is gone when `zen` exits. It lasts as long as the
@@ -1639,7 +1638,7 @@ system log (Unified Logging, syslog, or the systemd journal).
 from oldest to newest, with focus on the newest call at the bottom. It starts
 no graphical viewer and reads only memory, so the panel opens at once. The
 panel is scoped to the session it opens from: it lists the session's own calls
-and those of its sub-agents (nested ones included, whether or not they have
+and those of its sub-agents (whether or not they have
 ended), never the calls of another session, nor a global history. The root
 prevails: a call whose root session is another session is never shown, even if
 it ran in this session. A session without calls gets the message "no tool
@@ -3101,19 +3100,17 @@ differs as follows.
   `auth/status`. There is no client file system: ZenCODE reads and writes files on disk, and does not see what the
   editor has not saved. Audio prompts are refused.
 - **Sub-agents.** Each sub-agent is a child session, which a `subagent_update` of
-  its parent announces with its name, its profile and task, and its directory.
-  The parent is the session, or the delegated coordinator that created the agent.
-  The child shows what the agent does as the session shows what the main agent
-  does: the messages it receives, its text and reasoning as they are written,
-  every tool call with its diffs, its permission requests, the processes it
-  starts, its context use, its model, and its state, which the parent repeats. A
-  sub-agent that gets more work goes on in the same child session. The client can
-  watch it and cancel what it does (see **Cancel and close**): a prompt with
+  its parent, the session, announces with its name, its profile and task, and its
+  directory. The child shows what the agent does as the session shows what the
+  main agent does: the messages it receives, its text and reasoning as they are
+  written, every tool call with its diffs, its permission requests, the processes
+  it starts, its context use, its model, and its state, which the parent repeats.
+  A sub-agent that gets more work goes on in the same child session. The client
+  can watch it and cancel what it does (see **Cancel and close**): a prompt with
   `@handle` is the way to write to it. The session itself keeps one tool-call row
   for each execution, with a link to the child and the final answer. While Telegram drives the session, the tool calls of the
   sub-agents and their permission requests are in the chat, not in the child. A
-  sub-agent whose parent or directory ZenCODE cannot tell is only a row, as in
-  v1.
+  sub-agent whose directory ZenCODE cannot tell is only a row, as in v1.
 - **Prompts wait their turn.** A prompt is never refused because the session is
   busy with another prompt, a turn from Telegram, or a reconfiguration: it
   waits, and prompts run in the order they arrived. `session/prompt` is
@@ -3173,8 +3170,7 @@ differs as follows.
   `cancelled` or `failed`. The `background` list names what goes on without the
   turn: the rows and the child sessions of the sub-agents it created that still
   work, except while the turn waits for them with `agent.wait`, and the terminals
-  of the processes its agent left running. The list of a delegated coordinator
-  names the sub-agents that one created.
+  of the processes its agent left running.
 - **Background processes.** A process that `local.exec` starts with
   `background: true` is a terminal the client shows and can stop, in the session
   of the agent that started it: that of a sub-agent is in its child session. The
@@ -3207,9 +3203,8 @@ differs as follows.
   `cancelled`, the ones that had ended keep their status, and the child is `idle`
   with `cancelled`. A sub-agent without a task then takes the next message in the
   same child session. One that works on a task is closed, and its task becomes
-  `cancelled`; so is a delegated coordinator, with the sub-agents it created. The
-  `capabilities` of a sub-agent that is closed are `{}`. A cancellation that
-  arrives when the turn has already ended changes nothing.
+  `cancelled`. The `capabilities` of a sub-agent that is closed are `{}`. A
+  cancellation that arrives when the turn has already ended changes nothing.
   `session/close` also answers the waiting prompts with `-32800`, reports `idle`
   with `cancelled` if a turn was running, withdraws the permission requests of the
   sub-agents, stops them and the background processes of the session, and then

@@ -13,10 +13,7 @@ extension AgentCoreSessionRunner {
         sessionGeneration: SessionGeneration?,
         authorize: AgentToolAuthorizationHandler?
     ) async {
-        // Automatic learning writes only a workspace graph, from the evidence
-        // of the session's working directory; the Assistant's global graph is
-        // written by its memory tools alone.
-        guard case .workspace(let workspaceRootURL) = configuration.memoryGraphTarget else { return }
+        let workspaceRootURL = configuration.workingDirectory.standardizedFileURL
         guard permit.canPropose, !Task.isCancelled,
               isCurrentBackendGeneration(generation),
               isCurrentSessionGeneration(sessionGeneration, for: configuration.sessionID) else { return }
@@ -29,10 +26,7 @@ extension AgentCoreSessionRunner {
             // The writer works as the session's profile: it is shown, and
             // deduplicates against, only that profile's entries, and what it
             // writes carries the profile's name.
-            let visibility = MemoryAuthorScope(
-                profileName: configuration.agentName,
-                graphTarget: .workspace(workspaceRootURL)
-            )
+            let visibility = MemoryAuthorScope(profileName: configuration.agentName)
             guard let snapshot = try await store.learningSnapshot(
                 query: evidence.map { $0.location + " " + $0.detail }.joined(separator: " "),
                 visibility: visibility

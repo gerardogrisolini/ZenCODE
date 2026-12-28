@@ -180,23 +180,10 @@ extension ZenCODEACPBridge {
         func creation(id: String) -> JSONValue {
             Self.toolCallUpdate(Self.toolCallCreateUpdate(for: toolCall, workingDirectory: workspace), id: id)
         }
-        var awaitedAgentIDs: Set<String>?
-        if DirectSubAgentRuntime.canonicalSubAgentToolName(for: toolCall.name) == "agent.wait" {
-            // Read also when the wait ends, as for the session's own agent
-            // (`foregroundToolCallDidChange`). A delegated coordinator waits
-            // only for the agents it created.
-            let agents = await refreshSubAgentRows(sessionID: sessionID, epoch: epoch)
-            awaitedAgentIDs = Self.agentIDs(
-                awaitedBy: toolCall,
-                among: agents.filter { $0.parentAgentID == event.agentID }
-            )
-        }
         switch event.lifecycle {
         case .started:
             updateChildSessions(sessionID: sessionID, epoch: epoch) { children in
-                children.startToolCall(
-                    toolCall.id, agentID: event.agentID, awaiting: awaitedAgentIDs, creation: creation
-                )
+                children.startToolCall(toolCall.id, agentID: event.agentID, creation: creation)
             }
             await writeSubAgentPresentation(sessionID: sessionID, epoch: epoch)
         case let .completed(result):

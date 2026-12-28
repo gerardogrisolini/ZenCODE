@@ -103,8 +103,8 @@ extension DirectToolExecutor {
         let duration = started.duration(to: clock.now)
         let result = deliveredResult.withElapsed(duration)
         // A delegated agent runs in its own private session; the root room is
-        // the session that owns its calls (`ToolCallHistory.owner`), however
-        // deeply the agent is nested and even after it ended.
+        // the session that owns its calls (`ToolCallHistory.owner`), even
+        // after the agent ended.
         toolCallHistory?.record(
             context: toolExecutionContext,
             sessionID: sessionID,

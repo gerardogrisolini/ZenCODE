@@ -18,19 +18,15 @@ import Foundation
 /// a profile detaches the entries it wrote. A session without a profile reads
 /// and writes as ``fallbackAuthor``.
 ///
-/// Entries without an author (written before authors existed) are attributed
-/// on read and never rewritten: in a workspace graph they belong to
-/// ``fallbackAuthor``; in the Assistant's global graph they belong to the
-/// Assistant, which is the only profile that addresses it, while entries
-/// another profile once wrote there (such as the retired Organizer) keep their
-/// author and stay out of its sight.
+/// Entries without an author (written before authors existed) belong to
+/// ``fallbackAuthor``: they are attributed on read and never rewritten.
 ///
 /// Retrieval runs on the graph restricted by ``MemoryGraph/restricted(to:)``,
 /// so its lexical statistics are those of the visible entries; every other
 /// read or mutation checks ``allows(_:)``. Both apply the same predicate.
 package struct MemoryAuthorScope: Sendable, Equatable {
     /// The author of a session without a profile, and the owner of the
-    /// entries without an author in a workspace graph.
+    /// entries without an author.
     package static let fallbackAuthor = "Developer"
 
     /// The author stamped on the entries written in this scope: the trimmed
@@ -38,30 +34,19 @@ package struct MemoryAuthorScope: Sendable, Equatable {
     package let author: String
     /// `author` as compared: lowercased.
     private let key: String
-    /// Whether entries without an author belong to this scope.
-    private let ownsUnattributedEntries: Bool
 
     /// The scope of the profile named `profileName` (`nil` or blank: no
-    /// profile) in the graph addressed by `graphTarget`.
-    package init(profileName: String?, graphTarget: MemoryGraphTarget) {
+    /// profile).
+    package init(profileName: String?) {
         let trimmed = profileName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let author = trimmed.isEmpty ? Self.fallbackAuthor : trimmed
         self.author = author
         key = author.lowercased()
-        switch graphTarget {
-        case .workspace:
-            ownsUnattributedEntries = key == Self.fallbackAuthor.lowercased()
-        case .global:
-            ownsUnattributedEntries = true
-        }
     }
 
     /// Whether `entry` belongs to this scope.
     package func allows(_ entry: EngineMemoryEntry) -> Bool {
-        guard let entryKey = Self.key(for: entry.author) else {
-            return ownsUnattributedEntries
-        }
-        return entryKey == key
+        (Self.key(for: entry.author) ?? Self.fallbackAuthor.lowercased()) == key
     }
 
     /// `name` trimmed and lowercased; `nil` when nothing is left, which counts

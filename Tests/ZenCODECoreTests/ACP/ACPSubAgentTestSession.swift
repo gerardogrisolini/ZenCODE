@@ -296,15 +296,9 @@ private actor PlayedRootBackend: InertAgentBackend {
     }
 }
 
-/// The sub-agent runtimes of the backends built so far, one each. Their root
-/// agent can create a delegated coordinator when it is the Assistant.
+/// The sub-agent runtimes of the backends built so far, one each.
 private final class PlayedRuntimes: Sendable {
     private let runtimes = Mutex<[DirectSubAgentRuntime]>([])
-    private let isAssistant: Bool
-
-    init(isAssistant: Bool) {
-        self.isAssistant = isAssistant
-    }
 
     var latest: DirectSubAgentRuntime? { runtimes.withLock { $0.last } }
 
@@ -316,10 +310,8 @@ private final class PlayedRuntimes: Sendable {
             },
             profileResolver: { _ in developer },
             modelCatalogProvider: { .available(models: []) },
-            profileCatalogProvider: { [developer] },
             coordinatesLiveManifestReads: false,
-            parentProfileID: isAssistant ? AgentProfileRole.generic.rawValue : developer.id,
-            parentProfileRole: isAssistant ? .generic : developer.role
+            parentProfileID: developer.id
         )
         runtimes.withLock { $0.append(runtime) }
         return runtime
@@ -401,34 +393,6 @@ final class ACPSubAgentTestSession: Sendable {
             workingDirectory: workspace,
             parentAllowedToolNames: nil,
             rootSessionID: sessionID
-        )
-        return try await nextAgentTurn()
-    }
-
-    /// Creates a delegated coordinator that starts to work, and returns its first
-    /// turn. The session must be the Assistant's.
-    func startCoordinator(_ name: String) async throws -> PlayedTurn {
-        _ = try await runtime.createAgents(
-            arguments: ["agents": .array([.object([
-                "name": .string(name), "coordinator": .bool(true), "profileRole": .string("developer"),
-                "prompt": .string("Coordinate."),
-            ])])],
-            workingDirectory: workspace,
-            parentAllowedToolNames: nil,
-            rootSessionID: sessionID
-        )
-        return try await nextAgentTurn()
-    }
-
-    /// Creates a sub-agent of the delegated coordinator that plays `coordinator`.
-    func startAgent(_ name: String, by coordinator: PlayedTurn) async throws -> PlayedTurn {
-        let runtime = try runtime
-        let record = try #require(await runtime.agents[coordinator.agentID ?? ""])
-        _ = try await runtime.createAgents(
-            arguments: ["agents": .array([.object([
-                "name": .string(name), "profile": .string("Developer"), "prompt": .string("Do the work."),
-            ])])],
-            actingCoordinator: record
         )
         return try await nextAgentTurn()
     }
@@ -551,7 +515,6 @@ final class ACPSubAgentTestSession: Sendable {
     /// ACP v1 the client initializes it only when it declares `capabilities`.
     static func run(
         version: ACPProtocolVersion = .v1,
-        isAssistant: Bool = false,
         capabilities: [String: JSONValue]? = nil,
         _ body: (ACPSubAgentTestSession) async throws -> Void
     ) async throws {
@@ -562,7 +525,7 @@ final class ACPSubAgentTestSession: Sendable {
         defer { try? FileManager.default.removeItem(at: root) }
         try await AppStorageDirectory.withSupportDirectoryURL(root) {
             let session = try await ACPSubAgentTestSession(
-                workspace: workspace, version: version, isAssistant: isAssistant, capabilities: capabilities
+                workspace: workspace, version: version, capabilities: capabilities
             )
             try await body(session)
             if version == .v2 || capabilities?["subagents"]?.objectValue != nil {
@@ -578,13 +541,12 @@ final class ACPSubAgentTestSession: Sendable {
     private init(
         workspace: URL,
         version: ACPProtocolVersion,
-        isAssistant: Bool,
         capabilities: [String: JSONValue]?
     ) async throws {
         let transport = ACPWireRecordingTransport()
         let rootTurns = PlayedTurns()
         let agentTurns = PlayedTurns()
-        let runtimes = PlayedRuntimes(isAssistant: isAssistant)
+        let runtimes = PlayedRuntimes()
         let room = PlayedRoom()
         let bridge = ZenCODEACPBridge(
             configuration: try AgentConfiguration(

@@ -32,7 +32,7 @@ struct ZenLiveRuntime: Sendable {
     ) async throws -> ZenLiveRuntime {
         let home = UserHomeDirectory.current()
         let configured = try configuredAssistant()
-        guard let assistant = configured ?? AgentProfileStore.defaultProfiles().first(where: \.isAssistant) else {
+        guard let assistant = configured ?? assistantProfile(in: AgentProfileStore.defaultProfiles()) else {
             throw ZenLiveError.unavailable
         }
         var arguments = ["ZenCODE", "--working-directory", home.path, "--model", modelID]
@@ -83,7 +83,12 @@ struct ZenLiveRuntime: Sendable {
     /// The Assistant as the user saved it, which Live runs and whose default
     /// model Live starts with; `nil` when none is saved.
     static func configuredAssistant() throws -> AgentProfile? {
-        try AgentProfileStore.loadRequired().first(where: \.isAssistant)
+        try assistantProfile(in: AgentProfileStore.loadRequired())
+    }
+
+    /// The Assistant is the system profile of the `generic` role.
+    private static func assistantProfile(in profiles: [AgentProfile]) -> AgentProfile? {
+        profiles.first { $0.role == .generic && $0.isSystemProfile }
     }
 
     /// The tool groups Live goes without. It delegates to the sessions of the
@@ -116,7 +121,7 @@ struct ZenLiveRuntime: Sendable {
 
     private static let instructions = """
     Live session:
-    You are now the voice of the ZenCODE app. This section prevails over everything above about delegation, sub-agents, delegated coordinators, and project work. Here you have no sub-agents: you delegate only to the sessions of the app, with the `sessions.*` tools, in any project they list, whatever your working directory is.
+    You are now the voice of the ZenCODE app. This section prevails over everything above about delegation, sub-agents, and project work. Here you have no sub-agents: you delegate only to the sessions of the app, with the `sessions.*` tools, in any project they list, whatever your working directory is.
     - Use sessions.list to know what is open. Never guess a session or a project.
     - Pass on what the user asks almost word for word, without adding requirements, steps, or checks.
     - Never wait for a turn to end, and do not keep asking for its status: a notice of the app tells you when it ends or needs the user. Say that the work started and go on.

@@ -119,11 +119,7 @@ extension DirectToolExecutor {
                     allowedToolNames: allowedToolNames
                 )
             case .borrowedSubAgent:
-                outcome = try await dispatchBorrowedSubAgent(
-                    sessionID: sessionID,
-                    toolCall: toolCall,
-                    allowedToolNames: allowedToolNames
-                )
+                outcome = try await dispatchBorrowedSubAgent(toolCall: toolCall)
             case .subAgent:
                 outcome = try await dispatchSubAgent(
                     sessionID: sessionID,
@@ -327,39 +323,22 @@ extension DirectToolExecutor {
     /// A child executor borrows only its parent's agent-runtime surface. Todo
     /// storage and task orchestration stay local to the child executor, which
     /// has the shared `SessionTaskOrchestrator` installed separately.
-    ///
-    /// For the delegated coordinator
-    /// (``ToolExecutionContext/isDelegatedCoordinator``), the output is
-    /// followed by the announcement of the features newly exposed to the
-    /// session whose exposures it reads (``featureExposureSessionID(for:)``),
-    /// as ``dispatchSubAgent(sessionID:toolCall:workingDirectory:allowedToolNames:)``
-    /// does for a root session: the parent makes that session the delegating
-    /// one of the sub-agents it creates for the delegated coordinator, so its
-    /// Builders expose their features there.
     private func dispatchBorrowedSubAgent(
-        sessionID: String?,
-        toolCall: DirectAgentToolCall,
-        allowedToolNames: Set<String>?
+        toolCall: DirectAgentToolCall
     ) async throws -> DirectToolDispatchOutcome {
         guard let borrowedSubAgentToolExecutor,
               DirectSubAgentRuntime.isSubAgentToolName(toolCall.name) else {
             return .notHandled
         }
-        var output = try await borrowedSubAgentToolExecutor(
-            AgentBorrowedToolCall(
-                id: toolCall.id,
-                name: toolCall.name,
-                argumentsJSON: toolCall.argumentsJSON
+        return .handled(DirectToolExecutionOutput(
+            output: try await borrowedSubAgentToolExecutor(
+                AgentBorrowedToolCall(
+                    id: toolCall.id,
+                    name: toolCall.name,
+                    argumentsJSON: toolCall.argumentsJSON
+                )
             )
-        )
-        if toolExecutionContext.isDelegatedCoordinator {
-            output = await appendingFeatureExposureAnnouncement(
-                to: output,
-                sessionID: featureExposureSessionID(for: sessionID),
-                allowedToolNames: allowedToolNames
-            )
-        }
-        return .handled(DirectToolExecutionOutput(output: output))
+        ))
     }
 
     /// The output is followed by the announcement of the features newly
@@ -418,39 +397,12 @@ extension DirectToolExecutor {
         if request.name == "tasks.cancel",
            let callerSessionID = sessionID?.nilIfBlank,
            let taskID = DirectTodoRuntime.firstString(["id"], in: request.arguments) {
-            if toolExecutionContext.isDelegatedCoordinator,
-               let borrowedSubAgentToolExecutor {
-                // The delegated coordinator's sub-agents live in its parent's
-                // runtime, not in this executor's own (empty) one: close the
-                // one assigned to the cancelled task there. Errors are
-                // ignored, as for the root: the cancellation already succeeded.
-                // If the arguments cannot be encoded no `agent.close` is sent:
-                // one without the task would not close the agent assigned to it.
-                if let argumentsJSON = Self.taskIDOnlyArgumentsJSON(taskID) {
-                    _ = try? await borrowedSubAgentToolExecutor(
-                        AgentBorrowedToolCall(
-                            id: "\(toolCall.id)-agent-close",
-                            name: "agent.close",
-                            argumentsJSON: argumentsJSON
-                        )
-                    )
-                }
-            } else {
-                _ = await subAgentRuntime.closeAgentAssigned(
-                    to: taskID,
-                    rootSessionID: callerSessionID
-                )
-            }
+            _ = await subAgentRuntime.closeAgentAssigned(
+                to: taskID,
+                rootSessionID: callerSessionID
+            )
         }
         return .handled(DirectToolExecutionOutput(output: output))
-    }
-
-    /// The JSON object `{"taskID": taskID}`, or `nil` if it cannot be encoded.
-    private static func taskIDOnlyArgumentsJSON(_ taskID: String) -> String? {
-        guard let data = try? JSONEncoder().encode(["taskID": taskID]) else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
     }
 
     private func dispatchMemory(
@@ -461,18 +413,12 @@ extension DirectToolExecutor {
             name: toolCall.name,
             arguments: Self.toolArguments(from: toolCall.argumentsJSON)
         )
-        // The executing agent's graph: the Assistant's global graph, the
-        // workspace graph of the working directory for every other profile.
-        // The executing agent's profile name is the author the tools see and
-        // write as.
+        // The graph of the working directory. The executing agent's profile
+        // name is the author the tools see and write as.
         let output = try await MemoryTool.executeAsync(
             request,
             context: MemoryToolContext(
-                graphTarget: .forSession(
-                    profileID: toolExecutionContext.profileID,
-                    role: toolExecutionContext.profileRole,
-                    workingDirectory: workingDirectory
-                ),
+                workspaceRootURL: workingDirectory.standardizedFileURL,
                 author: toolExecutionContext.profileName
             )
         ).text

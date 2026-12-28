@@ -359,27 +359,13 @@ extension SessionTaskOrchestrator {
     /// incomplete graph from the same old session; any other active graph is
     /// archived only after restore has interrupted its in-flight attempts.
     /// The checkpoint session needs root access: a delegated sub-agent session
-    /// and a root supervised by a delegated coordinator are refused.
+    /// is refused.
     @discardableResult
     public func resumeTaskGraph(
         _ selectedGraph: ResumableTaskGraph,
         workingDirectory: URL
     ) throws -> TaskGraphSnapshot {
         let sessionID = try requireRootAccess(selectedGraph.sessionID)
-        return try resumeTaskGraph(
-            selectedGraph,
-            sessionID: sessionID,
-            workingDirectory: workingDirectory
-        )
-    }
-
-    /// ``resumeTaskGraph(_:workingDirectory:)`` once the caller has checked
-    /// root access and resolved the owner `sessionID` of the selected graph.
-    func resumeTaskGraph(
-        _ selectedGraph: ResumableTaskGraph,
-        sessionID: String,
-        workingDirectory: URL
-    ) throws -> TaskGraphSnapshot {
         try registerSession(
             id: sessionID,
             workingDirectory: workingDirectory,

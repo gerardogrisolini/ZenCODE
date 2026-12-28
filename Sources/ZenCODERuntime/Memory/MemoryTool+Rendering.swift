@@ -46,24 +46,19 @@ extension MemoryTool {
 
     /// The workspace root whose checkout the cited paths of a rendered entry are
     /// verified against: only for `detail == .full` (the index shows titles, not
-    /// content) and only for a workspace graph (the Assistant's global graph is
-    /// tied to no checkout). `nil` renders no stale-path note.
+    /// content). `nil` renders no stale-path note.
     static func citedPathsRoot(
         for context: MemoryToolContext,
         detail: RenderDetail
     ) -> URL? {
-        guard detail == .full,
-              case let .workspace(root)? = context.graphTarget else {
-            return nil
-        }
-        return root
+        detail == .full ? context.workspaceRootURL : nil
     }
 
     /// The notes of ``MemoryWorkState`` for the entries of a full read or search,
     /// by entry id: the entries that describe their work as uncommitted while
     /// Git shows their cited paths clean and committed since the entry last
-    /// changed. Empty for `detail: index` and for a graph that is not a
-    /// workspace's (see ``citedPathsRoot(for:detail:)``). Asynchronous because
+    /// changed. Empty for `detail: index` and without a workspace root
+    /// (see ``citedPathsRoot(for:detail:)``). Asynchronous because
     /// it asks Git, so only read, search and get wait for it; the rendering
     /// below stays synchronous.
     static func workStateNotes(

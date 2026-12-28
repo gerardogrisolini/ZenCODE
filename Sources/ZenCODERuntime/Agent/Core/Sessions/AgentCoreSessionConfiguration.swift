@@ -13,8 +13,7 @@ public struct AgentCoreSessionConfiguration: Sendable {
     public let modelID: String?
     public let agentID: String?
     public let agentName: String?
-    /// Role of the selected agent profile, `nil` when none is selected. Decides
-    /// which memory graph the session addresses (see `memoryGraphTarget`).
+    /// Role of the selected agent profile, `nil` when none is selected.
     public let agentRole: AgentProfileRole?
     public let workingDirectory: URL
     public let systemPrompt: String?
@@ -139,14 +138,6 @@ public struct AgentCoreSessionConfiguration: Sendable {
 
     public var workingDirectoryPath: String {
         workingDirectory.path
-    }
-
-    /// The memory graph this session addresses
-    /// (``MemoryGraphTarget/forSession(profileID:role:workingDirectory:)``):
-    /// the global graph for the Assistant, the workspace graph of its working
-    /// directory for every other profile.
-    public var memoryGraphTarget: MemoryGraphTarget {
-        .forSession(profileID: agentID, role: agentRole, workingDirectory: workingDirectory)
     }
 
     /// Projects the shared runtime fields and adds the model-scoped settings

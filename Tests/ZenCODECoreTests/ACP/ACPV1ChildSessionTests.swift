@@ -144,36 +144,6 @@ struct ACPV1ChildSessionTests {
         }
     }
 
-    /// The parent of an agent's agent is the agent. What waits in the background
-    /// is no state of ACP v1: nothing is said of it.
-    @Test
-    func theAgentsOfADelegatedCoordinatorAreItsChildren() async throws {
-        try await Session.runV1(isAssistant: true) { session in
-            let handler = try await session.prompt("Go", id: 2)
-            let turn = try await session.played.nextRootTurn()
-            let lead = try await session.played.startCoordinator("Lead")
-            let helper = try await session.played.startAgent("Helper", by: lead)
-            let (leadID, helperID) = (session.childID(of: lead), session.childID(of: helper))
-            turn.finish("Done")
-            await handler.value
-            await session.waitForChild(leadID, line: "mirror Helper running")
-            #expect(session.updates("session_message", of: helperID).first?["senderSessionId"] as? String == leadID)
-
-            let start = session.transport.messageCount
-            let wait = Session.toolCall("wait", "agent.wait")
-            await lead.emit(.toolCallStarted(wait))
-            helper.finish("Helped")
-            await session.waitForChild(leadID, line: "mirror Helper idle end_turn")
-            await lead.emit(.toolCallCompleted(wait, Session.toolResult))
-            lead.finish("Led")
-            await session.wait(for: "tool \(session.played.rowID(of: lead)) completed")
-            #expect(session.tree(from: start).filter { !$0.contains("tool acp:") } == [
-                "Lead: tool wait pending", "Lead: mirror Helper idle end_turn", "Lead: tool wait completed",
-                "root: mirror Lead idle end_turn",
-            ])
-        }
-    }
-
     // MARK: - Messages
 
     /// What goes from one session to another is a `session_message`, and nothing

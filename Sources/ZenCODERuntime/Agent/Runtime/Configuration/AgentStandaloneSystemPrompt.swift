@@ -13,14 +13,6 @@ import Foundation
 public enum AgentStandaloneSystemPrompt {
     /// Composes the stable system prefix and the session's dynamic context.
     ///
-    /// - Parameter selectedAgentRole: The role of the selected profile. No
-    ///   role changes the composition: a custom `generic` profile lists the
-    ///   profiles delegatable in its project like any other.
-    /// - Parameter selectedAgentIsAssistant: Whether the selected profile is
-    ///   the Assistant (``AgentProfile/isAssistant``). The Assistant reads the
-    ///   hand-off to a delegated coordinator
-    ///   (``SystemPromptBuilder/delegatedCoordinatorHandoffSection(allowedToolNames:)``)
-    ///   in place of the roster, and no task workflow policy.
     /// - Parameter worktreeSection: The Git worktree section of a session
     ///   whose `cwd` is a `--worktree` worktree
     ///   (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
@@ -37,8 +29,6 @@ public enum AgentStandaloneSystemPrompt {
         fileManager: FileManager = .default,
         globalAgentsDirectoryURL: URL? = nil,
         selectedAgentSection: String? = nil,
-        selectedAgentRole: AgentProfileRole? = nil,
-        selectedAgentIsAssistant: Bool = false,
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
         worktreeSection: String? = nil,
@@ -51,14 +41,9 @@ public enum AgentStandaloneSystemPrompt {
             globalAgentsDirectoryURL: globalAgentsDirectoryURL
         )
         // Composed at each call: it depends on this call's tool grant.
-        let handsOffToDelegatedCoordinator = selectedAgentIsAssistant
         let delegatableSection: String?
         if locksModelToSession {
             delegatableSection = nil
-        } else if handsOffToDelegatedCoordinator {
-            delegatableSection = SystemPromptBuilder.delegatedCoordinatorHandoffSection(
-                allowedToolNames: allowedToolNames
-            )
         } else if let catalog = promptFiles.catalog,
                   !promptFiles.projectProfiles.isEmpty {
             delegatableSection = SystemPromptBuilder.delegatableAgentsSection(
@@ -90,8 +75,7 @@ public enum AgentStandaloneSystemPrompt {
             allowedToolNames: allowedToolNames,
             selectedSkillSection: selectedSkillSection,
             responseLanguageSection: responseLanguageSection,
-            worktreeSection: worktreeSection,
-            includesTaskOrchestration: !handsOffToDelegatedCoordinator
+            worktreeSection: worktreeSection
         )
     }
 }

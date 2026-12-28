@@ -29,7 +29,7 @@ import ZenCODERuntime
 /// journal does), an entry's detail opened from it goes back to it with `Esc`,
 /// focused on that entry, and `Esc` or `q` close the list.
 ///
-/// The read is the one of ``memoryRead(service:workspace:author:graphTarget:)``: every
+/// The read is the one of ``memoryRead(service:workspace:author:)``: every
 /// entry of the graph of the workspace the author owns, archived ones
 /// included, through `MemoryService.readEntries`. The caller may give
 /// ``load(_:)`` any other read of ``MemoryEntry`` values. A read that throws is
@@ -65,7 +65,7 @@ import ZenCODERuntime
 /// and tabs as spaces, at most `ChatMemorySearchQuery.maximumLength`
 /// characters), and `Backspace` removes the last one. The search is the one
 /// of the `memory.search` tool, through `ChatMemoryBrowser.search(_:)`
-/// (``Environment/search``, ``memorySearch(service:workspace:author:graphTarget:)``):
+/// (``Environment/search``, ``memorySearch(workspace:author:)``):
 /// the keyword ranking, fused with the semantic one when an embedder is
 /// configured, archived entries included, at most
 /// `ChatMemorySearchQuery.resultLimit` entries, the most relevant first. It

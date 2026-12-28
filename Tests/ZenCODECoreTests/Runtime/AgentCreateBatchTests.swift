@@ -56,7 +56,7 @@ struct AgentCreateBatchTests {
             #expect(records.map(\.isInCurrentOverviewWave) == [true, true])
 
             #expect(probe.journal == [1, 2].flatMap { number in
-                ["borrowed+", "events", "language", "session", "providers"].map { "\(number):\($0)" }
+                ["borrowed+", "events", "session", "providers"].map { "\(number):\($0)" }
             })
             for backend in probe.backends {
                 let session = try #require(await backend.session)
@@ -68,7 +68,6 @@ struct AgentCreateBatchTests {
             #expect(probe.contexts.map(\.sharedChatSenderID) == ids)
             #expect(probe.contexts.map(\.sharedChatRoomID) == ["root", "root"])
             #expect(probe.contexts.map(\.delegatingSessionID) == ["delegating", "delegating"])
-            #expect(probe.contexts.map(\.isDelegatedCoordinator) == [false, false])
             #expect(languageRequests.withLock { $0 } == ["root"])
             let participants = await runtime.sharedChat.participants(roomID: "root")
             #expect(Set(participants.filter { $0.kind == .agent }.map(\.id)) == Set(ids))
@@ -181,7 +180,7 @@ struct AgentCreateBatchTests {
 
             #expect(await runtime.snapshots().isEmpty)
             #expect(probe.journal == [
-                "1:borrowed+", "1:events", "1:language", "1:session", "1:providers",
+                "1:borrowed+", "1:events", "1:session", "1:providers",
                 "1:borrowed-", "1:shutdown records=0 chat=0",
             ])
             await runtime.shutdown()
@@ -241,7 +240,7 @@ struct AgentCreateBatchTests {
 
             #expect(await runtime.snapshots().isEmpty)
             #expect(probe.journal == [
-                "1:borrowed+", "1:events", "1:language", "1:orchestrator",
+                "1:borrowed+", "1:events", "1:orchestrator",
                 "1:borrowed-", "1:shutdown",
             ])
             await runtime.shutdown()
@@ -393,58 +392,6 @@ struct AgentCreateBatchTests {
         }
     }
 
-    // MARK: - Delegated coordinator
-
-    @Test
-    func theDelegatedCoordinatorIsRolledBackThenCreatedAndDelegates() async throws {
-        try await Self.withWorkspace { workspace in
-            let orchestrator = SessionTaskOrchestrator()
-            let probe = BatchBackendProbe(failingRequests: [1, 3])
-            let runtime = Self.makeRuntime(probe, parentRole: .generic)
-            await runtime.installTaskOrchestrator(orchestrator)
-            let arguments = Self.batch([[
-                "name": .string("project"),
-                "coordinator": .bool(true),
-                "profileRole": .string("developer"),
-                "prompt": .string("Do the work."),
-            ]])
-            func createCoordinator() async throws -> String {
-                try await runtime.createAgents(
-                    arguments: arguments,
-                    workingDirectory: workspace,
-                    parentAllowedToolNames: nil
-                )
-            }
-
-            // The reservation is made before the backend exists.
-            await #expect(throws: BatchBackendUnavailable(request: 1)) { _ = try await createCoordinator() }
-            #expect(await orchestrator.delegatedCoordinatorSessionID(forRootSessionID: "default") == nil)
-
-            let response = try await createCoordinator()
-            let coordinatorID = try #require(probe.backends.first?.agentID)
-            #expect(await orchestrator.delegatedCoordinatorSessionID(forRootSessionID: "default")
-                == "\(coordinatorID)_session")
-            #expect(response.contains(" coordinator=true"))
-            // The role-resolution note follows the snapshots.
-            #expect(response.components(separatedBy: "\n").count == 4)
-            var prompts = probe.prompts.makeAsyncIterator()
-            #expect(await prompts.next()?.contains("Do the work.") == true)
-
-            // A forwarded batch that fails leaves no reservation behind, so the
-            // same batch succeeds when sent again.
-            let coordinator = try #require(await runtime.agents[coordinatorID])
-            let worker = Self.batch([Self.item("worker")])
-            await #expect(throws: BatchBackendUnavailable(request: 3)) {
-                _ = try await runtime.createAgents(arguments: worker, actingCoordinator: coordinator)
-            }
-            #expect(await runtime.snapshots().map(\.id) == [coordinatorID])
-            _ = try await runtime.createAgents(arguments: worker, actingCoordinator: coordinator)
-            let workerID = try #require(probe.backends.last?.agentID)
-            #expect(await runtime.snapshots(for: [workerID]).first?.parentAgentID == coordinatorID)
-            await runtime.shutdown()
-        }
-    }
-
     // MARK: - Support
 
     private static func item(
@@ -491,8 +438,7 @@ struct AgentCreateBatchTests {
         _ probe: BatchBackendProbe,
         profile: AgentProfile = developer,
         otherProfiles: [AgentProfile] = [],
-        models: [AgentSettingsModelManifest] = [],
-        parentRole: AgentProfileRole = .developer
+        models: [AgentSettingsModelManifest] = []
     ) -> DirectSubAgentRuntime {
         DirectSubAgentRuntime(
             contextualBackendFactory: { try probe.makeBackend($0) },
@@ -500,10 +446,8 @@ struct AgentCreateBatchTests {
                 otherProfiles.first { $0.name == payload.profileReference } ?? profile
             },
             modelCatalogProvider: { .available(models: models) },
-            profileCatalogProvider: { [profile] + otherProfiles },
             coordinatesLiveManifestReads: false,
-            parentProfileID: parentRole.rawValue,
-            parentProfileRole: parentRole
+            parentProfileID: developer.id
         )
     }
 

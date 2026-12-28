@@ -38,9 +38,8 @@ extension SessionTaskOrchestrator {
     /// attempt, or a target graph to archive has one, `graphAlreadyExists`
     /// when the target already holds a graph with the same id, and
     /// `activeGraphBlockedByTasklessDelegation` while the target runs a
-    /// taskless sub-agent. Both the target and, when it differs, the source
-    /// session need root access: a delegated sub-agent session or a root
-    /// supervised by a delegated coordinator is refused with
+    /// taskless sub-agent. Both the target and the source session need root
+    /// access: a delegated sub-agent session is refused with
     /// `permissionDenied`. After a throw both checkpoints still hold what
     /// they held, apart from the attempts the restore interrupted.
     @discardableResult
@@ -50,20 +49,10 @@ extension SessionTaskOrchestrator {
         workingDirectory: URL
     ) throws -> TaskGraphSnapshot {
         let targetSessionID = try requireRootAccess(rawTargetSessionID)
-        let requestedSourceSessionID = try normalizedSessionID(selectedGraph.sessionID)
-        // The source checkpoint is mutated too, so it needs root access as
-        // well unless it is the target itself.
-        let sourceSessionID = if requestedSourceSessionID == targetSessionID {
-            targetSessionID
-        } else {
-            try requireRootAccess(requestedSourceSessionID)
-        }
+        // The source checkpoint is mutated too.
+        let sourceSessionID = try requireRootAccess(selectedGraph.sessionID)
         guard sourceSessionID != targetSessionID else {
-            return try resumeTaskGraph(
-                selectedGraph,
-                sessionID: targetSessionID,
-                workingDirectory: workingDirectory
-            )
+            return try resumeTaskGraph(selectedGraph, workingDirectory: workingDirectory)
         }
 
         try registerSession(

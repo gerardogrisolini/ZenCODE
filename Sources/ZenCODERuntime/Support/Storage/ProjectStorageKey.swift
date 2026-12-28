@@ -19,8 +19,7 @@ import Foundation
 ///
 /// The persisted directory name is `<stem>-<first 24 hex of SHA256(name)>`:
 /// a readable, filesystem-safe stem of the name plus a digest of the exact
-/// name. It always contains a `-`, so it never collides with the `global`
-/// memory directory.
+/// name.
 public enum ProjectStorageKey {
     package static let hashLength = FeatureProjectKey.hashLength
 

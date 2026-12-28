@@ -12,13 +12,6 @@ extension DirectSubAgentRuntime {
     /// Delivers an `agent.message` request through the shared transient bus.
     /// The sender is derived from the executor that issued the tool call, not
     /// from a mutable request field, so child agents cannot impersonate peers.
-    ///
-    /// `to: "coordinator"` reaches the root coordinator, except for the
-    /// sub-agents of the active delegated coordinator of `rootSessionID`: their
-    /// coordinator is that delegate, so their message goes to it as a direct
-    /// message (see ``sharedChatDestination(arguments:senderIDOverride:rootSessionID:)``).
-    /// A reply the delegate sends to such a sub-agent by ID lands in the
-    /// sub-agent's own mailbox, where `awaitReply` waits for it.
     func messageSharedChat(
         arguments: [String: JSONValue],
         rootSessionID: String,
@@ -62,24 +55,18 @@ extension DirectSubAgentRuntime {
             roomID: roomID
         )
 
-        // The resolved room is the root session the registry knows the agents
-        // by, whether this runtime is the root's or a child's.
         let destination = try sharedChatDestination(
             arguments: arguments,
-            senderIDOverride: effectiveSenderID,
-            rootSessionID: roomID
+            senderID: effectiveSenderID
         )
         let boundedText = AgentSharedChat.boundedMessageText(text)
         // Coordinator→direct follow-up: authorise the resolved agent targets up
-        // front. The coordinator is the root, or the active delegated
-        // coordinator of `rootSessionID`, which holds the role of the root for
-        // its own sub-agents. The actual prompt queuing is handled by each
-        // recipient's mailbox drain (its shared-chat wake-up callback), so there
-        // is a single delivery channel and no inline/queued split: every
-        // recipient — idle, running or standby — receives the message as a
-        // serial turn in its own work loop, independent of any future tool call.
-        if sendsAsCoordinator(senderID: effectiveSenderID, rootSessionID: roomID),
-           case .direct(let identifiers) = destination {
+        // front. The actual prompt queuing is handled by each recipient's
+        // mailbox drain (its shared-chat wake-up callback), so there is a single
+        // delivery channel and no inline/queued split: every recipient — idle,
+        // running or standby — receives the message as a serial turn in its own
+        // work loop, independent of any future tool call.
+        if effectiveSenderID == nil, case .direct(let identifiers) = destination {
             var seenAgentIDs = Set<String>()
             let requestedAgentIDs = identifiers
                 .compactMap(agentID(matching:))

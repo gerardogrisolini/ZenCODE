@@ -30,8 +30,8 @@ struct TerminalStopConfirmation: Equatable, Sendable {
     /// ignores and this one takes as "Cancel": the turn goes on.
     static let escapeAnswer = "\u{1B}"
 
-    /// The sub-agents of the session at work, the delegated coordinator
-    /// included; with none the question is only whether to stop the turn.
+    /// The sub-agents of the session at work; with none the question is only
+    /// whether to stop the turn.
     let workingSubAgentCount: Int
 
     /// Counts the sub-agents of `rootSessionID` at work.

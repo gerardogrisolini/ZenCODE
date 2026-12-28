@@ -21,10 +21,9 @@ extension DirectSubAgentRuntime {
     ///
     /// Returns the execution that ends (``AgentSnapshot/executionRevision``), or
     /// `nil`, changing nothing, when there is no turn to cancel, or when the
-    /// agent does not belong to `rootSessionID`, works on a task, or is a
-    /// delegated coordinator: cancelling one of these two means closing it
-    /// (``closeAgentIfWorking(id:rootSessionID:)``), since its task attempt or
-    /// its role ends with its turn.
+    /// agent does not belong to `rootSessionID` or works on a task: cancelling
+    /// the latter means closing it (``closeAgentIfWorking(id:rootSessionID:)``),
+    /// since its task attempt ends with its turn.
     ///
     /// It does not wait for the turn to end. A response that is already there
     /// wins, and the turn ends as completed. A queued agent takes its first
@@ -34,7 +33,6 @@ extension DirectSubAgentRuntime {
         guard let cancelled = mutateAgent(id, where: { agent in
             agent.rootSessionID == rootSessionID
                 && agent.taskID == nil
-                && !agent.isDelegatedCoordinator
                 && agent.hasTurnToCancel
         }, { agent -> (turn: Task<Void, Never>?, executionRevision: UInt64) in
             agent.turnCancellationRequested = true

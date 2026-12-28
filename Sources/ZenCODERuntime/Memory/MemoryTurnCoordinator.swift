@@ -61,8 +61,9 @@ actor MemoryTurnCoordinator {
 
     // MARK: - Recall
 
-    /// Resolves the memory block for one turn against the graph addressed by
-    /// `graphTarget`, or `nil` when there is nothing safe and timely to inject.
+    /// Resolves the memory block for one turn against the graph of
+    /// `workspaceRootURL`, or `nil` when there is nothing safe and timely to
+    /// inject.
     /// `author` is the `name` of the session's agent profile (`nil`: none);
     /// only that profile's entries are recalled (see `MemoryAuthorScope`).
     /// `registry` holds the store the recall opens, and so the maintenance it
@@ -83,7 +84,7 @@ actor MemoryTurnCoordinator {
     /// receives, and the call returns `nil` without counting a failure.
     func memoryBlock(
         sessionID: String,
-        graphTarget: MemoryGraphTarget,
+        workspaceRootURL: URL,
         prompt: String,
         author: String? = nil,
         registry: MemoryGraphStoreRegistry = .shared
@@ -96,14 +97,14 @@ actor MemoryTurnCoordinator {
             return nil
         }
         let key = Key(
-            graphPath: MemoryGraphLocation.graphURL(for: graphTarget).path,
+            graphPath: MemoryGraphLocation.graphURL(for: workspaceRootURL).path,
             sessionID: sessionID
         )
         guard !(sessionStates[key]?.isDisabled(at: Date()) ?? false) else {
             return nil
         }
 
-        let visibility = MemoryAuthorScope(profileName: author, graphTarget: graphTarget)
+        let visibility = MemoryAuthorScope(profileName: author)
         let localBound = MemoryAutomationSettings.recallTimeout
         let semanticBound = MemoryAutomationSettings.semanticRecallTimeout
         let started = ContinuousClock.now
@@ -112,7 +113,7 @@ actor MemoryTurnCoordinator {
             semantic: semanticBound,
             store: {
                 try await registry.store(
-                    graphURL: MemoryGraphLocation.graphURL(for: graphTarget)
+                    graphURL: MemoryGraphLocation.graphURL(for: workspaceRootURL)
                 )
             },
             operation: { store in
@@ -144,7 +145,7 @@ actor MemoryTurnCoordinator {
         // Stale-path and Git-state notes are added to the raw bullets, before
         // escaping and budgeting, so each note stays attached to its entry and
         // counts in the budget.
-        let annotated = await Self.annotatingRecalledEntries(recalled.text, graphTarget: graphTarget)
+        let annotated = await Self.annotatingRecalledEntries(recalled.text, workspaceRootURL: workspaceRootURL)
         guard !Task.isCancelled else {
             return nil
         }

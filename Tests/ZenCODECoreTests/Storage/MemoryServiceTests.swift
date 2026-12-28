@@ -26,18 +26,18 @@ struct MemoryServiceTests {
             let service = MemoryService()
             let first = try await service.writeEntry(
                 content: "Summary: the graph store is the durable source.",
-                target: .workspace(workspace.workspaceURL)
+                workspaceRootURL: workspace.workspaceURL
             )
             // Identical active content returns the existing entry instead of
             // creating a duplicate.
             let duplicate = try await service.writeEntry(
                 content: "Summary: the graph store is the durable source.",
-                target: .workspace(workspace.workspaceURL)
+                workspaceRootURL: workspace.workspaceURL
             )
             #expect(duplicate.id == first.id)
 
             let entries = try await service.readEntries(
-                target: .workspace(workspace.workspaceURL),
+                workspaceRootURL: workspace.workspaceURL,
                 limit: 10
             )
             #expect(entries.count == 1)
@@ -64,7 +64,7 @@ struct MemoryServiceTests {
             let first = try await MemoryTool.executeAsync(
                 ToolRequest(name: "memory.write", arguments: ["content": .string(content)]),
                 context: MemoryToolContext(
-                    graphTarget: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     currentDate: Date(timeIntervalSince1970: 1_700_000_000),
                     currentTimeZone: firstZone
                 ),
@@ -73,7 +73,7 @@ struct MemoryServiceTests {
             let second = try await MemoryTool.executeAsync(
                 ToolRequest(name: "memory.write", arguments: ["content": .string(content)]),
                 context: MemoryToolContext(
-                    graphTarget: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     // A later minute and a separate context/time zone must not
                     // make Timestamp metadata defeat duplicate detection.
                     currentDate: Date(timeIntervalSince1970: 1_700_003_660),
@@ -91,14 +91,14 @@ struct MemoryServiceTests {
             #expect(secondResult["deduplicated"] == .bool(true))
             #expect(
                 try await service.readEntries(
-                    target: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     limit: 10
                 ).count == 1
             )
             // The surviving entry keeps the first turn's stamp verbatim: a
             // duplicate is reused, never rewritten.
             let stored = try await service.readEntries(
-                target: .workspace(workspace.workspaceURL),
+                workspaceRootURL: workspace.workspaceURL,
                 limit: 10
             )
             #expect(stored.first?.content.hasPrefix("Timestamp: 2023-11-14 23:13 Europe/Rome") == true)
@@ -126,7 +126,7 @@ struct MemoryServiceTests {
                     arguments: ["content": .string("Timestamp: sprint kickoff\n\(body)")]
                 ),
                 context: MemoryToolContext(
-                    graphTarget: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     currentDate: Date(timeIntervalSince1970: 1_700_000_000),
                     currentTimeZone: TimeZone(identifier: "Europe/Rome")!
                 ),
@@ -135,7 +135,7 @@ struct MemoryServiceTests {
             let autoStamped = try await MemoryTool.executeAsync(
                 ToolRequest(name: "memory.write", arguments: ["content": .string(body)]),
                 context: MemoryToolContext(
-                    graphTarget: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     currentDate: Date(timeIntervalSince1970: 1_700_003_660),
                     currentTimeZone: TimeZone(identifier: "Europe/Rome")!
                 ),
@@ -145,7 +145,7 @@ struct MemoryServiceTests {
             #expect(authored.rawResult?.objectValue?["written"]?.boolValue == true)
             #expect(autoStamped.rawResult?.objectValue?["written"]?.boolValue == true)
             let entries = try await service.readEntries(
-                target: .workspace(workspace.workspaceURL),
+                workspaceRootURL: workspace.workspaceURL,
                 limit: 10
             )
             #expect(entries.count == 2)
@@ -165,17 +165,17 @@ struct MemoryServiceTests {
             let service = MemoryService()
             let first = try await service.writeEntry(
                 content: "Timestamp: 2024-01-01 09:00 Europe/Rome\nSummary: migrated the journal.",
-                target: .workspace(workspace.workspaceURL)
+                workspaceRootURL: workspace.workspaceURL
             )
             let second = try await service.writeEntry(
                 content: "Timestamp: 2025-02-02 10:00 Europe/Rome\nSummary: migrated the journal.",
-                target: .workspace(workspace.workspaceURL)
+                workspaceRootURL: workspace.workspaceURL
             )
 
             #expect(first.id != second.id)
             #expect(
                 try await service.readEntries(
-                    target: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     limit: 10
                 ).count == 2
             )
@@ -191,7 +191,7 @@ struct MemoryServiceTests {
             let service = MemoryService()
             _ = try await service.writeEntry(
                 content: "Summary: architecture runtime decision.",
-                target: .workspace(workspace.workspaceURL)
+                workspaceRootURL: workspace.workspaceURL
             )
 
             let output = try await MemoryTool.executeAsync(
@@ -199,7 +199,7 @@ struct MemoryServiceTests {
                     name: "memory.search",
                     arguments: ["query": .string("architecture")]
                 ),
-                context: MemoryToolContext(graphTarget: .workspace(workspace.workspaceURL)),
+                context: MemoryToolContext(workspaceRootURL: workspace.workspaceURL),
                 memoryService: service
             )
             guard case let .object(result)? = output.rawResult,

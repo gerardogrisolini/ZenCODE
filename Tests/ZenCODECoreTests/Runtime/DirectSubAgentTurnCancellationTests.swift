@@ -346,14 +346,4 @@ struct DirectSubAgentTurnCancellationTests {
             #expect(try await agents.snapshot(attempt.agentID).status == .running)
         }
     }
-
-    @Test func aDelegatedCoordinatorIsNotCancelled() async throws {
-        try await StreamTestAgents.run(parentRole: .generic) { agents in
-            let turn = try await agents.start(["coordinator": .bool(true), "profileRole": .string("developer")])
-            #expect(await agents.runtime.cancelAgentTurn(id: turn.agentID, rootSessionID: Self.root) == nil)
-            #expect(!turn.cancelled.isSet)
-            turn.finish()
-            #expect(try await agents.log.untilTurnEnd().last == .turn(1, .turnEnded(.completed)))
-        }
-    }
 }

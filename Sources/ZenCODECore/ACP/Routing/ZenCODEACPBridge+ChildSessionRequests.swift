@@ -37,9 +37,8 @@ extension ZenCODEACPBridge {
     /// child says how its turn ended when the runtime does, and a turn that ended
     /// by itself meanwhile keeps its own end.
     ///
-    /// An agent that works on a task, and a delegated coordinator, end with their
-    /// turn: the agent is closed, and its task attempt, or the agents it created,
-    /// with it. Any other one is there for the next message.
+    /// An agent that works on a task ends with its turn: the agent is closed, and
+    /// its task attempt with it. Any other one is there for the next message.
     ///
     /// Ignored for a child the client can cancel nothing of: its agent is gone, or
     /// its root is not active any more.

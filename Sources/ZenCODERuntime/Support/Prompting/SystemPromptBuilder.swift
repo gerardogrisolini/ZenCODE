@@ -40,9 +40,6 @@ public enum SystemPromptBuilder {
     /// context only, through `memorySection`.
     /// `worktreeSection` (see ``worktreeSection(name:path:)``) follows the
     /// working-directory section when the session works in a worktree.
-    /// Without `includesTaskOrchestration` the task workflow policy is left
-    /// out: the Assistant hands its work to a delegated coordinator and never
-    /// coordinates a task graph.
     public static func standalonePromptSections(
         cwd: String,
         agentsSection: String?,
@@ -50,8 +47,7 @@ public enum SystemPromptBuilder {
         allowedToolNames: Set<String>? = nil,
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
-        worktreeSection: String? = nil,
-        includesTaskOrchestration: Bool = true
+        worktreeSection: String? = nil
     ) -> SystemPromptSections {
         SystemPromptSections(
             systemPrompt: joined([
@@ -63,9 +59,7 @@ public enum SystemPromptBuilder {
                 turnClosingSection(instruction: standaloneTurnClosingInstruction)
             ]),
             dynamicContext: joined([
-                includesTaskOrchestration
-                    ? taskOrchestrationSection(allowedToolNames: allowedToolNames)
-                    : nil,
+                taskOrchestrationSection(allowedToolNames: allowedToolNames),
                 collaborationSection(allowedToolNames: allowedToolNames),
                 agentsSection,
                 memorySection,
@@ -149,9 +143,6 @@ public enum SystemPromptBuilder {
     }
 
     /// Generates the exact provider-safe roster accepted by `agent.create`.
-    /// The Assistant (``AgentProfile/isAssistant``) is never listed: it is
-    /// never delegated to. When it is the only profile left, the notice that
-    /// no profile is associated with the project replaces the roster.
     public static func delegatableAgentsSection(
         agents: [AgentProfile],
         allowedToolNames: Set<String>?,
@@ -159,10 +150,6 @@ public enum SystemPromptBuilder {
     ) -> String? {
         guard agentDelegationIsAvailable(allowedToolNames) else {
             return nil
-        }
-        let agents = agents.filter { !$0.isAssistant }
-        guard !agents.isEmpty else {
-            return noProjectAgentsSection(allowedToolNames: allowedToolNames)
         }
         let roster = AgentDelegationCatalog.roster(agents: agents, snapshot: snapshot)
             .filter {
@@ -247,27 +234,6 @@ public enum SystemPromptBuilder {
         """
     }
 
-    /// Roster replacement for the Assistant (``AgentProfile/isAssistant``):
-    /// it never coordinates sub-agents or a task graph
-    /// and names no profile or model; it hands the work it delegates to one
-    /// delegated coordinator per project, created by role, and supervises it.
-    /// `nil` when the tool grant cannot delegate.
-    public static func delegatedCoordinatorHandoffSection(
-        allowedToolNames: Set<String>?
-    ) -> String? {
-        guard agentDelegationIsAvailable(allowedToolNames) else {
-            return nil
-        }
-        return """
-        Delegation through a delegated coordinator:
-        You never coordinate sub-agents or a task graph yourself: hand all the project work you \
-        delegate to one delegated coordinator, created with agent.create, and supervise it. While \
-        it is active, send it every new request or correction with agent.message, wait for it with \
-        agent.wait, and answer its questions. Do not close it before it has finished; close it with \
-        agent.close when its work is done and the next request concerns another project.
-        """
-    }
-
     /// Asks a coordinator to offer the operator the development of a new
     /// feature when it lacks a capability that none of its tools provides, or
     /// the change of an existing tool of a generated feature when that tool
@@ -285,8 +251,8 @@ public enum SystemPromptBuilder {
     end your reply with one short question offering to have a new feature developed. Offer in \
     the same way to change an existing tool that lacks something or could be improved; only \
     tools of generated features can be changed, not core or catalog ones. Delegate only after \
-    the operator agrees, or at once when they already asked for it; as a sub-agent, ask your \
-    coordinator with agent.message. Never have a feature deleted unless the operator asked.
+    the operator agrees, or at once when they already asked for it. Never have a feature \
+    deleted unless the operator asked.
     Delegate it with agent.create to a profile listed above whose role is `builder`. State the \
     capability, the tool name in a namespace no existing tool uses (for example \
     `changelog.build`), its inputs and outputs, and every constraint; for a change, the \

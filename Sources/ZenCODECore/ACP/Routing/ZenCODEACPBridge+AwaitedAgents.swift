@@ -88,22 +88,15 @@ extension ZenCODEACPBridge {
     /// for (``ACPSessionActivity/takeAwaitedAgents()``), each as a `session/cancel`
     /// of its child session does (``stopSubAgent(_:rootSessionID:)``), and returns
     /// once the client was told of their ends.
-    ///
-    /// A delegated coordinator closes its own agents, so the awaited ones among
-    /// them are left to it, unless it had ended already.
     func stopAwaitedAgents(_ agentIDs: Set<String>, of session: SessionState) async {
         guard !agentIDs.isEmpty else { return }
         let (sessionID, epoch) = (session.id, session.epoch)
         if agentIDs.contains(where: { sessions[sessionID]?.childSessions.knows($0) != true }) {
             await refreshSubAgentRows(sessionID: sessionID, epoch: epoch)
         }
-        let children = liveSession(id: sessionID, epoch: epoch)?.childSessions.children ?? [:]
-        let nestedIDs = agentIDs.filter { children[$0]?.parentAgentID.map(agentIDs.contains) == true }
-        for agentIDs in [agentIDs.subtracting(nestedIDs), nestedIDs] {
-            await withTaskGroup(of: Void.self) { tasks in
-                for agentID in agentIDs {
-                    tasks.addTask { await self.stopAwaitedAgent(agentID, sessionID: sessionID, epoch: epoch) }
-                }
+        await withTaskGroup(of: Void.self) { tasks in
+            for agentID in agentIDs {
+                tasks.addTask { await self.stopAwaitedAgent(agentID, sessionID: sessionID, epoch: epoch) }
             }
         }
     }

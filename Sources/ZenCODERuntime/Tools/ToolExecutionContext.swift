@@ -31,18 +31,6 @@ public struct ToolExecutionContext: Sendable, Equatable {
     /// the coordinator's own profile under a restricted grant, which inherits
     /// that grant. Set by the runtime when the sub-agent is created.
     public let inheritsFeatureExposures: Bool
-    /// Whether this sub-agent is the delegated coordinator of its root session
-    /// (`coordinator: true` of `agent.create`): its executor keeps the `agent.*`
-    /// and `tasks.*` tools of its grant, which an ordinary sub-agent's executor
-    /// hides and refuses. Set by the runtime when the sub-agent is created.
-    public let isDelegatedCoordinator: Bool
-
-    /// Whether the executing agent's profile is the Assistant (see
-    /// ``AgentProfileStore/isAssistant(profileID:role:)``). As a root session
-    /// it sees its own `agent.create` and no `tasks.*` tool.
-    public var isAssistant: Bool {
-        AgentProfileStore.isAssistant(profileID: profileID, role: profileRole)
-    }
 
     public init(
         agentID: String? = nil,
@@ -53,8 +41,7 @@ public struct ToolExecutionContext: Sendable, Equatable {
         modelID: String? = nil,
         isSubAgent: Bool = false,
         delegatingSessionID: String? = nil,
-        inheritsFeatureExposures: Bool = false,
-        isDelegatedCoordinator: Bool = false
+        inheritsFeatureExposures: Bool = false
     ) {
         self.agentID = agentID?.nilIfBlank
         self.agentName = agentName?.nilIfBlank
@@ -65,7 +52,6 @@ public struct ToolExecutionContext: Sendable, Equatable {
         self.isSubAgent = isSubAgent
         self.delegatingSessionID = delegatingSessionID?.nilIfBlank
         self.inheritsFeatureExposures = inheritsFeatureExposures
-        self.isDelegatedCoordinator = isDelegatedCoordinator
     }
 
     func resolved(fallbackAgentID: String?) -> ToolExecutionContext {
@@ -80,8 +66,7 @@ public struct ToolExecutionContext: Sendable, Equatable {
             modelID: modelID,
             isSubAgent: isSubAgent,
             delegatingSessionID: delegatingSessionID,
-            inheritsFeatureExposures: inheritsFeatureExposures,
-            isDelegatedCoordinator: isDelegatedCoordinator
+            inheritsFeatureExposures: inheritsFeatureExposures
         )
     }
 }

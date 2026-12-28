@@ -221,15 +221,15 @@ import Testing
                 let service = MemoryService()
                 let kept = try await service.writeEntry(
                     content: "Summary: keep this vector",
-                    target: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     tags: ["keep"]
                 )
                 let dropped = try await service.writeEntry(
                     content: "Summary: archived then removed",
-                    target: .workspace(workspace.workspaceURL),
+                    workspaceRootURL: workspace.workspaceURL,
                     tags: ["drop"]
                 )
-                try await service.setArchived(true, id: dropped.id.uuidString, target: .workspace(workspace.workspaceURL))
+                try await service.setArchived(true, id: dropped.id.uuidString, workspaceRootURL: workspace.workspaceURL)
 
                 let graphURL = workspace.graphURL()
                 let store = try await MemoryGraphStoreRegistry.shared.store(graphURL: graphURL)

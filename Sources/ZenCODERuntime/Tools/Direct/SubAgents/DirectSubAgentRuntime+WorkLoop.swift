@@ -34,10 +34,6 @@ extension DirectSubAgentRuntime {
         guard agent.status != .closed else {
             throw DirectSubAgentRuntimeError.agentClosed(agent.name)
         }
-        // A failed delegated coordinator's role ended with its backend.
-        guard !Self.isEndedDelegatedCoordinator(agent) else {
-            throw Self.endedDelegatedCoordinatorDenial(agent)
-        }
 
         mutateAgent(agentID) { agent in
             agent.pendingPrompts.append(PendingPrompt(
@@ -137,17 +133,16 @@ extension DirectSubAgentRuntime {
                 // is read from the agent's own session snapshot, so a sub-agent
                 // working in a different directory recalls from that
                 // workspace's graph rather than the coordinator's, as its
-                // memory tools do, whatever its role. The main model reads and
-                // writes durable memory explicitly through the `memory.*`
-                // tools — there is no automatic
-                // extraction and no second LLM call after any turn.
+                // memory tools do. The main model reads and writes durable
+                // memory explicitly through the `memory.*` tools — there is no
+                // automatic extraction and no second LLM call after any turn.
                 let memoryBlock: String?
                 if let workspaceRootURL = await work.backend
                     .snapshotSession(id: work.sessionID)
                     .map({ URL(fileURLWithPath: $0.workingDirectoryPath) }) {
                     memoryBlock = await MemoryTurnCoordinator.shared.memoryBlock(
                         sessionID: work.sessionID,
-                        graphTarget: .workspace(workspaceRootURL.standardizedFileURL),
+                        workspaceRootURL: workspaceRootURL.standardizedFileURL,
                         prompt: work.prompt,
                         // Only the entries the agent's own profile wrote.
                         author: agents[agentID]?.profileName
@@ -159,9 +154,9 @@ extension DirectSubAgentRuntime {
                 }
                 try requireTurnNotCancelled(agentID: agentID)
                 // A delegated turn is not the operator's turn: the Task that
-                // runs it inherits task-locals from whoever created the agent,
-                // so the per-turn instruction is reset explicitly, and the
-                // agent's own identity replaces that of its creator.
+                // runs it inherits task-locals from whoever started it, the
+                // coordinator or another agent, so the per-turn instruction is
+                // reset explicitly, and the agent's own identity is bound.
                 let response = try await AgentTurnInstructionContext.$currentTurnInstruction
                     .withValue(nil) {
                         try await MemoryTurnContext.$currentTurnMemoryBlock
@@ -299,13 +294,10 @@ extension DirectSubAgentRuntime {
     }
 
     /// What an exit's synchronous write hands over to the rest of the exit:
-    /// the stopped record, the taskless reservation it took, and whether it
-    /// took over the end of a delegated coordinator's role
-    /// (``takeOverCoordinationEnd(of:)``).
-    typealias StoppedAgent = (
+    /// the stopped record and the taskless reservation it took.
+    private typealias StoppedAgent = (
         agent: AgentRecord,
-        releasedReservation: (rootSessionID: String, reservationID: UUID)?,
-        endsCoordination: Bool
+        releasedReservation: (rootSessionID: String, reservationID: UUID)?
     )
 
     public func recordFailure(
@@ -315,11 +307,10 @@ extension DirectSubAgentRuntime {
         guard let failure = mutateAgent(agentID, { agent -> StoppedAgent in
             agent.pendingPrompts.removeAll()
             agent.endTurn()
-            let wasOpen = agent.status != .closed
-            if wasOpen {
+            if agent.status != .closed {
                 agent.status = .failed
                 agent.latestError = error.localizedDescription
-                if agent.taskID == nil && !agent.isDelegatedCoordinator {
+                if agent.taskID == nil {
                     // Taskless conversational agents are intentionally retryable via
                     // `agent.message`; keep their backend session available. The
                     // loop keeps its token until it exits, so a retry queued
@@ -331,16 +322,8 @@ extension DirectSubAgentRuntime {
                 }
             }
             agent.updatedAt = .now
-            // Decided once, with the status change: only the failure that
-            // stops an open delegated coordinator ends its role; the end of a
-            // closed one belongs to the exit that closed it.
-            let endsCoordination = wasOpen && takeOverCoordinationEnd(of: &agent)
             let releasedReservation = takeTasklessDelegationReservation(from: &agent)
-            return (
-                agent: agent,
-                releasedReservation: releasedReservation,
-                endsCoordination: endsCoordination
-            )
+            return (agent: agent, releasedReservation: releasedReservation)
         }) else {
             return
         }
@@ -367,23 +350,16 @@ extension DirectSubAgentRuntime {
                 executionSessionID: agent.sessionID
             )
         }
-        guard agent.taskID != nil || agent.isDelegatedCoordinator else {
+        guard agent.taskID != nil else {
             // A failed agent without a task stays retryable through
             // `agent.message`: its backend and its delegated-session
             // registration stay until it is closed.
             await releaseTasklessDelegationReservation(failure.releasedReservation)
             return
         }
-        // A failed task attempt cannot be resumed on this agent, and a failed
-        // delegated coordinator is terminal as well: release the heavyweight
-        // runtime while retaining a bounded inspection record. The
-        // coordinator's role ends with it: its sub-agents close, then its
-        // backend shuts down, then its session is unregistered. When the exit
-        // that closed it took that end over, the end is left to that exit,
-        // which also took its reservation: `releasedReservation` is then nil
-        // and releasing it is a no-op.
-        await endBackendAndSession(of: agent, endsCoordination: failure.endsCoordination)
-        await releaseTasklessDelegationReservation(failure.releasedReservation)
+        // A failed task attempt cannot be resumed on this agent: release the
+        // heavyweight runtime while retaining a bounded inspection record.
+        await endBackendAndSession(of: agent)
         pruneTerminalAgentRecords()
     }
 
@@ -402,14 +378,8 @@ extension DirectSubAgentRuntime {
             agent.status = .closed
             agent.latestError = "Cancelled."
             agent.prepareForTerminalRetention()
-            // Decided once, with the status change.
-            let endsCoordination = takeOverCoordinationEnd(of: &agent)
             let releasedReservation = takeTasklessDelegationReservation(from: &agent)
-            return (
-                agent: agent,
-                releasedReservation: releasedReservation,
-                endsCoordination: endsCoordination
-            )
+            return (agent: agent, releasedReservation: releasedReservation)
         }
         guard let cancellation = stopped ?? nil else {
             return
@@ -436,9 +406,7 @@ extension DirectSubAgentRuntime {
                 executionSessionID: agent.sessionID
             )
         }
-        // A delegated coordinator closes its sub-agents before its backend
-        // shuts down, and its session is unregistered after it.
-        await endBackendAndSession(of: agent, endsCoordination: cancellation.endsCoordination)
+        await endBackendAndSession(of: agent)
         await releaseTasklessDelegationReservation(cancellation.releasedReservation)
         pruneTerminalAgentRecords()
     }

@@ -78,10 +78,9 @@ struct ACPV2PromptTestSession: Sendable {
     /// Runs `body` with an open session, then checks that the whole wire keeps
     /// the rules of the protocol.
     static func run(
-        isAssistant: Bool = false,
         _ body: (ACPV2PromptTestSession) async throws -> Void
     ) async throws {
-        try await ACPSubAgentTestSession.run(version: .v2, isAssistant: isAssistant) { played in
+        try await ACPSubAgentTestSession.run(version: .v2) { played in
             let session = ACPV2PromptTestSession(played: played)
             // The handlers a cancelled test waits for end with the bridge.
             try await withTaskCancellationHandler {

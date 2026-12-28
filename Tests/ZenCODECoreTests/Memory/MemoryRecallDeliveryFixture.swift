@@ -110,7 +110,7 @@ struct RecallDeliveryFixture {
     ) async -> String? {
         await coordinator.memoryBlock(
             sessionID: "recall-delivery",
-            graphTarget: .workspace(workspace.workspaceURL),
+            workspaceRootURL: workspace.workspaceURL,
             prompt: prompt,
             registry: registry
         )

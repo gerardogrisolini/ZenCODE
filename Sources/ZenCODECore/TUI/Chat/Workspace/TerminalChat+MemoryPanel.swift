@@ -27,8 +27,7 @@ extension TerminalChat {
         return slashCommandArguments(from: line, commandPrefix: "/memory").isEmpty
     }
 
-    /// `/memory`: opens the panel of the memory of the current agent (the
-    /// Assistant's global memory, otherwise the project memory)
+    /// `/memory`: opens the panel of the project memory of the current agent
     /// (``TerminalMemoryPanelController``), archived entries included: the
     /// list of the entries, or directly the only one, with the layout and the
     /// keys of `/subagent`, `/artifacts` and `/tools logs`. Like them it is
@@ -81,11 +80,10 @@ extension TerminalChat {
     /// controller of the panel drawn in `session`, makes it the open panel,
     /// routes the panel keys to it as for the list (whose `Esc` and `q`
     /// close the panel while it loads) and starts reading the entries of the
-    /// current agent in its memory graph
-    /// (``MemoryGraphTarget/forSession(agent:workingDirectory:)``, read by
-    /// ``TerminalMemoryPanelController/memoryRead(service:workspace:author:graphTarget:)``
+    /// current agent in the memory graph of the working directory (read by
+    /// ``TerminalMemoryPanelController/memoryRead(service:workspace:author:)``
     /// and searched by
-    /// ``TerminalMemoryPanelController/memorySearch(service:workspace:author:graphTarget:)``),
+    /// ``TerminalMemoryPanelController/memorySearch(workspace:author:)``),
     /// which then open on the only entry or on the list.
     ///
     /// The routing is set before the read starts, and the read starts only if
@@ -93,15 +91,14 @@ extension TerminalChat {
     /// arrived meanwhile (a consent request, the session ending, another
     /// panel) stopped the controller already and no read is left behind.
     ///
-    /// The workspace, the graph, and the author are captured here, once: the
-    /// read, every search and every write of the panel use them and never
-    /// what the session selects later.
+    /// The workspace and the author are captured here, once: the read, every
+    /// search and every write of the panel use them and never what the session
+    /// selects later.
     func openMemoryPanel(in session: TerminalModalSession) async {
         let author = selectedAgent?.name
         let agentID = selectedAgent?.id
         let owner = chatSession
         let workspace = chatSession.workingDirectory
-        let graphTarget = MemoryGraphTarget.forSession(agent: selectedAgent, workingDirectory: workspace)
         let controller = TerminalMemoryPanelController(environment: .init(
             viewport: { session.dialogViewport() },
             present: { session.updateDialog(TerminalDialogPresentation(prompt: $0.joined(separator: "\n"))) },
@@ -119,13 +116,11 @@ extension TerminalChat {
             },
             operations: TerminalMemoryPanelController.memoryOperations(
                 workspace: workspace,
-                author: author,
-                graphTarget: graphTarget
+                author: author
             ),
             search: TerminalMemoryPanelController.memorySearch(
                 workspace: workspace,
-                author: author,
-                graphTarget: graphTarget
+                author: author
             ),
             standardErrorIsTerminal: AgentOutput.standardErrorIsTerminal
         ))
@@ -136,8 +131,7 @@ extension TerminalChat {
         guard detailPanel?.session === session else { return }
         controller.load(TerminalMemoryPanelController.memoryRead(
             workspace: workspace,
-            author: author,
-            graphTarget: graphTarget
+            author: author
         ))
     }
 
@@ -218,10 +212,7 @@ extension TerminalChat {
     ) -> ChatSessionNotice {
         switch failure {
         case .noEntries:
-            let scope = MemoryAuthorScope(
-                profileName: author,
-                graphTarget: .workspace(workspace.standardizedFileURL)
-            )
+            let scope = MemoryAuthorScope(profileName: author)
             return .memoryIndex(ChatMemoryIndex(author: scope.author, entries: []))
         case let .unreadable(description):
             return .operationFailed(description: description)

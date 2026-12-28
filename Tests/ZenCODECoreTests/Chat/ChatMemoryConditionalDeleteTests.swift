@@ -119,12 +119,12 @@ struct ChatMemoryConditionalDeleteTests {
     @Test("On the real graph, an answered entry is deleted, an edited or foreign one is kept")
     func browserOutcomes() async throws {
         try await ChatFixture.run { fixture in
-            let target = MemoryGraphTarget.workspace(fixture.workspace.standardizedFileURL)
+            let workspaceRootURL = fixture.workspace.standardizedFileURL
             let service = MemoryService()
             let browser = ChatMemoryBrowser(workspace: fixture.workspace, author: Self.author, actions: [.delete])
             func write(_ summary: String, as author: String = Self.author) async throws -> MemoryEntry {
                 try await service.writeEntry(
-                    content: "Summary: \(summary)\nState: Distinct body of \(summary)", target: target, author: author
+                    content: "Summary: \(summary)\nState: Distinct body of \(summary)", workspaceRootURL: workspaceRootURL, author: author
                 )
             }
 
@@ -140,7 +140,7 @@ struct ChatMemoryConditionalDeleteTests {
             try await service.updateEntry(
                 id: edited.id.uuidString,
                 content: "Summary: Edited decision\nState: Another distinct body",
-                target: target,
+                workspaceRootURL: workspaceRootURL,
                 author: Self.author
             )
             let afterContent = try #require(try await browser.entry(id: edited.id))
@@ -151,7 +151,7 @@ struct ChatMemoryConditionalDeleteTests {
             // Another author's entry is gone for this browser, and survives for its author.
             let foreign = try await write("Foreign decision", as: "Reviewer")
             #expect(try await browser.delete(ifUnchanged: foreign) == .gone)
-            #expect(try await service.entry(id: foreign.id.uuidString, target: target, author: "Reviewer") != nil)
+            #expect(try await service.entry(id: foreign.id.uuidString, workspaceRootURL: workspaceRootURL, author: "Reviewer") != nil)
         }
     }
 }

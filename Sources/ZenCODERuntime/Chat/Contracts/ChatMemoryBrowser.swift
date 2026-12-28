@@ -97,8 +97,7 @@ public struct ChatMemorySearchResult: Sendable, Equatable {
 
 /// The memory of one agent, as a host browses it: the entries the terminal's
 /// `/memory` panel lists, a page at a time, the search of them, and the writes
-/// of that panel. The graph is ``graphTarget``: the workspace graph of one
-/// working directory, or the Assistant's global graph.
+/// of that panel. The graph is the one of the working directory ``workspace``.
 ///
 /// A browser is fixed when it is created
 /// (``ChatSessionController/memoryBrowser()``): the workspace, the author, and
@@ -107,7 +106,7 @@ public struct ChatMemorySearchResult: Sendable, Equatable {
 /// before each write, checks that it addresses the same workspace and author
 /// as the entries it shows, and offers only the actions of the new one.
 ///
-/// Everything goes through ``MemoryService`` on ``graphTarget`` as ``author``,
+/// Everything goes through ``MemoryService`` on ``workspace`` as ``author``,
 /// as the agent's own
 /// `memory.*` tools do: another profile's entry is neither listed nor found
 /// nor changed, not even by its ID. Reads never write. A search
@@ -119,9 +118,6 @@ public struct ChatMemorySearchResult: Sendable, Equatable {
 public struct ChatMemoryBrowser: Sendable {
     /// The working directory of the session, standardized.
     public let workspace: URL
-    /// The graph the browser reads and writes: the workspace graph of
-    /// ``workspace``, or the global graph when the agent is the Assistant.
-    public let graphTarget: MemoryGraphTarget
     /// The `name` of the agent profile the browser reads and writes as;
     /// `nil` without a profile, which reads as the fallback author.
     public let author: String?
@@ -133,29 +129,17 @@ public struct ChatMemoryBrowser: Sendable {
     public let actions: ChatMemoryEntryActions
     private let service: MemoryService
 
-    /// `graphTarget` `nil` addresses the workspace graph of `workspace`.
     package init(
         workspace: URL,
         author: String?,
         actions: ChatMemoryEntryActions,
-        graphTarget: MemoryGraphTarget? = nil,
         service: MemoryService = MemoryService()
     ) {
-        let workspace = workspace.standardizedFileURL
-        let graphTarget = graphTarget ?? .workspace(workspace)
-        self.workspace = workspace
-        self.graphTarget = graphTarget
+        self.workspace = workspace.standardizedFileURL
         self.author = author
-        self.authorDisplayName = MemoryAuthorScope(
-            profileName: author,
-            graphTarget: graphTarget
-        ).author
+        self.authorDisplayName = MemoryAuthorScope(profileName: author).author
         self.actions = actions
         self.service = service
-    }
-
-    private var target: MemoryGraphTarget {
-        graphTarget
     }
 
     /// The entries of ``author`` after the first `offset`, at most `limit`,
@@ -185,7 +169,7 @@ public struct ChatMemoryBrowser: Sendable {
             )
         }
         let read = try await service.readEntries(
-            target: target,
+            workspaceRootURL: workspace,
             author: author,
             includeArchived: true,
             offset: max(offset, 0),
@@ -236,7 +220,7 @@ public struct ChatMemoryBrowser: Sendable {
         }
         return try await service.searchEntries(
             query: query.text,
-            target: target,
+            workspaceRootURL: workspace,
             author: author,
             includeArchived: true,
             limit: ChatMemorySearchQuery.resultLimit,
@@ -248,7 +232,7 @@ public struct ChatMemoryBrowser: Sendable {
     /// How many entries ``author`` has, archived ones included.
     private func totalEntries() async throws -> Int {
         try await service.readEntries(
-            target: target,
+            workspaceRootURL: workspace,
             author: author,
             includeArchived: true,
             offset: 0,
@@ -261,7 +245,7 @@ public struct ChatMemoryBrowser: Sendable {
     /// The entry `id` as it is now; `nil` when it does not exist, or belongs
     /// to another author.
     public func entry(id: UUID) async throws -> MemoryEntry? {
-        try await service.entry(id: id.uuidString, target: target, author: author)
+        try await service.entry(id: id.uuidString, workspaceRootURL: workspace, author: author)
             .map(Self.withoutVector)
     }
 
@@ -272,7 +256,7 @@ public struct ChatMemoryBrowser: Sendable {
     @discardableResult
     public func setArchived(_ isArchived: Bool, id: UUID) async throws -> MemoryEntry {
         Self.withoutVector(
-            try await service.setArchived(isArchived, id: id.uuidString, target: target, author: author)
+            try await service.setArchived(isArchived, id: id.uuidString, workspaceRootURL: workspace, author: author)
         )
     }
 
@@ -280,7 +264,7 @@ public struct ChatMemoryBrowser: Sendable {
     /// ``MemoryServiceError/entryNotFound(_:)`` for an entry that is gone or
     /// belongs to another author.
     public func delete(id: UUID) async throws {
-        try await service.deleteEntry(id: id.uuidString, target: target, author: author)
+        try await service.deleteEntry(id: id.uuidString, workspaceRootURL: workspace, author: author)
     }
 
     /// `entry` without its embedding vector.

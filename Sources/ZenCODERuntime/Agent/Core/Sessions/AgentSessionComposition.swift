@@ -105,8 +105,6 @@ public enum AgentSessionComposition {
             allowedToolNames: allowedToolNames,
             locksModelToSession: locksModelToSession,
             selectedAgentSection: selectedAgent?.promptSection,
-            selectedAgentRole: selectedAgent?.role,
-            selectedAgentIsAssistant: selectedAgent?.isAssistant == true,
             selectedSkillSection: SystemPromptBuilder.staticSkillSection,
             responseLanguageSection: responseLanguageSection,
             worktreeSection: worktreeSection,
@@ -143,20 +141,14 @@ public enum AgentSessionComposition {
                 memoryToolEnabled: memoryToolEnabled,
                 allowedToolNames: allowedToolNames,
                 selectedAgentSection: selectedAgent?.promptSection,
-                selectedAgentRole: selectedAgent?.role,
-                selectedAgentIsAssistant: selectedAgent?.isAssistant == true,
                 selectedSkillSection: SystemPromptBuilder.staticSkillSection
             )
             .dynamicContext
         } ?? [
             selectedAgent?.promptSection,
-            // The Assistant hands its work to a delegated coordinator and
-            // never coordinates a task graph.
-            selectedAgent?.isAssistant == true
-                ? nil
-                : SystemPromptBuilder.taskOrchestrationSection(
-                    allowedToolNames: allowedToolNames
-                ),
+            SystemPromptBuilder.taskOrchestrationSection(
+                allowedToolNames: allowedToolNames
+            ),
             SystemPromptBuilder.collaborationSection(
                 allowedToolNames: allowedToolNames
             ),

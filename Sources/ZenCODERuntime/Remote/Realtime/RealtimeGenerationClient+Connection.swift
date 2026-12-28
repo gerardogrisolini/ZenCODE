@@ -73,9 +73,7 @@ extension RealtimeGenerationClient {
     """
 
     /// Tells a live model that can delegate that its sub-agents need a text
-    /// model. How it delegates is its profile's: the Assistant hands every
-    /// request to a delegated coordinator, every other session delegates by
-    /// name, as its prompt and `agent.create` say.
+    /// model.
     static let liveDelegationInstruction = """
     Delegation from a live model: sub-agents cannot run on a live model, so every agent you create needs a \
     profile with a text-model binding; a profile without bindings inherits this live model and is refused.

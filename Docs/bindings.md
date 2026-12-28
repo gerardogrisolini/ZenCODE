@@ -91,23 +91,6 @@ Worked example against the table above — a complexity 6 implementation task:
 The runtime only advises when complexity exceeds the chosen capability; the
 coordinator remains responsible for the explicit profile and binding choice.
 
-**Role-based delegation.** Only the Assistant names a `profileRole`, and only
-for its delegated coordinator (see
-[Delegated Coordinator](agents.md#delegated-coordinator)); that item names no
-profile, binding, or complexity, and these rules do not apply to it. Among the
-profiles of that role associated with the coordinator's project (see
-[Project Agents](agents.md#project-agents)), the runtime picks the role's system
-profile, otherwise the first in manifest order; the Assistant itself is never a
-candidate. The delegate opens the model of that profile as `zen` does at
-launch, with the same resolution (`AgentSettingsStore.resolvedEffectiveModelID`):
-the profile's default model (its `profile default` binding, or its first
-binding when none is marked, with or without a capability) when the model
-catalog can route it; otherwise, for a default that is not available or a
-profile without bindings, the last used model (the model selected in the
-settings, with its thinking level), or the only configured model. None of
-these is an error: when none can be routed, the delegate runs on the main
-session model.
-
 ## Direct Work vs Delegation
 
 Bindings are also a **cost ladder**: a lower capability means a cheaper model,
@@ -149,12 +132,7 @@ the usable roster — which is why `Builder` in the screenshot is never routed t
 automatically. When no routable binding exists, the prompt says so explicitly
 and instructs the model not to call `agent.create`. The complete section is
 omitted only when delegation itself is unavailable or the session pins one model.
-A delegated coordinator (see [Delegated Coordinator](agents.md#delegated-coordinator))
-gets the roster of the profiles associated with its own project, with the
-bindings of the model catalog read when it was created. The Assistant gets no
-roster, and no roster lists it: a *Delegation through a delegated coordinator*
-section asks it to hand each request to a delegated coordinator, by role. When
-a delegatable profile has the `builder` role, the roster ends with a
+When a delegatable profile has the `builder` role, the roster ends with a
 *Developing a missing tool* paragraph that asks the model to offer you the
 development of a new feature when no tool can do the work, or the change of an
 existing tool of a generated feature when it lacks something or could be
@@ -169,9 +147,8 @@ call.
 
 ## Resolution Rules
 
-The model-visible `agent.create` schema exposes one provider-neutral shape for
-every session but a `generic` one, whose schema creates only its delegated
-coordinator (`coordinator`, `profileRole`, `prompt`):
+The model-visible `agent.create` schema exposes one provider-neutral shape, the
+same in every session:
 
 ```json
 {"agents":[{"profile":"Developer","model":"binding:developer-fast","taskID":"task-a","prompt":"Implement the scoped change"}]}
@@ -188,8 +165,6 @@ authoritative model-catalog snapshot**:
 | No bindings, no explicit model | Compatibility-only programmatic fallback: the child inherits the exact parent provider/model and stays out of the routing roster. |
 | No bindings, explicit model | Rejected — no authorized binding exists. |
 | No profile resolved, explicit model | Rejected — a model reference always requires a profile. |
-| `profileRole`, no `model` | Only the delegated coordinator of the Assistant: the runtime resolves the role to a profile associated with the coordinator's project, which opens its default binding, or the last used model when that one is not available, as `zen` does at launch (see [Selection Policy](#selection-policy)). Refused in any other session. |
-| `profileRole`, with `model` | Rejected — a role never names a binding; use `profile` with its `model`. |
 
 Every rejection happens while the complete batch is prepared, before a taskless
 reservation or task claim. The resolved provider selection is carried to the

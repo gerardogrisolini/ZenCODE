@@ -9,19 +9,11 @@ import Foundation
 import ToolCore
 
 extension DirectSubAgentRuntime {
-    /// Resolves the destination of an `agent.message` request.
-    ///
-    /// `to: "coordinator"` is the root coordinator, unless `senderIDOverride`
-    /// is a sub-agent of the active delegated coordinator of `rootSessionID`:
-    /// the destination is then `.direct` to that delegate, whose mailbox the
-    /// sub-agent's message reaches instead of the root's. The delegate itself,
-    /// the agents the root created, and every agent after the delegate stops
-    /// being active still address the root, so none is left without a
-    /// counterpart.
+    /// Resolves the destination of an `agent.message` request sent by
+    /// `senderID`, `nil` for the coordinator.
     func sharedChatDestination(
         arguments: [String: JSONValue],
-        senderIDOverride: String? = nil,
-        rootSessionID: String
+        senderID: String?
     ) throws -> AgentSharedChat.Destination {
         let explicitTarget = Self.explicitSharedChatTarget(in: arguments)
         let identifiers = Self.requestedAgentIdentifiers(from: arguments)
@@ -34,19 +26,13 @@ extension DirectSubAgentRuntime {
             // Preserve the established coordinator ergonomics: an unspecified
             // message targets idle agents (or the single active one). Child
             // agents instead get a clear error rather than guessing a peer.
-            if sharedChatSenderID == nil, senderIDOverride == nil {
+            if senderID == nil {
                 return .direct(try resolveMessageTargetIDs(arguments: arguments))
             }
             throw DirectSubAgentRuntimeError.missingArgument("id or to")
         case "operator":
             return .operator
         case "coordinator":
-            if let delegatedCoordinatorID = delegatedCoordinatorID(
-                supervising: senderIDOverride,
-                rootSessionID: rootSessionID
-            ) {
-                return .direct([delegatedCoordinatorID])
-            }
             return .coordinator
         case "peers", "peer":
             return .peers
@@ -70,7 +56,7 @@ extension DirectSubAgentRuntime {
     /// with others, as its arguments say. For presentation only: a channel that
     /// shows the live message does not show the call that sends it too. The
     /// delivery follows
-    /// ``sharedChatDestination(arguments:senderIDOverride:rootSessionID:)``.
+    /// ``sharedChatDestination(arguments:senderID:)``.
     package static func isMessageToOperator(_ toolCall: DirectAgentToolCall) -> Bool {
         let request = normalizedToolRequest(for: toolCall)
         guard request.name == "agent.message" else { return false }
@@ -90,25 +76,8 @@ extension DirectSubAgentRuntime {
     /// The captured sender identifier supplies message identity, while list/get
     /// observe the parent's single agent graph instead of the child's empty one.
     ///
-    /// Every child gets `agent.list`, `agent.get`, and `agent.message`. Only
-    /// the active delegated coordinator of `rootSessionID`
-    /// (``activeDelegatedCoordinator(rootSessionID:)``) also gets
-    /// `agent.create`, `agent.wait`, and `agent.close`, scoped to itself:
-    /// - `agent.create` runs ``createAgents(arguments:actingCoordinator:)``
-    ///   in its working directory, under its grant, with the session whose
-    ///   feature exposures it reads as the delegating one and `rootSessionID`
-    ///   as the root;
-    /// - `agent.wait` waits only for the sub-agents it created and watches its
-    ///   own mailbox; naming another agent is refused, as for `agent.close`;
-    /// - `agent.close` closes only the sub-agents it created
-    ///   (``closeDelegatedSubAgent(arguments:rawArguments:coordinator:)``).
-    ///
-    /// Any other sender gets `unknownTool` for those three, whatever alias
-    /// it uses: the request is matched on its canonical name.
-    ///
-    /// `agent.message` with `to: "coordinator"` from a sub-agent of the active
-    /// delegated coordinator reaches that delegate, not the root (see
-    /// ``messageSharedChat(arguments:rootSessionID:parentAllowedToolNames:senderIDOverride:)``).
+    /// A child gets `agent.list`, `agent.get`, and `agent.message`; any other
+    /// tool, whatever alias names it, is an `unknownTool`.
     func executeBorrowedSubAgentTool(
         senderID: String,
         rootSessionID: String,
@@ -142,62 +111,8 @@ extension DirectSubAgentRuntime {
                 parentAllowedToolNames: nil,
                 senderIDOverride: senderID
             )
-        case "agent.create", "agent.wait", "agent.close":
-            guard let coordinator = activeDelegatedCoordinator(rootSessionID: rootSessionID),
-                  coordinator.id == senderID else {
-                throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
-            }
-            return try await executeDelegatedCoordinatorTool(
-                named: request.name,
-                arguments: request.arguments,
-                rawArguments: arguments,
-                coordinator: coordinator
-            )
         default:
             throw DirectSubAgentRuntimeError.unknownTool(toolCall.name)
-        }
-    }
-
-    /// Runs `agent.create`, `agent.wait`, or `agent.close` (the canonical
-    /// `name`) for the active delegated coordinator `coordinator`; see
-    /// ``executeBorrowedSubAgentTool(senderID:rootSessionID:toolCall:)``. Any
-    /// other name is an `unknownTool`.
-    private func executeDelegatedCoordinatorTool(
-        named name: String,
-        arguments: [String: JSONValue],
-        rawArguments: [String: JSONValue],
-        coordinator: AgentRecord
-    ) async throws -> String {
-        switch name {
-        case "agent.create":
-            return try await createAgents(
-                arguments: arguments,
-                actingCoordinator: coordinator
-            )
-        case "agent.wait":
-            // Refuse an explicit target that is not one of its sub-agents
-            // before waiting, as `agent.close` does; unknown identifiers are
-            // ignored, as for the root.
-            for identifier in Self.requestedAgentIdentifiers(from: arguments) {
-                _ = try delegatedSubAgentID(
-                    matching: identifier,
-                    coordinator: coordinator,
-                    toolName: "agent.wait"
-                )
-            }
-            return await waitForAgents(
-                arguments: arguments,
-                roomID: coordinator.rootSessionID,
-                actingAgentID: coordinator.id
-            )
-        case "agent.close":
-            return try await closeDelegatedSubAgent(
-                arguments: arguments,
-                rawArguments: rawArguments,
-                coordinator: coordinator
-            )
-        default:
-            throw DirectSubAgentRuntimeError.unknownTool(name)
         }
     }
 

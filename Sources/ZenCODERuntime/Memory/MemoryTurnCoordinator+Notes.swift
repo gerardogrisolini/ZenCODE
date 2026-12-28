@@ -15,19 +15,15 @@ extension MemoryTurnCoordinator {
     /// the checkout, an indented continuation line with the neutral note from
     /// ``MemoryCitedPaths/note(forMissing:limit:)``. The note is part of its
     /// bullet, so the budget keeps or drops them together. The paths are
-    /// checked against the checkout of the workspace graph's root; the
-    /// Assistant's global graph is tied to no checkout and is never annotated.
-    /// The heading and every other line are returned as they were.
-    static func annotatingMissingPaths(_ raw: String, graphTarget: MemoryGraphTarget) -> String {
-        guard case let .workspace(root) = graphTarget else {
-            return raw
-        }
-        return entryUnits(of: raw).map { unit in
+    /// checked against the checkout at `workspaceRootURL`. The heading and
+    /// every other line are returned as they were.
+    static func annotatingMissingPaths(_ raw: String, workspaceRootURL: URL) -> String {
+        entryUnits(of: raw).map { unit in
             guard unit.hasPrefix("- "),
                   let note = MemoryCitedPaths.note(
                       forMissing: MemoryCitedPaths.missing(
                           in: unit,
-                          workspaceRoot: root
+                          workspaceRoot: workspaceRootURL
                       )
                   ) else {
                 return unit
@@ -45,15 +41,14 @@ extension MemoryTurnCoordinator {
     /// existing cited path, one after the other, and `budget` bounds all of them:
     /// the bullets left when it ends are returned as they were, and so is every
     /// bullet whose date, taken from its `Updated:` or `Timestamp:` line, cannot
-    /// be read. Like the missing-paths note, it is tied to the workspace
-    /// graph's checkout; the Assistant's global graph is never annotated.
+    /// be read. Like the missing-paths note, it is tied to the checkout at
+    /// `workspaceRootURL`.
     static func annotatingWorkState(
         _ raw: String,
-        graphTarget: MemoryGraphTarget,
+        workspaceRootURL: URL,
         budget: Duration = MemoryWorkState.recallBudget
     ) async -> String {
-        guard case let .workspace(root) = graphTarget,
-              MemoryWorkState.describesUncommittedWork(raw) else {
+        guard MemoryWorkState.describesUncommittedWork(raw) else {
             return raw
         }
         let deadline = ContinuousClock.now.advanced(by: budget)
@@ -67,7 +62,7 @@ extension MemoryTurnCoordinator {
                   let note = await MemoryWorkState.note(
                       forText: unit,
                       lastModified: lastModified,
-                      workspaceRoot: root,
+                      workspaceRoot: workspaceRootURL,
                       deadline: deadline
                   ) else {
                 units.append(unit)
@@ -81,11 +76,11 @@ extension MemoryTurnCoordinator {
     /// Both notes of a recalled block, the missing-paths note first.
     static func annotatingRecalledEntries(
         _ raw: String,
-        graphTarget: MemoryGraphTarget
+        workspaceRootURL: URL
     ) async -> String {
         await annotatingWorkState(
-            annotatingMissingPaths(raw, graphTarget: graphTarget),
-            graphTarget: graphTarget
+            annotatingMissingPaths(raw, workspaceRootURL: workspaceRootURL),
+            workspaceRootURL: workspaceRootURL
         )
     }
 

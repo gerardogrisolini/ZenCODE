@@ -24,13 +24,11 @@ extension DirectSubAgentRuntime {
 
     /// Closes the agent `id` of `rootSessionID` if there is a turn of it to
     /// cancel, as ``cancelAgentTurn(id:rootSessionID:)`` reads it: for an agent
-    /// that ends with its turn, because it works on a task or is a delegated
-    /// coordinator.
+    /// that ends with its turn, because it works on a task.
     ///
     /// Returns `false`, changing nothing, for one that rests. That is decided
     /// in the step that closes it, so a turn that ends meanwhile keeps its own
-    /// end: closing the agent then would undo what it did, and close the
-    /// sub-agents of a coordinator that no turn is waiting for.
+    /// end: closing the agent then would undo what it did.
     public func closeAgentIfWorking(id: String, rootSessionID: String) async -> Bool {
         await closeAgent(id: id, where: { $0.rootSessionID == rootSessionID && $0.hasTurnToCancel })
     }
@@ -59,17 +57,8 @@ extension DirectSubAgentRuntime {
             agent.latestError = nil
             agent.prepareForTerminalRetention()
             agent.updatedAt = .now
-            // Decided once, with the status change: whether this close
-            // ends the role of a delegated coordinator, or another exit
-            // (its failure or cancellation) already took that end over.
-            let endsCoordination = takeOverCoordinationEnd(of: &agent)
             let releasedReservation = takeTasklessDelegationReservation(from: &agent)
-            return (
-                agent: agent,
-                task: task,
-                releasedReservation: releasedReservation,
-                endsCoordination: endsCoordination
-            )
+            return (agent: agent, task: task, releasedReservation: releasedReservation)
         }) else {
             return nil
         }
@@ -100,62 +89,34 @@ extension DirectSubAgentRuntime {
             )
         }
         closing.task?.cancel()
-        let closedSubAgents = await endBackendAndSession(
-            of: agent,
-            endsCoordination: closing.endsCoordination
-        )
+        await endBackendAndSession(of: agent)
         await releaseTasklessDelegationReservation(closing.releasedReservation)
-
-        var coordinationEndText = ""
-        if agent.isDelegatedCoordinator {
-            if closing.endsCoordination {
-                coordinationEndText = Self.delegatedCoordinationEndText(closedSubAgents: closedSubAgents)
-            } else {
-                // Another exit is ending its role: wait for that end, so that
-                // when this call returns its sub-agents are closed and the root
-                // session coordinates its task graph again.
-                let endedSubAgents = await awaitDelegatedCoordinationEnd(of: agent.id)
-                coordinationEndText = Self.earlierDelegatedCoordinationEndText(closedSubAgents: endedSubAgents)
-            }
-        }
 
         if let taskCancellationError {
             throw taskCancellationError
         }
         return "Closed delegated sub-agent.\n"
             + Self.renderSnapshots([snapshot(from: agent)], includeLatestOutput: true)
-            + coordinationEndText
     }
 
-    static let delegatedCoordinationEndedLine =
-        "Delegated coordination ended: the root session coordinates its task graph again."
-
-    /// The end of the `agent.close` output of a delegated coordinator whose
-    /// role this close ended, closing `closedSubAgents`.
-    static func delegatedCoordinationEndText(closedSubAgents: [AgentSnapshot]) -> String {
-        var text = "\n" + delegatedCoordinationEndedLine
-        if !closedSubAgents.isEmpty {
-            text += "\nAlso closed the \(closedSubAgents.count) sub-agent(s) it created.\n"
-                + renderSnapshots(closedSubAgents)
+    /// Ends the backend and the session of the stopped `agent`, the last step
+    /// of every exit once its task attempt is settled. Releases what is keyed
+    /// by the agent: its seat in the shared chat; its recall state, keyed by its
+    /// own session id (delegated turns receive automatic recall, and the runtime
+    /// recreates sub-agents freely, so a new one must not inherit a paused
+    /// recall budget from the incarnation it replaces); and the borrowed
+    /// `agent.*` surface. Only once its backend has shut down is its session
+    /// unregistered: a child without a task is registered as delegated for the
+    /// life of its backend.
+    func endBackendAndSession(of agent: AgentRecord) async {
+        await sharedChat.unregisterParticipant(id: agent.id, roomID: agent.rootSessionID)
+        await MemoryTurnCoordinator.shared.discard(sessionID: agent.sessionID)
+        await agent.backend.updateBorrowedSubAgentToolExecutor(nil)
+        await agent.backend.shutdown()
+        if let taskOrchestrator {
+            await taskOrchestrator.unregisterDelegatedSession(
+                executionSessionID: agent.sessionID
+            )
         }
-        return text
-    }
-
-    /// The end of the `agent.close` output of a delegated coordinator whose
-    /// role an earlier exit (its failure or cancellation) ended, closing
-    /// `closedSubAgents`; `nil` when that end was still in progress as the
-    /// close stopped waiting for it.
-    static func earlierDelegatedCoordinationEndText(closedSubAgents: [AgentSnapshot]?) -> String {
-        guard let closedSubAgents else {
-            return "\nDelegated coordination is still ending: the coordinator stopped before this close "
-                + "and its sub-agents are still being closed. The root session coordinates its task "
-                + "graph again once that completes."
-        }
-        let text = "\n" + delegatedCoordinationEndedLine + "\nIts role had already ended when it stopped"
-        guard !closedSubAgents.isEmpty else {
-            return text + "."
-        }
-        return text + ", closing the \(closedSubAgents.count) sub-agent(s) it created.\n"
-            + renderSnapshots(closedSubAgents)
     }
 }
