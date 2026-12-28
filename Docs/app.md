@@ -475,12 +475,13 @@ runs, and so does a wrong argument, which answers with the usage.
 ### Tasks sidebar
 
 The tasks sidebar shows the task graph of the selected session on its
-`🫧 Tasks` card, in the place of the artifacts or the memory: the graph's state,
-id, and revision, the overall completion percentage, the number of tasks per
-status, and one row per task with its status, id, title, complexity, assignee,
-dependencies, the reason that holds it back, and, on the right, its own
-completion percentage. It shows the current graph, also a single task that has
-not run, and updates live. Without a graph it says `No tasks in this session.`
+`🫧 Tasks` card, in the place of the artifacts or the memory: at the top right
+the badges of the graph's state and of the overall completion percentage, then
+the number of tasks per status, the graph's id and revision, and one row per
+task with its status, id, title, complexity, assignee, dependencies, the reason
+that holds it back, and, on the right, the badge of its own completion
+percentage. It shows the current graph, also a single task that has not run, and
+updates live. Without a graph it says `No tasks in this session.`
 
 The **Tasks** button of the toolbar, **Session > Tasks**, and `/tasks` alone
 (or with `status`, `list`, or `ls`) show and hide it, also while a turn runs; it

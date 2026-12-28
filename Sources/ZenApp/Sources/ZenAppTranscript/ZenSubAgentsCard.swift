@@ -230,9 +230,9 @@ struct ZenSubAgentRow: View {
     /// say, with muted labels and values in the inline-code color:
     ///
     /// - `agent: <profile>`
-    /// - `task: <id>  ·  attempt: <n>` (the attempt only with a task)
-    /// - `model: <model>  ·  c:… p:… g:…` (cache, prefill, and generated
-    ///   tokens; the counters alone when the model is unknown)
+    /// - `task: <id> · attempt: <n>` (the attempt only with a task)
+    /// - `model: <model> · <thinking> · c:… p:… g:…` (cache, prefill, and
+    ///   generated tokens; the counters alone when the model is unknown)
     nonisolated static func metadataLines(
         for snapshot: DirectSubAgentRuntime.AgentSnapshot,
         palette: ZenPalette
@@ -276,7 +276,7 @@ struct ZenSubAgentRow: View {
             .map { parts in
                 var runs: [ZenTextRun] = []
                 for (index, part) in parts.enumerated() {
-                    if index > 0 { runs.append(ZenTextRun(text: "  ·  ", color: palette.textMuted)) }
+                    if index > 0 { runs.append(ZenTextRun(text: " · ", color: palette.textMuted)) }
                     runs.append(contentsOf: part)
                 }
                 return runs

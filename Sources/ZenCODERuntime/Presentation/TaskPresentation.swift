@@ -82,8 +82,12 @@ public enum TaskPresentation {
     /// The summary line of an overview: the total, the overall completion
     /// (``overallPercent(of:)``, when there is one), then the non-zero counts
     /// of running, completed, awaiting validation, waiting (pending), blocked,
-    /// and failed tasks.
-    public static func summarySegments(_ tasks: [TaskRecordView]) -> [StatusSummarySegment] {
+    /// and failed tasks. A front end that shows the overall completion elsewhere
+    /// leaves it out with `includesOverallPercent: false`.
+    public static func summarySegments(
+        _ tasks: [TaskRecordView],
+        includesOverallPercent: Bool = true
+    ) -> [StatusSummarySegment] {
         let counted: [(status: TaskStatus, glyph: String, label: String)] = [
             (.inProgress, "▸", "running"),
             (.completed, "✓", "completed"),
@@ -101,7 +105,7 @@ public enum TaskPresentation {
             )
         }
         var totals = [StatusSummarySegment(text: "\(tasks.count) total", role: nil)]
-        if let percent = overallPercent(of: tasks) {
+        if includesOverallPercent, let percent = overallPercent(of: tasks) {
             totals.append(StatusSummarySegment(text: "\(percent)% complete", role: nil))
         }
         return totals + segments

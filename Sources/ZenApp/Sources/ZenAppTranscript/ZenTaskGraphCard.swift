@@ -12,10 +12,10 @@ import SwiftUI
 import ZenAppTheme
 import ZenCODECore
 
-/// The session's task graph on a content card: the header with the
-/// graph state, the overall completion and the per-status counts, then one row
-/// per task in the graph's order with its status glyph and color, id, title,
-/// completion percentage, complexity, assignee, and dependencies.
+/// The session's task graph on a content card: the header with the badges of
+/// the graph state and of the overall completion, the per-status counts, then
+/// one row per task in the graph's order with its status glyph and color, id,
+/// title, completion badge, complexity, assignee, and dependencies.
 public struct ZenTaskGraphCard: View {
     private let overview: ChatTaskGraphOverview
 
@@ -30,16 +30,18 @@ public struct ZenTaskGraphCard: View {
     public var body: some View {
         let graph = overview.graph
         let tasks = TaskPresentation.sorted(overview.tasks)
+        let stateColor = ZenTranscriptStatus.role(for: graph.state).color(in: palette)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
                     .font(ZenFonts.mono.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
-                ZenStateBadge(
-                    text: graph.state.rawValue,
-                    color: ZenTranscriptStatus.role(for: graph.state).color(in: palette)
-                )
+                ZenStateBadge(text: graph.state.rawValue, color: stateColor)
+                if let percent = TaskPresentation.overallPercent(of: tasks) {
+                    ZenStateBadge(text: "\(percent)%", color: stateColor)
+                        .help("Overall completion")
+                }
             }
             Text(AttributedString.zen(zenSummaryRuns(ZenTranscriptStatus.taskSummarySegments(tasks), palette: palette)))
                 .font(ZenFonts.mono)
@@ -70,7 +72,8 @@ public struct ZenTaskGraphCard: View {
     }
 }
 
-/// One task of the overview, with its completion percentage trailing the row.
+/// One task of the overview, with the badge of its completion percentage
+/// trailing the row.
 struct ZenTaskRow: View {
     let view: TaskRecordView
 
@@ -99,11 +102,7 @@ struct ZenTaskRow: View {
                         .lineLimit(3)
                 }
             }
-            Text("\(TaskPresentation.completionPercent(of: task))%")
-                .font(ZenFonts.mono)
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .fixedSize()
+            ZenStateBadge(text: "\(TaskPresentation.completionPercent(of: task))%", color: color)
         }
     }
 
@@ -142,7 +141,8 @@ struct ZenTaskRow: View {
     }
 }
 
-/// A small capsule naming a state in its status color.
+/// A small capsule with a state, or a completion percentage, in its status
+/// color.
 struct ZenStateBadge: View {
     let text: String
     let color: Color
