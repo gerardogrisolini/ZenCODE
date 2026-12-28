@@ -85,7 +85,8 @@ struct ZenSessionSidebar: View {
                     filterField
                 }
             }
-            .padding(.horizontal, 12)
+            // The margin a sidebar `List` gives its rows on macOS.
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
         .toolbar {

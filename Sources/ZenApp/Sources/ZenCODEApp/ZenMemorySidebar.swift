@@ -97,9 +97,6 @@ private struct ZenMemorySidebarList: View {
 
     @Environment(\.zenPalette) private var palette
 
-    /// The insets of the artifacts sidebar's rows.
-    private static let rowInsets = EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-
     var body: some View {
         let author = ZenMemoryEntryText.author(model.authorDisplayName)
         if let error = model.loadError {
@@ -125,15 +122,15 @@ private struct ZenMemorySidebarList: View {
             }
         } else {
             List {
-                Section(header: ZenMemorySidebarHeader(author: author).listRowInsets(Self.rowInsets)) {
+                Section(header: ZenMemorySidebarHeader(author: author).padding(ZenSidebarListInsets.header)) {
                     if let status = model.status, status.entryID == nil {
                         ZenMemoryStatusText(status: status)
-                            .listRowInsets(Self.rowInsets)
+                            .listRowInsets(ZenSidebarListInsets.row)
                             .listRowSeparator(.hidden)
                     }
                     ForEach(model.entries) { entry in
                         ZenMemoryEntryCard(entry: entry, model: model)
-                            .listRowInsets(Self.rowInsets)
+                            .listRowInsets(ZenSidebarListInsets.row)
                             .listRowSeparator(.hidden)
                     }
                     if model.hasMore {
@@ -141,7 +138,7 @@ private struct ZenMemorySidebarList: View {
                         // still on screen appears again and reads the next one.
                         ZenMemoryListFooter(model: model)
                             .id(model.pageSerial)
-                            .listRowInsets(Self.rowInsets)
+                            .listRowInsets(ZenSidebarListInsets.row)
                             .listRowSeparator(.hidden)
                     }
                 }

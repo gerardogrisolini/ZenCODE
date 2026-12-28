@@ -105,10 +105,7 @@ extension TerminalChatRenderCoordinator {
 
     func writeFileChangeSummaryMessage(_ text: String) {
         writeInterleavedMessage { writeChat(
-            TerminalChatTextFormatting.fileChangeSummaryColorApplied(
-                to: text,
-                isEnabled: standardErrorIsTerminal
-            ),
+            fileChangeSummaryRendered(text),
             to: .standardError
         ) }
     }
@@ -122,11 +119,21 @@ extension TerminalChatRenderCoordinator {
         interruptActiveToolForInterleavedOutputIfNeeded()
         renderPendingOverviewsIfIdle()
         writeChat(
-            TerminalChatTextFormatting.fileChangeSummaryColorApplied(
-                to: text,
-                isEnabled: standardErrorIsTerminal
-            ),
+            fileChangeSummaryRendered(text),
             to: .standardError
+        )
+    }
+
+    /// The summary as the standard error takes it: framed when that channel is
+    /// a terminal, as the text itself otherwise (a file or a pipe).
+    private func fileChangeSummaryRendered(_ text: String) -> String {
+        guard standardErrorIsTerminal else {
+            return text
+        }
+        let insetWidth = TerminalTextMetrics.displayWidth(lineInset)
+        return TerminalFileChangeSummaryBlock.framed(
+            text,
+            width: columnWidthProvider() - insetWidth - 1
         )
     }
 

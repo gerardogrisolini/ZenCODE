@@ -38,12 +38,6 @@ struct ZenArtifactsSidebar: View {
     @Environment(\.zenPalette) private var palette
     @State private var expansion = ZenArtifactTurnExpansion()
 
-    /// The insets of every row of the list, headers included: the 12 pt
-    /// leading and trailing margins the `ScrollView` gave the cards, and a
-    /// 12 pt gap between the cards of a section and between a section and
-    /// the next one.
-    private static let rowInsets = EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-
     var body: some View {
         let groups = session.fileArtifacts
         let ids = groups.map(\.id)
@@ -68,7 +62,7 @@ struct ZenArtifactsSidebar: View {
                             ),
                             onSelect: { expansion.select(group.id, in: ids) }
                         )
-                            .listRowInsets(Self.rowInsets)) {
+                            .padding(ZenSidebarListInsets.header)) {
                             if openID == group.id {
                                 ForEach(group.entries) { entry in
                                     ZenFileArtifactCard(
@@ -77,7 +71,7 @@ struct ZenArtifactsSidebar: View {
                                         readed: entry.readed,
                                         onOpen: { session.markArtifactRead(id: entry.id) }
                                     )
-                                        .listRowInsets(Self.rowInsets)
+                                        .listRowInsets(ZenSidebarListInsets.row)
                                         .listRowSeparator(.hidden)
                                 }
                             }

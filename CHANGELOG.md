@@ -86,6 +86,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   orange of the composer's border, no longer the full accent color.
 - **macOS app:** the folder icon of a project in the sidebar is orange, the
   app's accent color, no longer blue.
+- In the terminal, the `Summary` of file changes and `/changes` have a rounded
+  border, as in the macOS app.
 
 ### Removed
 
@@ -135,6 +137,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   with the project's name.
 - **macOS app:** the placeholder of the filter fields (the sessions, the memory,
   and the menus) is dark gray, no longer nearly the color of typed text.
+- **macOS app:** in the artifacts and memory sidebars the cards and the headers
+  are 12 points from the edges, as the memory's search field is. The cards were
+  at 20. In the sessions sidebar the filter has the margins of the list, 16
+  points, no longer 12.
 
 ## [12.1.0] - 2026-12-27
 
