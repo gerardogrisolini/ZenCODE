@@ -72,10 +72,11 @@ struct ZenPlainMarkdownText: View {
     let text: String
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     var body: some View {
         Text(ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit))
-            .font(ZenFonts.mono)
+            .font(font)
             .foregroundStyle(palette.textPrimary)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

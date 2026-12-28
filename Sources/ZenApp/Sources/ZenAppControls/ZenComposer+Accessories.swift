@@ -15,10 +15,11 @@ import ZenCODECore
 
 extension ZenComposer {
     /// The key hint, under the field's text, on one line: its compact form
-    /// when the full one does not fit, as in the terminal.
+    /// when the full one does not fit, as in the terminal. It has the font of
+    /// the status bar below it.
     func keyHint(_ hint: ZenComposerLogic.KeyHint) -> some View {
         keyHintText(hint)
-            .font(ZenFonts.mono)
+            .font(ZenFonts.status)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)

@@ -185,10 +185,11 @@ private struct ZenMemorySearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textMuted)
                 .accessibilityHidden(true)
-            TextField("Search memory...", text: Binding(get: { model.query }, set: { model.setQuery($0) }))
-                .textFieldStyle(.plain)
-                .font(ZenFonts.text)
-                .accessibilityLabel("Search memory")
+            ZenFilterField(
+                "Search memory",
+                placeholder: "Search memory...",
+                text: Binding(get: { model.query }, set: { model.setQuery($0) })
+            )
             if let counter = ZenMemoryEntryText.counter(model.count, search: model.listedSearch) {
                 Text(counter)
                     .font(ZenFonts.small.monospacedDigit())

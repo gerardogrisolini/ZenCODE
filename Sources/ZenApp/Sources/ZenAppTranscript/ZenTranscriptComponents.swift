@@ -28,15 +28,18 @@ struct ZenTextRun {
     let color: Color
     var isBold = false
     var isItalic = false
+    /// The font of the run; `nil` takes the one of the `Text`.
+    var font: Font?
 }
 
 extension AttributedString {
-    /// The runs as one attributed string, each in its color.
+    /// The runs as one attributed string, each in its color and font.
     static func zen(_ runs: [ZenTextRun]) -> AttributedString {
         var output = AttributedString()
         for run in runs {
             var part = AttributedString(run.text)
             part.foregroundColor = run.color
+            if let font = run.font { part.font = font }
             var intent: InlinePresentationIntent = []
             if run.isBold { intent.insert(.stronglyEmphasized) }
             if run.isItalic { intent.insert(.emphasized) }
@@ -141,6 +144,7 @@ struct ZenShowMoreButton: View {
     @Binding var isShowingAll: Bool
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     var body: some View {
         Button {
@@ -149,7 +153,7 @@ struct ZenShowMoreButton: View {
             Text(isShowingAll
                 ? "Show less"
                 : "Show \(hiddenLineCount) more line\(hiddenLineCount == 1 ? "" : "s")")
-                .font(ZenFonts.mono.weight(.medium))
+                .font(font.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)
@@ -173,10 +177,11 @@ struct ZenDetailLabel: View {
     let text: String
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     var body: some View {
         Text(text)
-            .font(ZenFonts.mono.weight(.semibold))
+            .font(font.weight(.semibold))
             .foregroundStyle(palette.toolLabel)
     }
 }
@@ -220,10 +225,11 @@ extension View {
 /// The monospaced surface of code, diff, patch, and output blocks.
 struct ZenCodeSurface: ViewModifier {
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     func body(content: Content) -> some View {
         content
-            .font(ZenFonts.mono)
+            .font(font)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.toolCodeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

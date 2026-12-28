@@ -132,9 +132,7 @@ struct ZenSessionSidebar: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textMuted)
                 .accessibilityHidden(true)
-            TextField("Filter sessions...", text: $query)
-                .textFieldStyle(.plain)
-                .font(ZenFonts.text)
+            ZenFilterField("Filter sessions", placeholder: "Filter sessions...", text: $query)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

@@ -21,7 +21,8 @@ import ZenCODECore
 /// status glyph at the end of the line. Clicking the line
 /// shows the expanded presentation the tool declares (metadata, parameters,
 /// code, diff, list, summary) and, for a failed call, the bounded description
-/// of its error.
+/// of its error. The target and the details are one size smaller than the name
+/// (``ZenFonts/detail``), as the reasoning is under its title.
 ///
 /// The result a row is given carries no output unless the call failed, and then
 /// its output is the description of the error. Opening the detail reads
@@ -60,6 +61,7 @@ public struct ZenToolCallView: View {
 
             if isExpanded {
                 ZenToolCallDetailsView(call: call, result: result)
+                    .environment(\.zenTranscriptFont, ZenFonts.detail)
                     .padding(.leading, 20)
                     .transition(.opacity)
             }
@@ -73,7 +75,7 @@ public struct ZenToolCallView: View {
             ZenTextRun(text: line.title, color: palette.toolTitle, isBold: true)
         ]
         if let target = line.target {
-            runs.append(ZenTextRun(text: "  " + target, color: palette.toolValue))
+            runs.append(ZenTextRun(text: "  " + target, color: palette.toolValue, font: ZenFonts.detail))
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             ZenDisclosureChevron(isExpanded: isExpanded)
@@ -103,6 +105,7 @@ struct ZenToolCallDetailsView: View {
     let result: DirectAgentToolResult?
 
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     var body: some View {
         let presentation = ToolCallPresentation.resolved(for: call, result: result, mode: .expanded)
@@ -133,7 +136,7 @@ struct ZenToolCallDetailsView: View {
         let parts = [action, title == call.name ? nil : title].compactMap(\.self)
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))
-                .font(ZenFonts.mono.weight(.semibold))
+                .font(font.weight(.semibold))
                 .foregroundStyle(palette.toolLabel)
         }
     }
@@ -177,11 +180,11 @@ struct ZenToolCallDetailsView: View {
                             .foregroundStyle(palette.toolParameter)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(ZenFonts.mono)
+                    .font(font)
                 }
                 if items.count > 100 {
                     Text("… \(items.count - 100) more")
-                        .font(ZenFonts.mono)
+                        .font(font)
                         .foregroundStyle(palette.textMuted)
                 }
             }
@@ -207,7 +210,7 @@ struct ZenToolCallDetailsView: View {
             }
         } else if isFailure, let summary = ZenTranscriptText.nonBlank(result.summary) {
             Text(ZenTranscriptText.bounded(summary, limit: 2_000))
-                .font(ZenFonts.mono)
+                .font(font)
                 .foregroundStyle(palette.failureMessage)
         }
     }
@@ -217,7 +220,7 @@ struct ZenToolCallDetailsView: View {
             ZenTextRun(text: label + ": ", color: palette.toolLabel),
             ZenTextRun(text: value, color: valueColor)
         ]))
-        .font(ZenFonts.mono)
+        .font(font)
         .lineLimit(12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

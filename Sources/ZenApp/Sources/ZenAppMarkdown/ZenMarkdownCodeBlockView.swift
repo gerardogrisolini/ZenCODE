@@ -86,6 +86,7 @@ struct ZenMarkdownCodeBlockView: View {
     let language: String?
     let code: String
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var codeFont
     @Environment(\.zenMarkdownIsStreaming) private var isStreaming
     @State private var copied = false
     @State private var viewportWidth: CGFloat = 0
@@ -146,12 +147,12 @@ struct ZenMarkdownCodeBlockView: View {
     private func header(isDiff: Bool) -> some View {
         HStack(spacing: 8) {
             Text(ZenMarkdownCodePresentation.title(language: language, isDiff: isDiff))
-                .font(Self.codeFont.bold())
+                .font(codeFont.bold())
                 .foregroundStyle(palette.codeHeaderForeground)
             Spacer(minLength: 8)
             Button(action: copy) {
                 Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(Self.codeFont)
+                    .font(codeFont)
             }
             .buttonStyle(.plain)
             .foregroundStyle(palette.codeHeaderForeground)
@@ -175,7 +176,7 @@ struct ZenMarkdownCodeBlockView: View {
         switch presentation {
         case let .source(tokens):
             Text(ZenSyntaxHighlighter.attributedString(for: tokens, palette: palette))
-                .font(Self.codeFont)
+                .font(codeFont)
                 .foregroundStyle(palette.codeForeground)
                 .fixedSize(horizontal: true, vertical: true)
                 .padding(.horizontal, 12)
@@ -188,7 +189,7 @@ struct ZenMarkdownCodeBlockView: View {
             }
         case nil:
             Text(code)
-                .font(Self.codeFont)
+                .font(codeFont)
                 .foregroundStyle(palette.codeForeground)
                 .fixedSize(horizontal: true, vertical: true)
                 .padding(.horizontal, 12)
@@ -199,7 +200,7 @@ struct ZenMarkdownCodeBlockView: View {
     /// One diff line on a full-width row (at least the viewport width).
     private func diffRow(_ line: ZenDiffLine) -> some View {
         Text(line.text.isEmpty ? " " : line.text)
-            .font(line.kind == .hunk ? Self.codeFont.bold() : Self.codeFont)
+            .font(line.kind == .hunk ? codeFont.bold() : codeFont)
             .foregroundStyle(foreground(for: line.kind))
             .fixedSize(horizontal: true, vertical: true)
             .padding(.horizontal, 12)
@@ -231,8 +232,6 @@ struct ZenMarkdownCodeBlockView: View {
         pasteboard.setString(code, forType: .string)
         copied = true
     }
-
-    private static let codeFont = ZenFonts.mono
 }
 
 extension ZenMarkdownCodePresentation {

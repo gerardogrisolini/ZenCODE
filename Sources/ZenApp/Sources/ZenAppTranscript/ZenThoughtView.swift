@@ -20,7 +20,9 @@ import ZenCODECore
 /// through the shared ``ThinkingMarkdownSource`` (``ThinkingMarkdownSource/normalized(_:)``)
 /// and the installed ``ZenMarkdownRenderer`` draws it in the thinking tone
 /// (``ZenPalette/thinkingTone``): the Markdown emphasis of a response, with
-/// muted colors for headings, links, and code.
+/// muted colors for headings, links, and code. It is one size smaller than the
+/// title (``ZenFonts/detail``), in the preview too. The title is bold, as the
+/// name of a tool.
 ///
 /// Which block is open is up to the caller: ``ZenThoughtExpansion`` keeps at
 /// most one open per transcript, so a block stays open when its reasoning
@@ -68,6 +70,7 @@ public struct ZenThoughtView: View {
             if isExpanded, !source.isEmpty {
                 renderer.render(source, isStreaming: isStreaming)
                     .environment(\.zenPalette, palette.thinkingTone)
+                    .environment(\.zenTranscriptFont, ZenFonts.detail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 18)
             }
@@ -80,13 +83,14 @@ public struct ZenThoughtView: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             ZenDisclosureChevron(isExpanded: isExpanded)
             Text("Thinking")
-                .fontWeight(.medium)
+                .bold()
                 .layoutPriority(1)
             if isStreaming {
                 ZenStreamingIndicator(color: palette.thinking)
             }
             if let preview {
                 Text(preview)
+                    .font(ZenFonts.detail)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

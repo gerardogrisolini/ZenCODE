@@ -19,6 +19,7 @@ struct ZenMarkdownTableView: View {
     let alignments: [ZenMarkdownTableAlignment]
     let rows: [[ZenMarkdownInline]]
     @Environment(\.zenPalette) private var palette
+    @Environment(\.zenTranscriptFont) private var font
 
     /// The column count: the widest of the header, the alignments and the rows.
     private var columnCount: Int {
@@ -76,7 +77,7 @@ struct ZenMarkdownTableView: View {
         let alignment = column < alignments.count ? alignments[column] : .none
         return ZenMarkdownText(
             content,
-            font: isHeader ? ZenFonts.mono.bold() : ZenFonts.mono,
+            font: isHeader ? font.bold() : font,
             color: isHeader ? palette.markdownTableHeader : nil
         )
         .multilineTextAlignment(Self.textAlignment(alignment))

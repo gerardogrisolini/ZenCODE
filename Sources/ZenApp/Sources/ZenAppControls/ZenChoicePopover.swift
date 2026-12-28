@@ -100,9 +100,7 @@ public struct ZenChoicePopover: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textMuted)
-            TextField("Search", text: $state.query)
-                .textFieldStyle(.plain)
-                .font(ZenFonts.text)
+            ZenFilterField("Search", placeholder: "Search", text: $state.query)
                 .foregroundStyle(palette.textPrimary)
                 .focused($focus, equals: .search)
                 .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in

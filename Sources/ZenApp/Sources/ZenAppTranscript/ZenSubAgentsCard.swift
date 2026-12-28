@@ -331,14 +331,15 @@ struct ZenSubAgentRow: View {
         }
     }
 
-    /// `🛠️ <tool>  <target>` in the tool colors.
+    /// `🛠️ <tool>  <target>` in the tool colors, sized as the line of a tool
+    /// call (``ZenToolCallView``).
     private func toolRuns(_ toolName: String) -> [ZenTextRun] {
         var runs = [
             ZenTextRun(text: ToolCallPresentation.toolIcon(for: toolName) + " ", color: palette.toolTitle),
             ZenTextRun(text: toolName, color: palette.toolTitle, isBold: true)
         ]
         if let target = snapshot.currentToolTarget.flatMap({ ZenTranscriptText.inline($0, limit: 300) }) {
-            runs.append(ZenTextRun(text: "  " + target, color: palette.toolValue))
+            runs.append(ZenTextRun(text: "  " + target, color: palette.toolValue, font: ZenFonts.detail))
         }
         return runs
     }
@@ -346,8 +347,10 @@ struct ZenSubAgentRow: View {
     private func thinkingRow(_ paragraph: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(SubAgentPresentation.thinkingPlaceholder)
+                .bold()
             if let paragraph {
                 Text(paragraph)
+                    .font(ZenFonts.detail)
                     .lineLimit(3)
             }
         }

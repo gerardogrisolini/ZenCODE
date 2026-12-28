@@ -52,10 +52,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   project. An installed `Assistant` keeps its old instructions until you choose
   `zen --setup` > **Agents** > `Use recommended instructions`.
 - **macOS app:** the conversation has one text size, 12 points as in Terminal by
-  default, for everything it shows: prompts, answers with their headings,
-  reasoning, code, tool calls, cards, labels, and the composer. The sidebars, the
-  popovers, and the dialogs use the same size, with 11 points for their secondary
-  lines. The status bar has 10.
+  default, for everything it shows: prompts, answers with their headings, code,
+  tool calls, cards, labels, and the composer. The text of the reasoning, the
+  command or file of a tool call, and its details are one size smaller; the
+  `Thinking` title and the name of the tool are not, and both are bold. The
+  sidebars, the popovers, and the dialogs use the same size, with 11 points for
+  their secondary lines. The status bar and the composer's key hint above it have
+  10.
 - **macOS app:** the whole transcript is monospaced, as in the terminal, no
   longer only its code and tool calls: prompts, answers with their headings and
   tables, reasoning, and cards, in the tab of a sub-agent and in the tasks and
@@ -125,6 +128,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** a session in a ZenCODE worktree is in the sidebar group of its
   repository, and its row reads `Worktree NAME`, instead of making a second group
   with the project's name.
+- **macOS app:** the placeholder of the filter fields (the sessions, the memory,
+  and the menus) is dark gray, no longer nearly the color of typed text.
 
 ## [12.1.0] - 2026-12-27
 
