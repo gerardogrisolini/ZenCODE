@@ -141,7 +141,7 @@ public struct ZenWelcomeView: View {
                         .padding(.top, 12)
                 }
             }
-            .font(ZenFonts.text)
+            .font(ZenFonts.mono)
             .textSelection(.enabled)
         }
         .multilineTextAlignment(.leading)

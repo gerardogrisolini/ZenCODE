@@ -17,8 +17,9 @@ import ZenCODECore
 /// `ZenCODECore` so the SwiftUI app and the terminal UI read as one product.
 ///
 /// Both read the colors by role from the shared ``XTermPalette``. Dark values
-/// are the terminal palette as it is. SGR 2 (dim) has no SwiftUI counterpart
-/// and is rendered as a 0.5 opacity on the same color.
+/// are the terminal palette as it is, except the primary text (see ``dark``).
+/// SGR 2 (dim) has no SwiftUI counterpart and is rendered as a 0.5 opacity on
+/// the same color.
 public struct ZenPalette: Sendable, Equatable {
     // MARK: - Text
 
@@ -234,8 +235,16 @@ public struct ZenPalette: Sendable, Equatable {
 
     // MARK: - Variants
 
-    /// The dark palette: the terminal UI's dark theme, role for role.
-    public static let dark = ZenPalette(.dark)
+    /// The dark palette: the terminal UI's dark theme, role for role, except the
+    /// primary text. In the terminal the prose has the text color of its
+    /// profile, a light gray, and index 15 is the profile's own white; the pure
+    /// white of the xterm table glares and makes the strokes look heavier.
+    public static let dark: ZenPalette = {
+        var palette = ZenPalette(.dark)
+        palette.textPrimary = ZenXTerm256.color(254)
+        palette.filePath = ZenXTerm256.color(254)
+        return palette
+    }()
 
     /// The light palette: the terminal UI's light theme with, on top of it,
     /// the app's own variants: darker text and lighter surfaces readable on a

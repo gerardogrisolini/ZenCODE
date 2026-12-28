@@ -42,7 +42,7 @@ public struct ZenUserPromptView: View {
                 Text(isShowingFullText || !isLong
                     ? text
                     : ZenTranscriptText.bounded(text, limit: ZenTranscriptText.longTextLimit))
-                    .font(ZenFonts.text)
+                    .font(ZenFonts.mono)
                     .foregroundStyle(palette.textPrimary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,7 +51,7 @@ public struct ZenUserPromptView: View {
                         isShowingFullText.toggle()
                     }
                     .buttonStyle(.plain)
-                    .font(ZenFonts.text.weight(.medium))
+                    .font(ZenFonts.mono.weight(.medium))
                     .foregroundStyle(palette.accentCount)
                 }
                 if !attachments.isEmpty {
@@ -88,7 +88,7 @@ struct ZenAttachmentChip: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .font(ZenFonts.text)
+        .font(ZenFonts.mono)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(palette.textMuted.opacity(0.14), in: Capsule())
@@ -105,7 +105,7 @@ struct ZenOriginBadgeView: View {
 
     var body: some View {
         Label(badge.title, systemImage: badge.systemImage)
-            .font(ZenFonts.text.weight(.medium))
+            .font(ZenFonts.mono.weight(.medium))
             .foregroundStyle(palette.textMuted)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

@@ -198,20 +198,13 @@ struct ZenMarkdownCodeBlockView: View {
 
     /// One diff line on a full-width row (at least the viewport width).
     private func diffRow(_ line: ZenDiffLine) -> some View {
-        let parts = line.parts
-        let text = parts?.source ?? line.text
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let parts {
-                ZenDiffMarker(parts.marker)
-            }
-            Text(text.isEmpty ? " " : text)
-        }
-        .font(line.kind == .hunk ? Self.codeFont.bold() : Self.codeFont)
-        .foregroundStyle(foreground(for: line.kind))
-        .fixedSize(horizontal: true, vertical: true)
-        .padding(.horizontal, 12)
-        .frame(minWidth: viewportWidth, maxWidth: .infinity, alignment: .leading)
-        .background(background(for: line.kind))
+        Text(line.text.isEmpty ? " " : line.text)
+            .font(line.kind == .hunk ? Self.codeFont.bold() : Self.codeFont)
+            .foregroundStyle(foreground(for: line.kind))
+            .fixedSize(horizontal: true, vertical: true)
+            .padding(.horizontal, 12)
+            .frame(minWidth: viewportWidth, maxWidth: .infinity, alignment: .leading)
+            .background(background(for: line.kind))
     }
 
     private func foreground(for kind: ZenDiffLineKind) -> Color {
@@ -239,7 +232,7 @@ struct ZenMarkdownCodeBlockView: View {
         copied = true
     }
 
-    private static let codeFont = ZenFonts.code
+    private static let codeFont = ZenFonts.mono
 }
 
 extension ZenMarkdownCodePresentation {

@@ -171,7 +171,7 @@ struct ZenMarkdownBlockView: View {
             .padding(.top, level <= 2 ? 4 : 2)
             .accessibilityAddTraits(.isHeader)
         case let .paragraph(content):
-            ZenMarkdownText(content, font: ZenFonts.text)
+            ZenMarkdownText(content, font: ZenFonts.mono)
         case let .list(ordered, start, items):
             ZenMarkdownListView(ordered: ordered, start: start, items: items)
         case let .quote(blocks):
@@ -188,7 +188,7 @@ struct ZenMarkdownBlockView: View {
                 .padding(.vertical, 4)
         case let .html(html):
             Text(html)
-                .font(ZenFonts.text)
+                .font(ZenFonts.mono)
                 .foregroundStyle(palette.markdownDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -197,7 +197,7 @@ struct ZenMarkdownBlockView: View {
     /// Headings have the size of the text, as in the terminal: levels 1–3 are
     /// bold, and the color tells the levels apart.
     static func headingFont(level: Int) -> Font {
-        level <= 3 ? ZenFonts.text.bold() : ZenFonts.text
+        level <= 3 ? ZenFonts.mono.bold() : ZenFonts.mono
     }
 }
 
@@ -259,7 +259,7 @@ struct ZenMarkdownListView: View {
             Text(widest).hidden()
             Text(text)
         }
-        .font(ZenFonts.text.monospacedDigit())
+        .font(ZenFonts.mono)
         .foregroundStyle(palette.markdownBullet)
         .accessibilityHidden(!ordered)
     }
@@ -267,7 +267,7 @@ struct ZenMarkdownListView: View {
     private func checkboxView(_ checkbox: ZenMarkdownCheckbox) -> some View {
         let checked = checkbox == .checked
         return Image(systemName: checked ? "checkmark.square.fill" : "square")
-            .font(ZenFonts.text)
+            .font(ZenFonts.mono)
             .foregroundStyle(checked ? palette.inlineCodeForeground : palette.markdownBullet)
             .accessibilityLabel(checked ? "Completed" : "Not completed")
     }

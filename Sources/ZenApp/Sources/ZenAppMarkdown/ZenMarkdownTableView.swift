@@ -76,7 +76,7 @@ struct ZenMarkdownTableView: View {
         let alignment = column < alignments.count ? alignments[column] : .none
         return ZenMarkdownText(
             content,
-            font: isHeader ? ZenFonts.text.bold() : ZenFonts.text,
+            font: isHeader ? ZenFonts.mono.bold() : ZenFonts.mono,
             color: isHeader ? palette.markdownTableHeader : nil
         )
         .multilineTextAlignment(Self.textAlignment(alignment))

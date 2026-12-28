@@ -18,7 +18,7 @@ extension ZenComposer {
     /// when the full one does not fit, as in the terminal.
     func keyHint(_ hint: ZenComposerLogic.KeyHint) -> some View {
         keyHintText(hint)
-            .font(ZenFonts.text)
+            .font(ZenFonts.mono)
             .foregroundStyle(palette.textMuted)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -70,7 +70,7 @@ extension ZenComposer {
             .help("Remove from the queue")
             .accessibilityLabel("Remove queued prompt")
         }
-        .font(ZenFonts.text)
+        .font(ZenFonts.mono)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .glassEffect(.regular.tint(palette.statusQueued.opacity(0.15)), in: .capsule)

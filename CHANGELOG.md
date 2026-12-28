@@ -32,15 +32,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
-- **macOS app:** the conversation has one text size, 13 points, for everything it
-  shows: prompts, answers with their headings, reasoning, code, tool calls,
-  cards, labels, the composer, and the status line. The sidebars, the popovers,
-  and the dialogs use the same size, with 12 points for their secondary lines.
-- **macOS app:** everything is in the system font, no longer partly monospaced:
-  tool calls and their output, code, diffs, artifacts, commands and their
-  messages, the chat reader, the cards, the status line, and the dialogs. Text
-  aligned with spaces, such as an ASCII table in a code block, does not line up
-  as it does in the terminal.
+- **macOS app:** the conversation has one text size, 12 points as in Terminal by
+  default, for everything it shows: prompts, answers with their headings,
+  reasoning, code, tool calls, cards, labels, and the composer. The sidebars, the
+  popovers, and the dialogs use the same size, with 11 points for their secondary
+  lines. The status bar has 10.
+- **macOS app:** the whole transcript is monospaced, as in the terminal, no
+  longer only its code and tool calls: prompts, answers with their headings and
+  tables, reasoning, and cards, in the tab of a sub-agent and in the tasks and
+  artifacts sidebars too. So is the composer, no longer only its key hint. The
+  rest of the app, except the status bar, has the system font, now also the chat
+  reader and the dialogs.
+- **macOS app:** on a dark background the primary text is a light gray, as in the
+  terminal, no longer pure white, and the monospaced characters are exactly 7.5
+  points wide, so on a Retina display the same letter always looks the same.
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
   terminal for inline code, headings, links, and code blocks, instead of one
   gray, and is no longer in italics, here and in the sub-agent card.

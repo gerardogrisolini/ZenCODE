@@ -272,18 +272,25 @@ launch and is not listed in the Window menu.
 
 ## Conversation
 
-The conversation has one text size, 13 points, for everything: prompts, answers,
+The conversation has one text size, 12 points, the default of Terminal, for
+everything: prompts, answers,
 Markdown headings, reasoning, code, tool calls, cards, labels, counters, the
-chat reader, the composer, and the status line. Bold and color tell a heading or
-a label apart, as in the terminal; only the title of the welcome view is larger.
-Everything is in the system font too (`ZenFonts.text`): the app uses no
-monospaced font, not even for code, diffs, and the output of the tools
-(`ZenFonts.code`), where only the digits have one width, so the line numbers
-line up. Text aligned with spaces, such as an ASCII table in a code block, does
-not line up as it does in the terminal. The sidebars, the choice popovers, and
-the dialogs use the same size, with 12 points for their secondary lines
-(`ZenFonts.small`), the smallest text of the app, and larger titles. The only smaller characters are the number on a toolbar
-badge and the glyphs of the small controls. The sizes are in `ZenFonts` alone.
+chat reader, and the composer. Bold and color tell a heading or a label apart,
+as in the terminal; only the title of the welcome view is larger.
+The transcript is all in one monospaced font (`ZenFonts.mono`), as in the
+terminal, with characters exactly 7.5 points wide, so on a Retina display every
+letter falls on the pixels in the same way; text aligned with spaces, such as an
+ASCII table in a code block, lines up. So are the transcript of a sub-agent, the
+cards of the tasks and artifacts sidebars, the turn headers of the latter, and
+the composer with its key hint, its queued prompts, and the names it suggests.
+On a dark background the primary text is a light gray, as in a terminal profile,
+not pure white. The [status bar](#status-bar) is monospaced too, at 10 points
+(`ZenFonts.status`). The chat reader, the rest of the sidebars, the choice
+popovers, and the dialogs are in the system font in the same size
+(`ZenFonts.text`), with 11 points for the secondary lines outside the
+conversation (`ZenFonts.small`) and larger titles. The only smaller characters
+are the status bar, the number on a toolbar badge, and the glyphs of the small
+controls. The fonts are in `ZenFonts` alone.
 
 The transcript shows what the terminal shows:
 

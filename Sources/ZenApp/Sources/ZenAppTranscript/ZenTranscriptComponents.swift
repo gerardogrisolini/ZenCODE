@@ -74,7 +74,7 @@ struct ZenStreamingIndicator: View {
 
     var body: some View {
         Image(systemName: "ellipsis")
-            .font(ZenFonts.text.weight(.semibold))
+            .font(ZenFonts.mono.weight(.semibold))
             .foregroundStyle(color ?? palette.accent)
             .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
             .accessibilityLabel("Streaming")
@@ -96,7 +96,7 @@ struct ZenToolStatusGlyph: View {
                     .symbolEffect(.pulse, options: .repeat(.continuous))
             } else {
                 Text(status.glyph)
-                    .font(ZenFonts.text)
+                    .font(ZenFonts.mono)
                     .fontWeight(.bold)
             }
         }
@@ -149,7 +149,7 @@ struct ZenShowMoreButton: View {
             Text(isShowingAll
                 ? "Show less"
                 : "Show \(hiddenLineCount) more line\(hiddenLineCount == 1 ? "" : "s")")
-                .font(ZenFonts.text.weight(.medium))
+                .font(ZenFonts.mono.weight(.medium))
                 .foregroundStyle(palette.accentCount)
         }
         .buttonStyle(.plain)
@@ -176,7 +176,7 @@ struct ZenDetailLabel: View {
 
     var body: some View {
         Text(text)
-            .font(ZenFonts.text.weight(.semibold))
+            .font(ZenFonts.mono.weight(.semibold))
             .foregroundStyle(palette.toolLabel)
     }
 }
@@ -217,13 +217,13 @@ extension View {
     }
 }
 
-/// The surface of code, diff, patch, and output blocks.
+/// The monospaced surface of code, diff, patch, and output blocks.
 struct ZenCodeSurface: ViewModifier {
     @Environment(\.zenPalette) private var palette
 
     func body(content: Content) -> some View {
         content
-            .font(ZenFonts.code)
+            .font(ZenFonts.mono)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.toolCodeBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -238,11 +238,10 @@ extension View {
     }
 }
 
-/// A line number right-aligned to `width` digits, in ``ZenFonts/code``: it is
-/// padded with figure spaces, which are as wide as its digits.
+/// A line number right-aligned to `width` digits.
 func zenGutter(_ number: Int?, width: Int) -> String {
     let text = number.map(String.init) ?? ""
-    return String(repeating: "\u{2007}", count: max(0, width - text.count)) + text
+    return String(repeating: " ", count: max(0, width - text.count)) + text
 }
 
 /// Source lines with `codeGutter` line numbers on the code background,

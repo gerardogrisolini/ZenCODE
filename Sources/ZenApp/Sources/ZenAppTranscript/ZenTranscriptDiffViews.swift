@@ -86,7 +86,7 @@ struct ZenDiffRowsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 gutter(of: row, width: width)
-                ZenDiffMarker(marker(row.kind))
+                Text(marker(row.kind))
                     .foregroundStyle(markerColor(row.kind))
                 lineText(row)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,15 +255,10 @@ struct ZenPatchLinesView: View {
     }
 
     private func patchRow(_ line: ZenPatchLine, number: Int?, width: Int) -> some View {
-        let parts = ZenFileChangeFormatting.patchSource(of: line)
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(zenGutter(number, width: width))
                 .foregroundStyle(palette.codeGutter)
-            if let parts {
-                ZenDiffMarker(parts.marker)
-                    .foregroundStyle(color(of: line))
-            }
-            lineText(line, source: parts?.source)
+            lineText(line)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 8)
@@ -276,16 +271,23 @@ struct ZenPatchLinesView: View {
         String(numbers.reduce(1) { max($0, $1 ?? 0) }).count
     }
 
-    /// The `source` of the line after its marker, colored by the highlighter
-    /// in the patch's language, else in the color of its kind; the whole line
-    /// when it carries no source.
-    private func lineText(_ line: ZenPatchLine, source: String?) -> Text {
-        let text = ZenTranscriptText.bounded(source ?? line.text, limit: 1_000)
-        if source != nil, let language,
-           let highlighted = highlighter.highlight(text, language: language, palette: palette) {
-            return Text(highlighted)
+    /// The line: the marker in the color of its kind and the source colored
+    /// by the highlighter in the patch's language, else the whole line in the
+    /// color of its kind.
+    private func lineText(_ line: ZenPatchLine) -> Text {
+        if let language, let parts = ZenFileChangeFormatting.patchSource(of: line),
+           let highlighted = highlighter.highlight(
+               ZenTranscriptText.bounded(parts.source, limit: 1_000),
+               language: language,
+               palette: palette
+           ) {
+            var text = AttributedString(parts.marker)
+            text.swiftUI.foregroundColor = color(of: line)
+            text.append(highlighted)
+            return Text(text)
         }
-        return Text(text).foregroundStyle(color(of: line))
+        return Text(ZenTranscriptText.bounded(line.text, limit: 1_000))
+            .foregroundStyle(color(of: line))
     }
 
     private func color(of line: ZenPatchLine) -> Color {

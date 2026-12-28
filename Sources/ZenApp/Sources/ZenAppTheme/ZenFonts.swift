@@ -13,29 +13,37 @@ import SwiftUI
 /// The fonts of the app: every view takes its font from here, so a size
 /// changes in one place.
 ///
-/// The conversation has one size, ``size``, for everything it shows: prompts,
-/// answers with their headings, reasoning, code, tool calls, cards, labels,
-/// the composer, and the status line. The app has one family too, the system
-/// font, and no monospaced one: code, diffs, and tool output included.
-/// ``small`` is for the secondary lines of the sidebars, the popovers, and the
-/// dialogs, never for the conversation, and is the smallest text of the app.
+/// The transcript has one font, ``mono``, for everything it shows, as in the
+/// terminal: prompts, answers with their headings, reasoning, code, tool calls,
+/// cards, and labels. The composer and the turns of the artifacts sidebar have
+/// it too. The rest of the app has the system font in the same size, ``text``;
+/// only the status bar differs, with ``status``. ``small`` is for the secondary
+/// lines of the sidebars, the popovers, and the dialogs, never for the
+/// conversation.
 public enum ZenFonts {
     /// The size of the text, in points.
-    public static let size: CGFloat = 13
+    public static let size: CGFloat = 12
     /// The size of ``small``, in points.
-    public static let smallSize: CGFloat = 12
-    /// The height of a line of ``text``, in points.
-    public static let lineHeight: CGFloat = 16
+    public static let smallSize: CGFloat = 11
+    /// The height of a line of ``text`` and of ``mono``, in points.
+    public static let lineHeight: CGFloat = 15
+    /// The size of ``mono``, in points: ``size``, plus the 0.13 points that make
+    /// a character (0.6181640625 of the size) exactly 7.5 points wide, 15 pixels
+    /// of a Retina display. At 12 points it is 7.418, so the characters drift
+    /// off the pixels and the same letter is drawn in more than one way along a
+    /// line.
+    static let monoSize: CGFloat = 7.5 / 0.6181640625
 
-    /// The text.
+    /// The text outside the transcript and the composer.
     public static let text: Font = .system(size: size)
-    /// Code, diffs, and tool output: ``text`` with digits of one width, so the
-    /// line numbers line up.
-    public static let code: Font = text.monospacedDigit()
+    /// The transcript, with its code, diffs, and tool output, and the composer.
+    public static let mono: Font = .system(size: monoSize, design: .monospaced)
+    /// The status bar: smaller and monospaced, as in the terminal.
+    public static let status: Font = .system(size: 10, design: .monospaced)
     /// Secondary lines outside the conversation.
     public static let small: Font = .system(size: smallSize)
     /// The title of a dialog or a popover.
-    public static let title: Font = .system(size: 16, weight: .semibold)
+    public static let title: Font = .system(size: 15, weight: .semibold)
     /// The small glyphs of the controls: chevrons, close marks, check marks.
     public static let glyph: Font = .system(size: 10, weight: .bold)
 }

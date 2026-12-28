@@ -47,7 +47,7 @@ public struct ZenContextCompactionView: View {
                     }
                 }
             }
-            .font(ZenFonts.text.monospacedDigit())
+            .font(ZenFonts.mono)
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,7 +57,7 @@ public struct ZenContextCompactionView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "rectangle.compress.vertical")
-                .font(ZenFonts.text.bold())
+                .font(ZenFonts.mono.bold())
                 .foregroundStyle(palette.accent)
                 .accessibilityHidden(true)
             Text(headerText)
@@ -68,10 +68,10 @@ public struct ZenContextCompactionView: View {
     /// The title in the accent color and the reason after it, in muted.
     private var headerText: AttributedString {
         var title = AttributedString(ZenContextCompactionFormatting.title)
-        title.font = ZenFonts.text.bold()
+        title.font = ZenFonts.mono.bold()
         title.foregroundColor = palette.accent
         var reason = AttributedString("  ·  \(ZenContextCompactionFormatting.reason(for: compaction.trigger))")
-        reason.font = ZenFonts.text
+        reason.font = ZenFonts.mono
         reason.foregroundColor = palette.textMuted
         title.append(reason)
         return title
