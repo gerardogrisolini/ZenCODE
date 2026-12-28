@@ -483,7 +483,7 @@ runs, and so does a wrong argument, which answers with the usage.
 
 The tasks sidebar shows the task graph of the selected session on its
 `🫧 Tasks` card, in the place of the artifacts or the memory: at the top right
-the badges of the graph's state and of the overall completion percentage, then
+one badge with the graph's state and the overall completion percentage, then
 the number of tasks per status, the graph's id and revision, and one row per
 task with its status, id, title, complexity, assignee, dependencies, the reason
 that holds it back, and, on the right, the badge of its own completion

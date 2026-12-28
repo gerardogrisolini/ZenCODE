@@ -27,9 +27,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   its model. See "Live" in `Docs/app.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
-  and in the macOS app's card, as badges like the one of the graph's state. An
-  agent reports the progress of a running task with `percentComplete` in
-  `tasks.update`. Only a completed task counts 100.
+  and in the macOS app's card, as a badge on each task and next to the graph's
+  state in the badge of the header. An agent reports the progress of a running
+  task with `percentComplete` in `tasks.update`. Only a completed task counts
+  100.
 
 ### Changed
 

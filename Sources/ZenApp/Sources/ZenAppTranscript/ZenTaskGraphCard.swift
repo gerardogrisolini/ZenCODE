@@ -12,9 +12,9 @@ import SwiftUI
 import ZenAppTheme
 import ZenCODECore
 
-/// The session's task graph on a content card: the header with the badges of
-/// the graph state and of the overall completion, the per-status counts, then
-/// one row per task in the graph's order with its status glyph and color, id,
+/// The session's task graph on a content card: the header with one badge for
+/// the graph state and the overall completion, the per-status counts, then one
+/// row per task in the graph's order with its status glyph and color, id,
 /// title, completion badge, complexity, assignee, and dependencies.
 public struct ZenTaskGraphCard: View {
     private let overview: ChatTaskGraphOverview
@@ -37,10 +37,11 @@ public struct ZenTaskGraphCard: View {
                     .font(ZenFonts.mono.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
-                ZenStateBadge(text: graph.state.rawValue, color: stateColor)
                 if let percent = TaskPresentation.overallPercent(of: tasks) {
-                    ZenStateBadge(text: "\(percent)%", color: stateColor)
-                        .help("Overall completion")
+                    ZenStateBadge(text: "\(graph.state.rawValue) · \(percent)%", color: stateColor)
+                        .help("Graph state and overall completion")
+                } else {
+                    ZenStateBadge(text: graph.state.rawValue, color: stateColor)
                 }
             }
             Text(AttributedString.zen(zenSummaryRuns(ZenTranscriptStatus.taskSummarySegments(tasks), palette: palette)))
@@ -141,8 +142,8 @@ struct ZenTaskRow: View {
     }
 }
 
-/// A small capsule with a state, or a completion percentage, in its status
-/// color.
+/// A small capsule with a state, a completion percentage, or both, in its
+/// status color.
 struct ZenStateBadge: View {
     let text: String
     let color: Color
