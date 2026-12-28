@@ -76,6 +76,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   task changes you have not seen. See "Tasks sidebar" in `Docs/app.md`.
 - **macOS app:** the border of an artifact you have not opened yet is the soft
   orange of the composer's border, no longer the full accent color.
+- **macOS app:** the folder icon of a project in the sidebar is orange, the
+  app's accent color, no longer blue.
 
 ### Removed
 

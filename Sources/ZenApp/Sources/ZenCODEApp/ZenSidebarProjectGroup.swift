@@ -103,6 +103,7 @@ struct ZenSidebarProjectGroup: View {
                 }
             } icon: {
                 Image(systemName: "folder")
+                    .foregroundStyle(palette.accent)
             }
             .help(path)
             Spacer(minLength: 4)
