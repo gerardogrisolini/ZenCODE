@@ -65,9 +65,9 @@ public enum ZenTranscriptStatus {
         }
     }
 
-    /// The summary line of a task overview: the total, then the non-zero
-    /// counts of running, completed, awaiting validation, waiting, blocked,
-    /// and failed tasks, in the terminal's order.
+    /// The summary line of a task overview: the total, the overall completion
+    /// percentage, then the non-zero counts of running, completed, awaiting
+    /// validation, waiting, blocked, and failed tasks, in the terminal's order.
     public static func taskSummarySegments(_ tasks: [TaskRecordView]) -> [ZenStatusSegment] {
         TaskPresentation.summarySegments(tasks)
     }

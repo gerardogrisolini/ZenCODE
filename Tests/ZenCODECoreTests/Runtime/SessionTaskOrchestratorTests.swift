@@ -318,6 +318,72 @@ struct SessionTaskOrchestratorTests {
         #expect(record.id == "legacy")
     }
 
+    @Test
+    func taskRecordPercentCompleteIsAnOptionalPersistedKey() throws {
+        let json = """
+        {
+            "id": "legacy",
+            "title": "Legacy task",
+            "order": 1,
+            "status": "pending",
+            "priority": "normal",
+            "createdAt": 0,
+            "updatedAt": 0
+        }
+        """.data(using: .utf8)!
+        var record = try JSONDecoder().decode(TaskRecord.self, from: json)
+        #expect(record.percentComplete == nil)
+
+        record.percentComplete = 40
+        let decoded = try JSONDecoder().decode(TaskRecord.self, from: JSONEncoder().encode(record))
+        #expect(decoded.percentComplete == 40)
+    }
+
+    @Test
+    func scopedProgressReportBelongsToItsAttempt() async throws {
+        let orchestrator = try await makeTwoTaskGraph()
+        let first = try #require(try await orchestrator.claimTasks(
+            sessionID: "session",
+            claims: [TaskClaim(taskID: "a", agentID: "agent-a")]
+        ).first)
+        try await orchestrator.registerExecutionScope(
+            executionSessionID: "worker",
+            scope: TaskExecutionScope(
+                rootSessionID: "session", graphID: first.graphID,
+                taskID: first.taskID, attemptID: first.attemptID
+            )
+        )
+        let reported = try await orchestrator.updateTask(
+            sessionID: "worker", taskID: "a", update: TaskUpdate(percentComplete: 40)
+        )
+        #expect(reported.task.percentComplete == 40)
+
+        _ = try await orchestrator.failAttempt(
+            sessionID: "session", taskID: "a", attemptID: first.attemptID, error: "boom"
+        )
+        _ = try await orchestrator.retryTask(sessionID: "session", taskID: "a")
+        let second = try #require(try await orchestrator.claimTasks(
+            sessionID: "session",
+            claims: [TaskClaim(taskID: "a", agentID: "agent-b")]
+        ).first)
+        #expect(try await orchestrator.task(sessionID: "session", taskID: "a").task.percentComplete == nil)
+
+        _ = try await orchestrator.completeAttempt(
+            sessionID: "session", taskID: "a", attemptID: second.attemptID,
+            output: "A done", requiresValidation: false
+        )
+        _ = try await orchestrator.claimTasks(
+            sessionID: "session",
+            claims: [TaskClaim(taskID: "b", agentID: "agent-b")]
+        )
+        _ = try await orchestrator.updateTask(
+            sessionID: "session", taskID: "b", update: TaskUpdate(percentComplete: 40)
+        )
+        let tasks = try await orchestrator.listTasks(sessionID: "session")
+        #expect(tasks.map { TaskPresentation.completionPercent(of: $0.task) } == [100, 40])
+        #expect(TaskPresentation.overallPercent(of: tasks) == 70)
+    }
+
     /// The checkpoint is a property list encoded from `SessionTaskGraphCheckpoint`;
     /// its top-level keys are the persisted format a future change must not alter
     /// silently. The set of keys holds for this state: optional fields that are

@@ -71,6 +71,7 @@ extension SessionTaskOrchestrator {
             task.activeAttemptID = attemptID
             task.status = .inProgress
             task.statusReason = nil
+            task.percentComplete = nil
             touchTask(&task, at: now)
             graph.tasks[taskIndex] = task
             receipts.append(

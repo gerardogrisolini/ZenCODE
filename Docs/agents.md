@@ -565,7 +565,8 @@ Write authority normally comes from the selected profile's configured tools. A c
   read-only child retains all three because `tasks.update` is classified as a
   reporting/control-plane operation; `tasks.create`, `tasks.retry`, and
   `tasks.cancel` are never offered to an ordinary child, task-bound or not (see
-  below).
+  below). Its `tasks.update` reports progress output and `percentComplete`, its
+  0–100 estimate of the work done, which the `Tasks` section shows.
 - Every child receives the intrinsic `skills.list` and `skills.read` tools,
   which expose the installed prompt skills its own profile declares (`skills` in
   `agents.json`). The skills selected in the session that delegates are neither

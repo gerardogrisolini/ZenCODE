@@ -409,6 +409,7 @@ public struct TaskUpdate: Equatable, Sendable {
     public var evidence: [TaskEvidence]
     public var expectedRevision: Int?
     public var complexity: Int?
+    public var percentComplete: Int?
 
     public init(
         title: String? = nil,
@@ -422,7 +423,8 @@ public struct TaskUpdate: Equatable, Sendable {
         error: String? = nil,
         evidence: [TaskEvidence] = [],
         expectedRevision: Int? = nil,
-        complexity: Int? = nil
+        complexity: Int? = nil,
+        percentComplete: Int? = nil
     ) {
         self.title = title
         self.details = details
@@ -436,6 +438,7 @@ public struct TaskUpdate: Equatable, Sendable {
         self.evidence = evidence
         self.expectedRevision = expectedRevision
         self.complexity = complexity.map(TaskRecord.clampedComplexity)
+        self.percentComplete = percentComplete.map(TaskRecord.clampedPercentComplete)
     }
 }
 

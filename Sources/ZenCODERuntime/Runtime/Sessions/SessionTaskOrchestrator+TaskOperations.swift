@@ -219,6 +219,8 @@ extension SessionTaskOrchestrator {
                     )
                 )
                 task.activeAttemptID = attemptID
+                // A new attempt starts its own progress.
+                task.percentComplete = nil
             } else if previousStatus == .inProgress,
                       let activeAttemptID = task.activeAttemptID,
                       let attemptIndex = task.attempts.firstIndex(where: {
@@ -256,6 +258,10 @@ extension SessionTaskOrchestrator {
             }
         }
 
+        // After the transition, which clears it when a new attempt starts.
+        if let percentComplete = update.percentComplete {
+            task.percentComplete = TaskRecord.clampedPercentComplete(percentComplete)
+        }
         if update.statusReason != nil {
             task.statusReason = update.statusReason?.nilIfBlank.map(sanitizedPersistedText)
         }

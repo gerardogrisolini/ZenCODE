@@ -13,9 +13,9 @@ import ZenAppTheme
 import ZenCODECore
 
 /// The session's task graph on a content card: the header with the
-/// graph state and the per-status counts, then one row per task in the
-/// graph's order with its status glyph and color, id, title, complexity,
-/// assignee, and dependencies.
+/// graph state, the overall completion and the per-status counts, then one row
+/// per task in the graph's order with its status glyph and color, id, title,
+/// completion percentage, complexity, assignee, and dependencies.
 public struct ZenTaskGraphCard: View {
     private let overview: ChatTaskGraphOverview
 
@@ -70,7 +70,7 @@ public struct ZenTaskGraphCard: View {
     }
 }
 
-/// One task of the overview.
+/// One task of the overview, with its completion percentage trailing the row.
 struct ZenTaskRow: View {
     let view: TaskRecordView
 
@@ -99,6 +99,11 @@ struct ZenTaskRow: View {
                         .lineLimit(3)
                 }
             }
+            Text("\(TaskPresentation.completionPercent(of: task))%")
+                .font(ZenFonts.text)
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .fixedSize()
         }
     }
 
@@ -164,7 +169,8 @@ struct ZenStateBadge: View {
             dependsOn: ["scaffold"],
             activeAttemptID: "a1",
             attempts: [TaskAttempt(id: "a1", ordinal: 1, agentID: "agent_132dd052", executor: .subAgent, status: .running, startedAt: .now)],
-            complexity: 6
+            complexity: 6,
+            percentComplete: 40
         ),
         TaskRecord(id: "integration", title: "Compose the transcript", order: 2, dependsOn: ["transcript-views"]),
         TaskRecord(id: "release", title: "Ship", order: 3, status: .failed, complexity: 3)

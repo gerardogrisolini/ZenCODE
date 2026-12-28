@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  A persisted task of a session task graph: its definition, status,
-//  attempts, results and evidence, plus the complexity rubric and delegation
-//  policies shown to agents.
+//  attempts, results, evidence and reported progress, plus the complexity
+//  rubric and delegation policies shown to agents.
 //
 
 import Foundation
@@ -19,6 +19,15 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
     /// Clamps a raw complexity value into `complexityRange`.
     public static func clampedComplexity(_ value: Int) -> Int {
         min(max(value, complexityRange.lowerBound), complexityRange.upperBound)
+    }
+
+    /// The valid range for a reported completion percentage; values outside it
+    /// are clamped.
+    public static let percentCompleteRange: ClosedRange<Int> = 0...100
+
+    /// Clamps a raw completion percentage into `percentCompleteRange`.
+    public static func clampedPercentComplete(_ value: Int) -> Int {
+        min(max(value, percentCompleteRange.lowerBound), percentCompleteRange.upperBound)
     }
 
     /// The canonical complexity rubric shared by tool schemas and system prompts.
@@ -68,6 +77,10 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
     public var statusReason: String?
     public var revision: Int
     public var complexity: Int
+    /// The agent's estimate of the work done by the latest attempt, `nil` when
+    /// none was reported. What the front ends show is
+    /// `TaskPresentation.completionPercent(of:)`, which also weighs the status.
+    public var percentComplete: Int?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -87,6 +100,7 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         statusReason: String? = nil,
         revision: Int = 1,
         complexity: Int = 5,
+        percentComplete: Int? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -105,6 +119,7 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.statusReason = statusReason?.nilIfBlank
         self.revision = revision
         self.complexity = Self.clampedComplexity(complexity)
+        self.percentComplete = percentComplete.map(Self.clampedPercentComplete)
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -125,6 +140,7 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         case statusReason
         case revision
         case complexity
+        case percentComplete
         case createdAt
         case updatedAt
     }
@@ -146,6 +162,8 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         self.statusReason = try container.decodeIfPresent(String.self, forKey: .statusReason)?.nilIfBlank
         self.revision = try container.decodeIfPresent(Int.self, forKey: .revision) ?? 1
         self.complexity = try container.decodeIfPresent(Int.self, forKey: .complexity).map { min(max($0, 1), 10) } ?? 5
+        self.percentComplete = try container.decodeIfPresent(Int.self, forKey: .percentComplete)
+            .map(Self.clampedPercentComplete)
         self.createdAt = try container.decode(Date.self, forKey: .createdAt)
         self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }

@@ -9,9 +9,10 @@ import Foundation
 
 /// Lays out the task graph as the Markdown the terminal renders and Telegram
 /// reuses (it requests the plain form and strips what remains): the summary of
-/// the statuses, the identity of the graph, and one header and detail rows per
-/// task. A pure function of the graph and its tasks; with `ansiEnabled` the
-/// summary segments and the header carry the terminal's colors.
+/// the completion and statuses, the identity of the graph, and one header and
+/// detail rows per task. A pure function of the graph and its tasks; with
+/// `ansiEnabled` the summary segments and the header carry the terminal's
+/// colors.
 package enum TerminalTaskGraphLayout {
     package static func markdown(
         graph: TaskGraphSnapshot,
@@ -45,6 +46,7 @@ package enum TerminalTaskGraphLayout {
         for view in TaskPresentation.sorted(tasks) {
             let marker = TaskPresentation.glyph(for: view.task.status)
             var suffix: [String] = []
+            suffix.append("progress: `\(TaskPresentation.completionPercent(of: view.task))%`")
             suffix.append("complexity: `\(view.task.complexity)/10`")
             if let agentID = view.task.assigneeAgentID {
                 suffix.append(agentID)

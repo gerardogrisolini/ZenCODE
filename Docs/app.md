@@ -337,7 +337,8 @@ The transcript shows what the terminal shows:
   ends the card stays where it is, and a change outside a turn shows nothing
   until the next turn adds a card of its own. `/tasks` adds a card where it
   runs, significant or not. The cards are never saved, and a new or loaded
-  session starts without one.
+  session starts without one. The summary shows the overall completion
+  percentage, and each task row shows its own on the right.
 - The sub-agent card (`👥 Sub-Agents`), after the conversation while
   sub-agents are in progress (queued or running). Click a sub-agent in it to
   open its tab (see [Sub-agent tabs](#sub-agent-tabs)).

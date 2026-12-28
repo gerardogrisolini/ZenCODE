@@ -322,7 +322,11 @@ extension DirectTaskToolAdapter {
                 ["expectedRevision", "expected_revision"],
                 in: arguments
             ),
-            complexity: DirectTodoRuntime.firstInt(["complexity"], in: arguments)
+            complexity: DirectTodoRuntime.firstInt(["complexity"], in: arguments),
+            percentComplete: DirectTodoRuntime.firstInt(
+                ["percentComplete", "percent_complete"],
+                in: arguments
+            )
         )
     }
 
@@ -435,6 +439,9 @@ extension DirectTaskToolAdapter {
             "[\(task.status.rawValue)] \(task.id): \(task.title)",
             "priority=\(task.priority.rawValue)",
             "complexity=\(task.complexity)",
+        ]
+        if let percentComplete = task.percentComplete { fragments.append("percent_complete=\(percentComplete)") }
+        fragments += [
             "runnable=\(view.isRunnable)",
             "revision=\(task.revision)",
             "attempts=\(task.attempts.count)",

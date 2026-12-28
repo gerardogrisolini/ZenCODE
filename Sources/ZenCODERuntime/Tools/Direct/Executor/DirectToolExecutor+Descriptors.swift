@@ -242,12 +242,14 @@ extension DirectToolExecutor {
         return DirectToolDescriptor(
             name: descriptor.name,
             description: "Reports progress for your assigned task attempt. As a task-bound "
-                + "sub-agent, call this only with your task id and `output` (or `progress`); "
+                + "sub-agent, call this only with your task id and `output` (or `progress`) "
+                + "and/or `percentComplete` (or `percent_complete`), your 0-100 estimate of "
+                + "the work done, updated at meaningful milestones; "
                 + "you may also include `statusReason` and `expectedRevision`. Do not set "
                 + "status, error, evidence, metadata, dependencies, or result fields. Your "
                 + "final response is recorded automatically as the attempt result and lifecycle "
                 + "completion is owned by the runtime.",
-            inputSchema: #"{"type":"object","properties":{"id":{"type":"string"},"taskID":{"type":"string"},"task_id":{"type":"string"},"graphID":{"type":"string"},"graph_id":{"type":"string"},"output":{"type":"string"},"progress":{"type":"string"},"statusReason":{"type":"string"},"status_reason":{"type":"string"},"expectedRevision":{"type":"integer"},"expected_revision":{"type":"integer"}},"required":["id"]}"#,
+            inputSchema: #"{"type":"object","properties":{"id":{"type":"string"},"taskID":{"type":"string"},"task_id":{"type":"string"},"graphID":{"type":"string"},"graph_id":{"type":"string"},"output":{"type":"string"},"progress":{"type":"string"},"percentComplete":{"type":"integer","minimum":0,"maximum":100},"percent_complete":{"type":"integer","minimum":0,"maximum":100},"statusReason":{"type":"string"},"status_reason":{"type":"string"},"expectedRevision":{"type":"integer"},"expected_revision":{"type":"integer"}},"required":["id"]}"#,
             title: descriptor.title,
             outputSchema: descriptor.outputSchema,
             presentation: descriptor.presentation,

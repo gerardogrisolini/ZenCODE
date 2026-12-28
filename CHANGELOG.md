@@ -25,6 +25,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   or need you. Only you approve consents. Its row is in the sidebar when a live
   model is configured. What it reads in your sessions goes to the provider of
   its model. See "Live" in `Docs/app.md`.
+- The `Tasks` section shows a completion percentage for each task and one for
+  the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
+  and in the macOS app's card. An agent reports the progress of a running task
+  with `percentComplete` in `tasks.update`. Only a completed task counts 100.
 
 ### Changed
 
