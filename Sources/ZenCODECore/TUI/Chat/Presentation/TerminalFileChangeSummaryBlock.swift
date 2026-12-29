@@ -65,7 +65,7 @@ enum TerminalFileChangeSummaryBlock {
             }
         }
 
-        let border = TerminalStyle.Chrome.border
+        let border = TerminalStyle.FileChange.border
         let reset = TerminalStyle.reset
         let horizontal = String(repeating: "─", count: contentWidth + 2)
         var rows = ["\(border)╭\(horizontal)╮\(reset)"]
