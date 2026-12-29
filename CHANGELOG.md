@@ -178,6 +178,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   are 12 points from the edges, as the memory's search field is. The cards were
   at 20. In the sessions sidebar the filter has the margins of the list, 16
   points, no longer 12.
+- **macOS app:** selecting a sub-agent tab while the composer has the focus, or
+  pressing Return in the name of a new worktree, no longer disables the field
+  while it is edited, which could freeze the app for good.
 
 ## [12.1.0] - 2026-12-27
 

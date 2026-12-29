@@ -10,6 +10,7 @@
 
 import Foundation
 import SwiftUI
+import ZenAppControls
 import ZenAppSession
 import ZenAppTheme
 import ZenAppTranscript
@@ -182,7 +183,7 @@ struct ZenTranscriptSearchBar: View {
             TextField("Find in transcript", text: $state.query)
                 .textFieldStyle(.plain)
                 .font(ZenFonts.text)
-                .focused($isFieldFocused)
+                .zenFieldFocused($isFieldFocused)
                 .onSubmit { state.move(by: 1) }
                 .onChange(of: state.query) { _, _ in state.refreshMatches() }
             Text(state.statusText)

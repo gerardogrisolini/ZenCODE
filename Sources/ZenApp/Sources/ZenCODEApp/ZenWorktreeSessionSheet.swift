@@ -9,6 +9,7 @@
 
 import Foundation
 import SwiftUI
+import ZenAppControls
 import ZenAppSession
 import ZenAppTheme
 import ZenCODECore
@@ -37,7 +38,7 @@ struct ZenWorktreeSessionSheet: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .glassEffect(.regular, in: .rect(cornerRadius: 10))
-                .focused($nameIsFocused)
+                .zenFieldFocused($nameIsFocused)
                 .disabled(isSubmitting)
                 .onSubmit { confirm() }
             if let error = blockedMessage ?? request.errorMessage {

@@ -36,7 +36,9 @@ struct ZenSubAgentTabStack: View {
 extension View {
     /// The content of a tab: shown when selected, otherwise kept alive but
     /// invisible, deaf to the pointer and the keyboard (disabled, so nothing
-    /// in it takes the focus), and hidden from accessibility.
+    /// in it takes the focus), and hidden from accessibility. A text field in
+    /// it must use `zenFieldFocused(_:)`, never `focused(_:)`: disabling the
+    /// field while it is edited can hang the app.
     func zenTabContent(isSelected: Bool) -> some View {
         opacity(isSelected ? 1 : 0)
             .allowsHitTesting(isSelected)

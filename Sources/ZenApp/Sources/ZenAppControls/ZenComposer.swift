@@ -302,7 +302,7 @@ public struct ZenComposer<Footer: View>: View {
         .foregroundStyle(palette.textPrimary)
         .lineLimit(1...10)
         .padding(.vertical, 6)
-        .focused(focusBinding)
+        .zenFieldFocused(focusBinding)
         .disabled(!isEnabled)
         .onKeyPress(.return, phases: .down) { press in
             handleReturn(modifiers: press.modifiers)
