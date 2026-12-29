@@ -68,7 +68,8 @@ final class TerminalSessionTools {
     var notices = TerminalSessionNotices()
     /// Runs from a notice that starts a turn until those close to it came too.
     var gathering: Task<Void, Never>?
-    /// The held notices wait only for the loop to be free.
+    /// The held notices wait for the loop to be free, and for live voice to be
+    /// quiet.
     var areNoticesReady = false
 
     nonisolated init(workingDirectory: URL) {

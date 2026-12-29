@@ -2491,8 +2491,10 @@ you otherwise.
 The agent starts a new turn by itself when the work it sent ends, fails, or is
 stopped in its tab. It also does when that work asks a question it can answer,
 or writes you a message. It does so as soon as it is free: it waits while its
-own turn runs, prompts are queued, a Goal or a Planner waits for your reply, or
-Telegram drives your tab. Notices that come close together go in one turn.
+own turn runs, prompts are queued, a Goal or a Planner waits for your reply,
+Telegram drives your tab, or a live voice answer has not ended yet, tool calls
+included. Notices that come close together go in one turn. A notice can still
+start while you speak; with voice paused, the answer is only written.
 
 **These turns use tokens, also when you are away.** After a notice the agent can
 send more work, and nothing limits how many turns can follow. To stop this,

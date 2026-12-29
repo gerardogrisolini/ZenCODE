@@ -3303,9 +3303,12 @@ no other.
   the turn (`TerminalPromptOrigin.notice`, a hidden prompt) once it has no turn
   and no queued prompt, no reply to a Goal or Planner question is awaited
   (`ChatSessionController.awaitsReply()`), and Telegram does not drive the slot.
-  A turn that fails before the model answers keeps its notices for the next one;
-  those of a turn that the user stops are not told again. Nothing limits how many
-  such turns follow each other.
+  It also waits for the live voice, as a text turn drops the results of the tools
+  that a voice turn still runs: until no voice turn is open
+  (`ChatSessionController.isRealtimeVoiceTurnOpen`) and no live answer plays, and
+  a second more. A turn that fails before the model answers keeps its notices for
+  the next one; those of a turn that the user stops are not told again. Nothing
+  limits how many such turns follow each other.
 - **Caps.** At most 20 notices are held: the oldest are left out first, requests
   last, and the prompt says how many. Only the last turn end of each session is
   kept. A prompt carries about 4,000 characters of notices. An answer or a
