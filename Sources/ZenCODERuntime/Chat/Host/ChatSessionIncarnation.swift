@@ -45,8 +45,9 @@ public struct ChatSessionIncarnation: Sendable {
     /// ``ChatSessionSnapshot/epoch`` is ``epoch``.
     public internal(set) var reducer: ChatSessionStateReducer?
     /// The interaction host of this incarnation when the slot asks with
-    /// pending requests (``ChatSlotInteraction/pendingRequests(capabilities:gatesWorkspaceAccess:openExternal:)``);
-    /// `nil` when the slot brings its own host.
+    /// pending requests (``ChatSlotInteraction/pendingRequests(capabilities:gatesWorkspaceAccess:openExternal:)``),
+    /// or mirrors those of its own host (``ChatSlotDescriptor/mirrorsRequests``);
+    /// `nil` when its own host asks alone.
     public let pendingRequestHost: ChatPendingRequestHost?
     /// The prompt reserved on this incarnation, while one is.
     public internal(set) var activePromptID: UUID?

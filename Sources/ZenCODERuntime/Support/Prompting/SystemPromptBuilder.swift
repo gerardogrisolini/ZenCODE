@@ -39,7 +39,9 @@ public enum SystemPromptBuilder {
     /// session-specific context. Memory availability belongs to dynamic
     /// context only, through `memorySection`.
     /// `worktreeSection` (see ``worktreeSection(name:path:)``) follows the
-    /// working-directory section when the session works in a worktree.
+    /// working-directory section when the session works in a worktree, and
+    /// `sessionToolsSection` (see ``SessionToolHost``) comes next, for a
+    /// session that may call the `sessions.*` tools.
     public static func standalonePromptSections(
         cwd: String,
         agentsSection: String?,
@@ -47,7 +49,8 @@ public enum SystemPromptBuilder {
         allowedToolNames: Set<String>? = nil,
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
-        worktreeSection: String? = nil
+        worktreeSection: String? = nil,
+        sessionToolsSection: String? = nil
     ) -> SystemPromptSections {
         SystemPromptSections(
             systemPrompt: joined([
@@ -55,6 +58,7 @@ public enum SystemPromptBuilder {
                 staticSkillSection,
                 workingDirectorySection(path: cwd),
                 worktreeSection,
+                sessionToolsSection,
                 responseLanguageSection ?? standaloneLanguageSection,
                 turnClosingSection(instruction: standaloneTurnClosingInstruction)
             ]),

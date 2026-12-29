@@ -248,6 +248,7 @@ public actor ChatGPTSubscriptionGenerationClient: LeasedSessionRuntimeBackend {
             sharedChatRootSessionID: sharedChatRootSessionID,
             toolCallHistory: configuration.toolCallHistory,
             execJobRegistry: configuration.execJobRegistry,
+            sessionToolHost: configuration.sessionToolHost,
             toolExecutionContext: configuration.toolExecutionContext(
                 modelID: configuration.modelID,
                 isSubAgent: sharedChatSenderID != nil

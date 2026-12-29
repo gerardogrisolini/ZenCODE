@@ -243,6 +243,12 @@ public struct AgentRuntimeConfiguration: Sendable {
     /// the delegated agents.
     private(set) var execJobRegistry: DirectExecJobRegistry?
 
+    /// Who runs the `sessions.*` tools of a backend built from this
+    /// configuration (``SessionToolHost``), or `nil` when nothing hosts the
+    /// sessions. It travels as the history above, but the executors of the
+    /// delegated agents neither offer nor run those tools.
+    private(set) var sessionToolHost: SessionToolHost?
+
     public init(
         modelID: String?,
         workingDirectory: URL,
@@ -325,6 +331,14 @@ public struct AgentRuntimeConfiguration: Sendable {
         _ execJobRegistry: DirectExecJobRegistry?
     ) -> AgentRuntimeConfiguration {
         renormalized { $0.execJobRegistry = execJobRegistry }
+    }
+
+    /// This configuration carrying `sessionToolHost` (see
+    /// ``sessionToolHost``); `nil` offers no session tool.
+    func withSessionToolHost(
+        _ sessionToolHost: SessionToolHost?
+    ) -> AgentRuntimeConfiguration {
+        renormalized { $0.sessionToolHost = sessionToolHost }
     }
 
     public func withProfileIdentity(
@@ -414,6 +428,7 @@ public struct AgentRuntimeConfiguration: Sendable {
         )
         result.toolCallHistory = copy.toolCallHistory
         result.execJobRegistry = copy.execJobRegistry
+        result.sessionToolHost = copy.sessionToolHost
         return result
     }
 }

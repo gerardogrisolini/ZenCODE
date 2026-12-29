@@ -170,6 +170,14 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
 
     // MARK: Tools
 
+    /// The descriptors of the `sessions.*` tools the runtime's sessions are
+    /// hosted with, empty (the default) when nothing hosts them.
+    nonisolated var sessionToolDescriptors: [DirectToolDescriptor] { get }
+
+    /// What the host of those tools says of them in the system prompt of a
+    /// session that may call one; `nil` (the default) says nothing.
+    nonisolated var sessionToolInstructions: String? { get }
+
     func activeToolDescriptors(
         sessionID: String
     ) async -> [DirectToolDescriptor]
@@ -185,6 +193,15 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
 }
 
 extension ChatSessionManagementRuntime {
+    /// A runtime that hosts no session has no session tool.
+    public nonisolated var sessionToolDescriptors: [DirectToolDescriptor] {
+        []
+    }
+
+    public nonisolated var sessionToolInstructions: String? {
+        nil
+    }
+
     /// The runtime has no live voice unless it implements the attachment
     /// itself (``AgentCoreSessionRunner`` forwards it to its live backend).
     public func attachRealtimeVoice(

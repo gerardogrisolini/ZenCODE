@@ -95,6 +95,7 @@ extension AgentCoreSessionRunner {
             // rebuilt later records in it too.
             .withToolCallHistory(toolCallHistoryStore)
             .withExecJobRegistry(execJobRegistry)
+            .withSessionToolHost(sessionToolHost)
         let backend = AgentCoreBackend(
             configuration: runtimeConfiguration,
             mcpRuntime: mcpRuntime,

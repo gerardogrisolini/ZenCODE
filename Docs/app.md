@@ -900,8 +900,7 @@ reads what they write, and tells you when they finish or need you. It has no
 file or shell tools either, even when your `Assistant` profile has them: that
 work goes through the sessions. It keeps the other tools of the profile,
 installed features included, and asks for their consent as any session does.
-The `sessions.*` tools ask no consent. An installed feature with the id
-`live-sessions` is ignored.
+The `sessions.*` tools ask no consent.
 
 ### Using Live
 
@@ -1040,8 +1039,6 @@ the front by itself for a notice: only `sessions.show` brings it forward.
 ### Known limits of Live
 
 - A notice can start while you are speaking.
-- If ZenCODE is updated while the app is open, Live does not start and asks you
-  to quit the app and open it again.
 
 ### What Live sends to the provider
 
@@ -1496,7 +1493,7 @@ terminal:
 `Sources/ZenApp` is a standalone SwiftPM package (`ZenApp`, product
 `ZenCODE`, plus one library product per library target, for the Xcode
 schemes of the previews). It depends on the root package through `path: "../.."`, only on
-its public products `ZenCODECore`, `ToolCore`, and `FeatureKit`, and on
+its public products `ZenCODECore` and `ToolCore`, and on
 swift-markdown, which the root graph already resolves. The root graph never
 depends on it.
 
@@ -1507,7 +1504,7 @@ depends on it.
 | `ZenAppSession` | The composition and the window model, without SwiftUI: one `ChatSessionHost` over the production runner for the sessions of the window, `ZenWorkspaceWindow` holding the sessions of the app's window, one slot per session on a runner of its own (`ZenWindowSession.runner`), the transcript projection, the line routing, the prompt history, the session's tabs with the model of each sub-agent tab, the session's shared chat (its observation of the room and the reader), the model of the memory sidebar (`ZenMemorySidebarModel`), and the known projects with their saved sessions (`ZenProjectRegistry`), and Live |
 | `ZenAppTranscript` | The conversation views: prompts, tool calls, thinking, artifacts, summaries, notices, the task-graph and sub-agent cards, and the detail card of a sub-agent tab |
 | `ZenAppControls` | The composer (with the completion of slash commands and mentions), the status bar, the consent sheet, the menu popover, and the request sheet |
-| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts, memory, and tasks sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch. Its executable is also the process of the feature of [Live](#live) |
+| `ZenCODEApp` | The app shell: the app's window and the **Worktree** window, the menu bar, the sidebar of the projects and their sessions, the artifacts, memory, and tasks sidebars, the toolbar, the tab bar and the sub-agent tabs, the shared-chat panel, and the launch |
 
 The package has no test target. Build it on its own:
 

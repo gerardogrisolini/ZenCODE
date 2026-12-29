@@ -13,14 +13,20 @@ extension TerminalInteractivePanelLoop {
         _ line: String,
         origin: TerminalPromptOrigin = .local
     ) async -> Bool {
-        let shouldSuspendPanel = origin == .local && TerminalChat.shouldSuspendPanelInput(for: line)
+        let shouldSuspendPanel = TerminalChat.shouldSuspendPanelInput(for: line)
         let wasDormant = chat.sessionHost.activeChannel(in: chat.terminalSlotID) != .primary
         if shouldSuspendPanel {
             await stopPanelInput(clearPanel: false)
             await chat.renderCoordinator.setOverviewPublishingSuspended(true)
+            if origin == .link {
+                await chat.writeLinkedCommand(line)
+            }
         }
 
-        let action = await chat.submittedLineAction(line, origin: origin)
+        // What a command of the user asks is the user's to answer.
+        let action = await ChatRequestOrigin.$allowsSessionTools.withValue(origin == .link) {
+            await chat.submittedLineAction(line, origin: origin)
+        }
         // A panel the command left open (`/subagent`, `/artifacts`) keeps
         // the overviews suspended: its external-writer phase releases them
         // when it closes (`closeDetailPanel`).
@@ -38,6 +44,9 @@ extension TerminalInteractivePanelLoop {
 
         switch action {
         case .continueChat:
+            if origin == .link {
+                chat.sessionLink?.news?.lineDidEndWithoutTurn(line)
+            }
             if shouldSuspendPanel {
                 _ = await resumePanelInput()
             }
@@ -140,6 +149,8 @@ extension TerminalInteractivePanelLoop {
             }
         }
 
+        lineInProgress = ChatQueuedPrompt(text: line, origin: .local)
+        defer { lineInProgress = nil }
         return await handleSubmittedPanelLine(line) ? .handled : .endsLoop
     }
 
@@ -217,6 +228,8 @@ extension TerminalInteractivePanelLoop {
             await chat.refreshSharedChatPanelSuggestions()
         case let .voiceSpeakingChanged(isSpeaking):
             await chat.voiceSession.speakingChanged(isSpeaking)
+        case .sessionNoticesReady:
+            break
         }
         return true
     }
@@ -317,41 +330,6 @@ extension TerminalInteractivePanelLoop {
         return true
     }
 
-    /// `Esc` on the draft: the voice stops at once, then the turn in progress,
-    /// as ``TerminalChat/resolveStopRequest(sessionID:stop:)`` decides.
-    ///
-    /// It runs inline, so while the card is open the turn goes on but this loop
-    /// consumes nothing: a turn that ends meanwhile is closed, and the next
-    /// queued prompt starts, only after the answer and what it stops.
-    private func handleCancelRequest() async {
-        await chat.interruptVoicePlayback()
-        guard isGenerating else { return }
-        // The turn the key was pressed for, named before any question: nothing
-        // that starts later can be the one cancelled.
-        let ownTurn = generationTask
-        // A turn adopted from Telegram runs without a task of this loop: the
-        // slot's channel stops it.
-        let adoptedPromptID = ownTurn == nil
-            ? chat.sessionHost.activePromptID(in: chat.terminalSlotID)
-            : nil
-        let sessionID = chat.sessionID
-        await chat.resolveStopRequest(sessionID: sessionID) { decision in
-            eventQueue.discardPendingCancelRequests()
-            guard decision != .continueTurn else { return }
-            ownTurn?.cancel()
-            if let adoptedPromptID {
-                await chat.stopAdoptedTurn(
-                    adoptedPromptID,
-                    keepingBackgroundWork: decision == .coordinatorOnly
-                )
-            }
-            if decision == .includingSubAgents {
-                // Also when the turn ended by itself before the answer.
-                _ = await chat.sessionRunner.interruptSubAgents(rootSessionID: sessionID)
-            }
-        }
-    }
-
     private func sharedChatReaderDidCollapse(_ observationID: UUID?) async {
         // A resize already closed the reader on screen; this loop
         // applies the matching reader and input states in its
@@ -401,6 +379,10 @@ extension TerminalInteractivePanelLoop {
         } else {
             await chat.finishPromptResult(result)
         }
+        chat.sessionLink?.news?.turnDidEnd(result)
+        if result.origin == .notice {
+            chat.sessionTools?.noticeTurnDidEnd(result)
+        }
         await chat.refreshSharedChatPanelSuggestions()
         chat.refreshStatusBarGitStatusSummary()
         // Release the room only once the queue state is final, so the
@@ -419,6 +401,14 @@ extension TerminalInteractivePanelLoop {
             return true
         }
         let nextPrompt = queuedPrompts.dequeue()!
+        lineInProgress = nextPrompt
+        if nextPrompt.origin == .link {
+            chat.sessionLink?.news?.lineWillStart()
+        }
+        defer {
+            lineInProgress = nil
+            chat.sessionLink?.news?.lineDidEnd()
+        }
         await refreshQueuedPromptCount()
         if nextPrompt.mode == .directPrompt {
             await startDirectPrompt(nextPrompt.text, origin: nextPrompt.origin)
@@ -444,6 +434,7 @@ extension TerminalInteractivePanelLoop {
             isReaderVisible: !chat.isDetailPanelOpen && !chat.isOpeningDetailPanel
         )
         guard !newMessages.isEmpty else { return }
+        chat.sessionLink?.news?.sharedChatDidGrow(newMessages)
         await refreshSharedChatDock()
         await chat.refreshSharedChatPanelSuggestions()
     }
@@ -495,7 +486,7 @@ extension TerminalInteractivePanelLoop {
         await startGeneration(
             attempt: chat.promptAttempt(
                 prompt: trigger.prompt,
-                origin: .local,
+                origin: chat.sessionLink?.news?.origin(ofTurnFor: trigger.messages) ?? .local,
                 isUserVisible: false
             )
         )

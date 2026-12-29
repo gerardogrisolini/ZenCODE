@@ -110,6 +110,11 @@ public struct ChatSlotDescriptor: Sendable {
     /// the external tools, when the slot closes. See
     /// ``ChatSessionHost/runner(in:)``. `false` by default.
     public var usesDedicatedRunner: Bool
+    /// Whether what is asked on ``ChatSlotInteraction/host(_:)`` is also
+    /// published in the snapshot, where a `sessions.*` call reads it and may
+    /// answer: every incarnation gets a ``ChatPendingRequestHost`` that asks
+    /// the channel's host too. Requires ``publishesState``.
+    package var mirrorsRequests = false
 
     /// The ``sessionIDPrefix`` of a slot that names none: `chat`
     /// (`chat-<uuid>`).
@@ -187,6 +192,8 @@ final class ChatSlot {
     let keepsSelectionOnNewSession: Bool
     /// See ``ChatSlotDescriptor/usesDedicatedRunner``.
     let usesDedicatedRunner: Bool
+    /// See ``ChatSlotDescriptor/mirrorsRequests``.
+    let mirrorsRequests: Bool
     /// The runner every session of the slot runs on: the slot's own when it
     /// uses a dedicated runner, the host's otherwise.
     let runner: AgentCoreSessionRunner
@@ -256,6 +263,7 @@ final class ChatSlot {
         self.id = id
         self.runner = runner
         usesDedicatedRunner = descriptor.usesDedicatedRunner
+        mirrorsRequests = descriptor.mirrorsRequests
         identity = descriptor.identity
         workingDirectory = descriptor.workingDirectory
         presenter = descriptor.presenter
@@ -295,11 +303,12 @@ final class ChatSlot {
     }
 
     /// The host of the primary channel for the incarnation the slot runs: the
-    /// channel's own, or the pending-request host of the incarnation.
+    /// pending-request host of the incarnation, which asks the channel's own
+    /// too when the slot mirrors its requests, or the channel's own.
     var primaryInteractionHost: any ChatInteractionHost {
         switch interaction {
         case let .host(host):
-            return host
+            return incarnation?.pendingRequestHost ?? host
         case .pendingRequests:
             return incarnation?.pendingRequestHost ?? ChatRefusingInteractionHost()
         }

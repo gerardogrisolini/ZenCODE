@@ -16,7 +16,8 @@ extension TerminalChatRenderCoordinator {
         writeInterleavedMessage { writeRawChatError(text) }
     }
 
-    func writeSubmittedPrompt(_ prompt: String) {
+    /// Writes `prompt`, below `heading` when it needs one.
+    func writeSubmittedPrompt(_ prompt: String, heading: String? = nil) {
         // The operator has begun a new visible turn, so live progress may again
         // use the terminal. This does not replay summaries withheld below the
         // preceding assistant tail; only newly observed publications render.
@@ -40,7 +41,13 @@ extension TerminalChatRenderCoordinator {
         let separator = hasWrittenSubmittedPrompt
             ? "\(thematicTurnRule())\n"
             : ""
-        writeChat("\n\(separator)\(renderedLines)\n\n", to: .standardError)
+        let headingRow = heading.map { heading in
+            TerminalChatTextFormatting.systemMessageColorApplied(
+                to: "\(heading)\n",
+                isEnabled: standardErrorIsTerminal
+            )
+        } ?? ""
+        writeChat("\n\(separator)\(headingRow)\(renderedLines)\n\n", to: .standardError)
         hasWrittenSubmittedPrompt = true
         renderPendingOverviewsIfIdle()
     }

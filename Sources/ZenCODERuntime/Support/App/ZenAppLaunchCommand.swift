@@ -36,7 +36,7 @@ package enum ZenAppLaunchCommand {
 
     /// Options of the other modes, refused with `--ui`.
     static let conflictingOptions: Set<String> = [
-        "-p", "--prompt", "-f", "--jsonl", "--acp", "--tui", "--telegram",
+        "-p", "--prompt", "-f", "--jsonl", "--acp", "--tui", "--telegram", "--session-link",
         "--max-tool-rounds", "--max-output-tokens"
     ]
 

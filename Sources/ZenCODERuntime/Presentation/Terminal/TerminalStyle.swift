@@ -61,9 +61,9 @@ package enum TerminalStyle {
     }
 
     package enum FileChange {
-        // Dimmed frame in the gray of the macOS app's card border, clearing
-        // inherited bold before SGR 2, like the prompt and consent frames.
-        package static let border = TerminalStyle.foreground(TerminalStyle.colors.textMuted, attributes: 22, 2)
+        // The gray of the macOS app's card border at full intensity: with SGR 2
+        // it is hard to see. SGR 22 clears inherited bold and dim.
+        package static let border = TerminalStyle.foreground(TerminalStyle.colors.textMuted, attributes: 22)
         package static let summaryHeader = Accent.primary
         package static let count = Accent.count
         package static let metadata = TerminalStyle.foreground(TerminalStyle.colors.fileMetadata)

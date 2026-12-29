@@ -123,4 +123,13 @@ extension ChatSessionController {
         }
         return await workflowContinuationReplyAction(for: reply, fence: fence, policy: policy)
     }
+
+    /// Whether the next plain line answers a question, as
+    /// ``pendingReplyAction(for:)`` routes it, instead of being an ordinary
+    /// prompt.
+    package func awaitsReply() async -> Bool {
+        guard pendingPlanApprovalPlanID == nil, planBrainstorming?.isAwaitingReply != true else { return true }
+        guard let workflow = activeWorkflow, workflow.isAwaitingReply else { return false }
+        return await currentWorkflowGraph(sessionID: sessionID)?.id == workflow.graphID
+    }
 }

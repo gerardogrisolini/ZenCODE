@@ -151,8 +151,22 @@ extension ChatSessionController {
             locksModelToSession: environment.hostedAgentProfiles != nil,
             responseLanguageSection: responseLanguageSection,
             worktreeSection: worktreeSection(),
+            sessionToolsSection: sessionToolsSection(allowedToolNames: allowedToolNames),
             promptFiles: promptFiles
         )
+    }
+
+    /// The instructions of the host of the `sessions.*` tools
+    /// (``ChatSessionManagementRuntime/sessionToolInstructions``) when
+    /// `allowedToolNames` allows one of those tools; `nil` otherwise.
+    func sessionToolsSection(allowedToolNames: Set<String>) -> String? {
+        guard let instructions = managementRuntime?.sessionToolInstructions?.nilIfBlank,
+              SessionTool.allCases.contains(where: {
+                  DirectToolExecutor.isAllowed($0.rawValue, allowedToolNames: allowedToolNames)
+              }) else {
+            return nil
+        }
+        return instructions
     }
 
     /// Drops the prompt of a restored session, so the next composition builds

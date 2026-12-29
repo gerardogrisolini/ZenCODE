@@ -17,8 +17,8 @@ import ZenCODECore
 /// It is a session with the Assistant, on a live model, in the user's home
 /// folder. In place of the sub-agents it has the `sessions.*` tools, which act
 /// on the sessions of the app. Each start composes all it runs on anew
-/// (``ZenLiveRuntime``), and each stop releases it: no process, socket, or
-/// folder stays. The session is never saved, and neither is the model.
+/// (``ZenLiveRuntime``), and each stop releases it: no process stays. The
+/// session is never saved, and neither is the model.
 @MainActor
 @Observable
 public final class ZenLiveController {
@@ -54,8 +54,8 @@ public final class ZenLiveController {
 
     /// Runs the calls of the `sessions.*` tools, off the main actor; a start
     /// takes the one set at that time.
-    @ObservationIgnored var toolHandler: @Sendable (ZenLiveToolCall) async -> ZenLiveToolResult = { call in
-        ZenLiveToolResult(text: "\(call.tool.rawValue) is not available in this version of the app.", isError: true)
+    @ObservationIgnored var toolHandler: @Sendable (SessionToolCall) async throws -> String = { call in
+        throw SessionToolError("\(call.tool.rawValue) is not available in this version of the app.")
     }
     /// The owner, set once it is composed.
     @ObservationIgnored weak var runtime: ZenAppRuntime?

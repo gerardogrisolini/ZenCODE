@@ -59,6 +59,16 @@ extension ChatSessionHost {
         slot.reducerIsOnDemand = reducerIsOnDemand
         let pendingRequestHost: ChatPendingRequestHost?
         switch slot.interaction {
+        case let .host(channelHost) where slot.mirrorsRequests:
+            // `openSlot` refused this descriptor without a reducer.
+            let mirror = ChatPendingRequestHost(
+                reducer: reducer!,
+                capabilities: channelHost.capabilities,
+                gatesWorkspaceAccess: true,
+                openExternal: { try await channelHost.openExternal($0) }
+            )
+            mirror.channelHost = channelHost
+            pendingRequestHost = mirror
         case .host:
             pendingRequestHost = nil
         case let .pendingRequests(capabilities, gatesWorkspaceAccess, openExternal):

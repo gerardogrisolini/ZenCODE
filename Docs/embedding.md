@@ -156,7 +156,8 @@ func makeSession(
 `makeSessionRunner` uses `ChatSessionRuntimeFactory.productionBackendFactory`
 unless the app passes another `backendFactory`. That property is the one place
 of the runtime (`ZenCODERuntime`) that chooses a backend; the app, like `zen`,
-is a composition root that injects it. A `ChatSessionController` can still be
+is a composition root that injects it. Its `sessionToolHost` (`nil` by default)
+adds the [session tools](#session-tools). A `ChatSessionController` can still be
 built by hand with
 `ChatSessionController(sessionID:managementRuntime:environment:workingDirectory:presenter:host:authorizer:)`
 over the same runner, as the headless runner does: such a controller runs on
@@ -1283,6 +1284,59 @@ default returns `nil`: `authorizeTool` asks the consent of the channel for the
 link's tool calls, and `onToolWillExecute` is awaited with each voice tool call
 before it runs, like the hook of a typed turn. The `ChatSessionController` presents
 the turns of the link as chat turns, as [the presenter](#presenter) describes.
+
+## Session Tools
+
+The `sessions.*` tools let a session work on the other sessions of the app: list,
+open, prompt, message, inspect, read, answer, stop, and show them. The runtime
+declares them and the app runs them; without a host they do not exist. Live in
+the macOS app and the terminal chat of `zen` are built on them (see
+[Session Tools](architecture.md#session-tools) for the whole contract).
+
+Pass a `SessionToolHost` to `makeSessionRunner`. Its closure gets each call and
+returns what the model reads:
+
+```swift
+func makeRunnerWithSessionTools(
+    authorizer: ChatToolConsentAuthorizer
+) -> AgentCoreSessionRunner {
+    ChatSessionRuntimeFactory.makeSessionRunner(
+        toolAuthorizationHandler: { await authorizer.authorize($0) },
+        sessionToolHost: SessionToolHost { call in
+            guard call.tool == .list else {
+                throw SessionToolError("\(call.tool.rawValue) is not available in this app.")
+            }
+            return "No other session is open."
+        }
+    )
+}
+```
+
+- The tools are in the `sessions` tool group
+  (`TerminalToolSelectionCatalog.sessionsKey`): put it in the tools of the
+  session's agent profile or in `selectTools(keys:)`.
+- `SessionToolHost.init(surface:instructions:run:)` also takes a `surface`,
+  `.app` by default, which words the tool descriptions, and `instructions`,
+  `nil` by default, a section of the system prompt for a session that may call
+  one of the tools.
+- Every session of that runner, and of its sibling runners, can select the
+  group. When only one session should have it, run that session on a runner and
+  a `ChatSessionHost` of its own, as Live does.
+- The calls ask no consent, so the app is responsible for what each one does.
+  Tool consent, access to a folder, and attachments stay the user's: never give
+  them from a call.
+- Delegated agents do not have the tools.
+- `call.arguments` is not checked against the schema of the tool: read it with
+  `SessionToolArguments`. Throw `SessionToolError` to tell the model why a call
+  did nothing.
+- Use the shared logic where it fits: `SessionToolAnswer` refuses the kinds of
+  request that only the user decides, `SessionToolPrompt` refuses the slash
+  commands a call must not send, `SessionToolTargets` resolves a project, agent,
+  or model, and `SessionToolText` writes a session's status, answer, and shared
+  chat.
+- To tell a model what happens in a session it guides, `SessionToolWatch` finds
+  the news in the session's snapshots and `SessionToolNoticeText` words it. When
+  to start a turn for it is the app's choice.
 
 ## Full Access
 

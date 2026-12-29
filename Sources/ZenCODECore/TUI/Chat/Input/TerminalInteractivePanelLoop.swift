@@ -28,6 +28,13 @@ final class TerminalInteractivePanelLoop {
     var sharedChatRoomID: String
     var sharedChatObservation: (observation: AgentSharedChatCoordinator.Observation, task: Task<Void, Never>)
     var isGenerating = false
+    /// A stop came while the turn was starting: its task is cancelled as soon as
+    /// it exists.
+    var cancelsStartingTurn = false
+    /// The line the loop took, until its command ends or its turn starts.
+    var lineInProgress: ChatQueuedPrompt<TerminalPromptOrigin>?
+    /// The question of `Esc`, while its card is open or waits for another one.
+    var stopQuestion: Task<Void, Never>?
     var isQueuedPromptStartScheduled = false
     /// Terminal-local and bounded, deliberately not routed through the session
     /// store: opening the reader can never affect transcripts or snapshots.
@@ -120,9 +127,13 @@ final class TerminalInteractivePanelLoop {
         // which starts its controller in a task of its own.
         await chat.followVoiceModel()
 
+        await chat.sessionLink?.loopWillConsumeEvents(self)
         for await event in eventQueue.events {
             guard await handle(event) else { break }
+            await startSessionNoticeTurnIfIdle()
         }
+        // Nothing takes a prompt of another session any more.
+        chat.sessionLink?.close()
 
         // Every way out of the loop passes here (end of input, `/exit`, the
         // queue finishing): an open `/subagent` or
@@ -278,6 +289,8 @@ final class TerminalInteractivePanelLoop {
         do {
             promptReservation = try chat.sessionHost.reservePrompt(in: chat.terminalSlotID)
         } catch {
+            // Notices wait where they are held, never in the queue of prompts.
+            guard attempt.origin != .notice else { return }
             guard queuedPrompts.enqueue(
                 ChatQueuedPrompt<TerminalPromptOrigin>(
                     text: attempt.prompt, origin: attempt.origin, mode: .directPrompt
@@ -296,6 +309,8 @@ final class TerminalInteractivePanelLoop {
         // progress independently of the visible-prompt renderer.
         await chat.renderCoordinator.beginTranscriptTurn()
         isGenerating = true
+        cancelsStartingTurn = false
+        chat.sessionLink?.news?.turnWillStart(from: attempt.origin)
         // Declare the busy state before the first suspension so the Core
         // cannot authorise a synthetic turn in the window between this
         // decision and the prompt reaching `sendPrompt`.
@@ -308,7 +323,10 @@ final class TerminalInteractivePanelLoop {
         await chat.statusBar.setProcessing(true)
         await chat.interactiveReader.setPanelProcessing(true)
         generationTask = Task(name: "ZenCODE.TUI.queued-prompt-generation") {
-            let result = await chat.generationResult(for: attempt)
+            // Whoever started the turn, a linked session may answer what it asks.
+            let result = await ChatRequestOrigin.$allowsSessionTools.withValue(true) {
+                await chat.generationResult(for: attempt)
+            }
             // Delivery runs in one detached task so cancelling this generation
             // cannot turn a full queue into a lost completion that leaves the
             // terminal marked as generating; queue teardown ends it promptly.
@@ -319,6 +337,9 @@ final class TerminalInteractivePanelLoop {
             }
             _ = await completionDelivery.value
         }
+        if cancelsStartingTurn {
+            generationTask?.cancel()
+        }
     }
 
     func startDirectPrompt(_ prompt: String, origin: TerminalPromptOrigin) async {
@@ -326,7 +347,7 @@ final class TerminalInteractivePanelLoop {
         // echoed; `startGeneration` asks again for the other turns.
         guard await chat.admitTerminalInput() else { return }
         let attempt = chat.promptAttempt(prompt: prompt, origin: origin)
-        await chat.writeSubmittedPrompt(prompt)
+        await chat.writeSubmittedPrompt(prompt, from: origin)
         await startGeneration(attempt: attempt)
     }
 
@@ -336,6 +357,7 @@ final class TerminalInteractivePanelLoop {
     func adoptRunningTurnIfNeeded() async {
         guard chat.takeAdoptedTurnIfNeeded(), !isGenerating else { return }
         isGenerating = true
+        chat.sessionLink?.news?.turnWillStart(from: .local)
         await synchronizeSharedChatConsumerBusyState()
         // Not redundant with the presenter's `turnDidMoveToChannel`: a
         // turn whose prompt is reserved before it opens, or after it

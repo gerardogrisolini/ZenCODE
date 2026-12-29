@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import ToolCore
 import ZenCODECore
 
 extension ZenLiveSessionTools {
@@ -46,99 +45,21 @@ extension ZenLiveSessionTools {
 
     /// The name of `workspace`, with its path when another project has it too.
     func projectLabel(_ workspace: URL) -> String {
-        let name = workspace.lastPathComponent
-        let namesakes = ZenLiveNames.matches(name, in: projects) { [$0.lastPathComponent] }
-        let quoted = ZenLiveQuote.line(name, limit: 80)
-        return namesakes.count > 1 ? "\(quoted) at \(Self.path(of: workspace))" : quoted
-    }
-
-    private static func path(of workspace: URL) -> String {
-        ZenLiveQuote.line(PathPresentation.abbreviatedHome(workspace.standardizedFileURL.path), limit: 300)
-    }
-
-    /// The project `name` names: a known one, by its name or by its path as
-    /// the list writes it. No other folder can be named.
-    private func project(named name: String) throws -> URL {
-        let projects = projects
-        let path = ZenLiveQuote.line(name, limit: 300)
-        if let project = projects.first(where: { $0.standardizedFileURL.path == name || Self.path(of: $0) == path }) {
-            return project
-        }
-        let named = ZenLiveNames.matches(name, in: projects) { [$0.lastPathComponent] }
-        guard named.count == 1, let project = named.first else {
-            let labels = (named.isEmpty ? projects : named).map(projectLabel).joined(separator: ", ")
-            throw ZenLiveToolError(
-                named.isEmpty
-                    ? "\(ZenLiveQuote.line(name)) is not a known project. The known ones are: \(labels)."
-                    : "\(ZenLiveQuote.line(name)) names more than one project: give the path. They are: \(labels)."
-            )
-        }
-        return project
-    }
-
-    // MARK: - Agents and models
-
-    /// The configured agent and model that `agent` and `model` name; reads the
-    /// settings, off the main actor.
-    @concurrent
-    private nonisolated static func selection(
-        agent agentName: String?,
-        model modelName: String?,
-        in environment: ChatSessionEnvironment
-    ) async throws -> (agent: AgentProfile?, modelID: String?) {
-        let agent = try agentName.map { name in
-            let agents = try environment.hostedAgentProfiles ?? AgentProfileStore.loadRequired()
-            // By name or id only: a number is no position in the list.
-            return try only(name, "agent", in: agents, names: { [$0.id, $0.name] }) {
-                "\(ZenLiveQuote.line($0.displayName, limit: 60)) (id \(ZenLiveQuote.line($0.id)))"
-            }
-        }
-        let model = try modelName.map { name in
-            let models = ChatModelCatalog(environment: environment).sortedModels()
-            if let model = models.first(where: { $0.id == name }) {
-                return model
-            }
-            return try only(name, "model", in: models, names: { model in
-                [model.id, model.modelID, model.displayTitle] + [model.llmID].compactMap(\.self)
-            }) { model in
-                "\(ZenLiveQuote.line(model.displayTitle, limit: 60)) (id \(ZenLiveQuote.line(model.id, limit: 120)))"
-            }
-        }
-        return (agent, model?.id)
-    }
-
-    /// The only candidate that `name` names; the error lists the others.
-    private nonisolated static func only<Candidate>(
-        _ name: String,
-        _ kind: String,
-        in candidates: [Candidate],
-        names: (Candidate) -> [String],
-        label: (Candidate) -> String
-    ) throws -> Candidate {
-        let named = ZenLiveNames.matches(name, in: candidates, names: names)
-        guard named.count == 1, let candidate = named.first else {
-            let labels = (named.isEmpty ? candidates : named).map(label).joined(separator: ", ")
-            throw ZenLiveToolError(
-                named.isEmpty
-                    ? "\(ZenLiveQuote.line(name)) is not a configured \(kind). The configured ones are: \(labels)."
-                    : "\(ZenLiveQuote.line(name)) names more than one \(kind): give the id. They are: \(labels)."
-            )
-        }
-        return candidate
+        SessionToolTargets.projectLabel(workspace, among: projects)
     }
 
     // MARK: - Opening
 
-    private static let windowClosed = ZenLiveToolError(
+    private static let windowClosed = SessionToolError(
         "The window of the app is closed, so no session can open until the user opens it."
     )
 
-    func open(_ arguments: ZenLiveToolArguments) async throws -> String {
+    func open(_ arguments: SessionToolArguments) async throws -> String {
         guard let runtime, window != nil else { throw Self.windowClosed }
         let liveSessionID = runtime.live.session?.id
-        let workspace = try project(named: arguments.requiredText("project"))
-        let line = try arguments.text("prompt").map(Self.line(for:))
-        let selection = try await Self.selection(
+        let workspace = try SessionToolTargets.project(named: arguments.requiredText("project"), among: projects)
+        let line = try arguments.text("prompt").map(SessionToolPrompt.line(for:))
+        let selection = try await SessionToolTargets.selection(
             agent: arguments.text("agent"),
             model: arguments.text("model"),
             in: runtime.sessionHost.environment
@@ -159,8 +80,8 @@ extension ZenLiveSessionTools {
                 )
                 opening.result = Result { try didOpen(session, line: line, for: liveSessionID) }
             } catch {
-                let reason = ZenLiveQuote.line(ZenWorkspaceWindow.describe(error), limit: 300)
-                opening.result = .failure(ZenLiveToolError(
+                let reason = SessionToolQuote.line(ZenWorkspaceWindow.describe(error), limit: 300)
+                opening.result = .failure(SessionToolError(
                     "The session in \(opening.project) did not open. \(reason)"
                 ))
             }
@@ -199,7 +120,7 @@ extension ZenLiveSessionTools {
         do {
             return [opened, try prompt.get()].compactMap(\.self).joined(separator: " ")
         } catch {
-            throw ZenLiveToolError("\(opened) \(error.localizedDescription)")
+            throw SessionToolError("\(opened) \(error.localizedDescription)")
         }
     }
 

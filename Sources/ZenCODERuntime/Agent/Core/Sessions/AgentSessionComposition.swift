@@ -85,6 +85,9 @@ public enum AgentSessionComposition {
     ///     whose `cwd` is a `--worktree` worktree
     ///     (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
     ///     after the working-directory section; `nil` otherwise.
+    ///   - sessionToolsSection: What the host of the `sessions.*` tools says
+    ///     of them (``SessionToolHost``), for a session that may call one;
+    ///     `nil` otherwise.
     ///   - promptFiles: The files already read for the session
     ///     (``AgentStandalonePromptFiles``, loaded with the same
     ///     `locksModelToSession`), so they are read once; `nil` reads them at
@@ -96,6 +99,7 @@ public enum AgentSessionComposition {
         locksModelToSession: Bool = false,
         responseLanguageSection: String? = nil,
         worktreeSection: String? = nil,
+        sessionToolsSection: String? = nil,
         promptFiles: AgentStandalonePromptFiles? = nil
     ) -> SystemPromptSections {
         let memoryToolEnabled = memoryToolEnabled(allowedToolNames)
@@ -108,6 +112,7 @@ public enum AgentSessionComposition {
             selectedSkillSection: SystemPromptBuilder.staticSkillSection,
             responseLanguageSection: responseLanguageSection,
             worktreeSection: worktreeSection,
+            sessionToolsSection: sessionToolsSection,
             promptFiles: promptFiles
         )
     }

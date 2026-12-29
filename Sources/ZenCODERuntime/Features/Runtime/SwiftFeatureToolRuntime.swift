@@ -173,16 +173,6 @@ public actor SwiftFeatureRuntime {
         return process
     }
 
-    /// Whether the process `processID` is the persistent one that runs the
-    /// feature `featureID` now: `false` before its first request starts it,
-    /// once it exited, and for the process a restart or a reload replaced. A
-    /// host that takes connections from its feature can tell it by this from
-    /// any other child. It starts nothing and waits for no request: it answers
-    /// also while that process serves one.
-    public func isPersistentProcess(_ processID: Int32, ofFeature featureID: String) async -> Bool {
-        await persistentProcessesByFeatureID[featureID]?.processIdentifier == processID
-    }
-
     func persistentResponse(
         for feature: SwiftFeatureBundle,
         request: FeaturePersistentRequest,

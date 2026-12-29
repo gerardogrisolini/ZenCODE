@@ -365,6 +365,7 @@ extension TerminalChat {
     /// `submittedLineAction` before it gets here.
     func terminalAction(presenting outcome: ChatCommandOutcome) async -> TerminalSubmittedLineAction {
         await writeSessionNotices(outcome.notices)
+        sessionLink?.news?.lineDidAnswer(outcome.notices)
         switch outcome.action {
         case .none, .channelCommand:
             return .continueChat

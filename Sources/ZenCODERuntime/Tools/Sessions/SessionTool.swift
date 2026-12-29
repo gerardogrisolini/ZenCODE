@@ -1,18 +1,17 @@
 //
-//  ZenLiveFeatureTools.swift
-//  ZenApp
+//  SessionTool.swift
+//  ZenCODE
 //
-//  Created by Gerardo Grisolini on 27/12/26.
+//  Created by Gerardo Grisolini on 29/12/26.
 //
-//  The tools a Live session works with, `sessions.*`: what its voice model
-//  reads about each of them, and how a call is presented.
+//  The tools of the sessions of a host, `sessions.*`: what a model reads about
+//  each of them, and how a call is presented.
 //
 
-import Foundation
 import ToolCore
 
-/// A tool on the sessions of the app. None of them closes or deletes a session.
-enum ZenLiveTool: String, CaseIterable, Codable, Sendable {
+/// A tool on the sessions of the host. None of them closes or deletes a session.
+public enum SessionTool: String, CaseIterable, Codable, Sendable {
     case list = "sessions.list"
     case open = "sessions.open"
     case send = "sessions.send"
@@ -24,24 +23,45 @@ enum ZenLiveTool: String, CaseIterable, Codable, Sendable {
     case show = "sessions.show"
 }
 
-extension ZenLiveTool {
+extension SessionTool {
+    /// The tool as the model of a session on `surface` reads it.
+    ///
     /// None of the tools declares a host contract. Once one of them declares
     /// an effect, the Core offers a read-only profile only those that do: an
     /// Assistant configured read-only could not open or prompt a session.
-    var descriptor: ToolDescriptor {
-        ToolDescriptor(name: rawValue, description: summary, inputSchema: inputSchema, presentation: presentation)
+    public func descriptor(for surface: SessionToolSurface) -> ToolDescriptor {
+        ToolDescriptor(
+            name: rawValue,
+            description: summary(for: surface),
+            inputSchema: inputSchema,
+            presentation: presentation
+        )
     }
 
     /// The description the model chooses the tool by.
-    var summary: String {
+    private func summary(for surface: SessionToolSurface) -> String {
         switch self {
         case .list:
-            "Lists the open sessions (short id, project, title, agent, model, state) and the known projects. "
-                + "Call it first whenever you need a session id or a project name, or the user asks what is open."
+            switch surface {
+            case .app:
+                "Lists the open sessions (short id, project, title, agent, model, state) and the known projects. "
+                    + "Call it first whenever you need a session id or a project name, or the user asks what is open."
+            case .terminal:
+                "Lists the sessions you opened (short id, project, title, agent, model, state) and the known "
+                    + "projects. Call it first whenever you need a session id or a project name, or the user asks "
+                    + "what is open."
+            }
         case .open:
-            "Opens a new session in a known project, without changing the session shown on screen. Use it when the user "
-                + "wants work started in a project, or apart from the open sessions. If it is still opening when this "
-                + "returns, it goes on by itself."
+            switch surface {
+            case .app:
+                "Opens a new session in a known project, without changing the session shown on screen. Use it "
+                    + "when the user wants work started in a project, or apart from the open sessions. If it is "
+                    + "still opening when this returns, it goes on by itself."
+            case .terminal:
+                "Opens a new session in a known project, in a new tab of the user's terminal, without leaving "
+                    + "the current one. Use it when the user wants work started in another project, or apart from "
+                    + "this session."
+            }
         case .send:
             "Sends a prompt to a session: new work, or the next request. If the session is working, the prompt "
                 + "waits in its queue until the turn ends; to reach the agents during the turn use sessions.message. "
@@ -59,21 +79,34 @@ extension ZenLiveTool {
                 + "user wants to know what the agents wrote; for progress use sessions.status."
         case .answer:
             "Answers a question a session is waiting on, with its options or in words, as the user decided. Take the "
-                + "request id from sessions.status. A request without an id is the user's alone, in the app: a "
-                + "permission, a file to choose, a menu that the user or the app opened."
+                + "request id from sessions.status. A request without an id is the user's alone, "
+                + Self.userOnlyRequests(on: surface)
         case .stop:
             "Stops the running turn of a session at once, with its sub-agents, or, without a turn, the command that "
                 + "waits for an answer. The session stays open, and the next prompt of its queue starts. Use it only "
                 + "when the user asks to stop."
         case .show:
-            "Shows a session in the app and brings the app to the front. Use it when the user asks to see it. The "
-                + "screen stays as it is while the user writes, or while the session on it waits for an answer. While the "
-                + "session to show waits for something only the user can decide, it is selected, but the app stays where "
-                + "it is: ask the user to go there."
+            switch surface {
+            case .app:
+                "Shows a session in the app and brings the app to the front. Use it when the user asks to see it. "
+                    + "The screen stays as it is while the user writes, or while the session on it waits for an "
+                    + "answer. While the session to show waits for something only the user can decide, it is "
+                    + "selected, but the app stays where it is: ask the user to go there."
+            case .terminal:
+                "Brings the tab of a session to the front. Use it when the user asks to see it."
+            }
         }
     }
 
-    var inputSchema: String {
+    /// Where the requests are that `sessions.answer` cannot answer.
+    private static func userOnlyRequests(on surface: SessionToolSurface) -> String {
+        switch surface {
+        case .app: "in the app: a permission, a file to choose, a menu that the user or the app opened."
+        case .terminal: "in the tab of that session: a permission, a file to choose, a menu that the user opened."
+        }
+    }
+
+    private var inputSchema: String {
         switch self {
         case .list:
             Self.schema([:])
@@ -133,7 +166,7 @@ extension ZenLiveTool {
         }
     }
 
-    var presentation: ToolPresentationDefinition {
+    private var presentation: ToolPresentationDefinition {
         switch self {
         case .list:
             .standard(title: "Sessions", action: "List", kind: .read)

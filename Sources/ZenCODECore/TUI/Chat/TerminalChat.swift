@@ -204,6 +204,11 @@ public final class TerminalChat {
     /// The recompute in flight; one at a time, as the panel's `reload()`.
     var artifactsUnreadRefreshTask: Task<Void, Never>?
     var optionalCommandAvailability = TerminalOptionalCommandAvailability.load()
+    /// The link to the session that opened this one, with `--session-link`.
+    var sessionLink: TerminalSessionLink?
+    /// The sessions this one opened and guides, for the interactive chat of a
+    /// `zen` that no other one opened.
+    let sessionTools: TerminalSessionTools?
     /// Runs `/cron`; it keeps the `/cron run` in flight.
     let cronCommand = ChannelCronCommand()
     public let statusBar: TerminalStatusBar
@@ -219,16 +224,20 @@ public final class TerminalChat {
     /// from the public ``ChatSessionRuntimeFactory/makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)``
     /// is not). The transport factory
     /// and the render coordinator are seams for deterministic transport and
-    /// terminal-output tests; production keeps the real ones.
+    /// terminal-output tests; production keeps the real ones. `sessionTools`
+    /// is the host of the `sessions.*` tools that the runner was built with, if
+    /// any.
     init(
         configuration: AgentConfiguration,
         stdinIsTerminal: Bool,
         sessionRunner: AgentCoreSessionRunner? = nil,
         sessionHost: ChatSessionHost? = nil,
-        permissionAuthorizer: LocalExecPermissionAuthorizer? = nil
+        permissionAuthorizer: LocalExecPermissionAuthorizer? = nil,
+        sessionTools: TerminalSessionTools? = nil
     ) {
         self.configuration = configuration
         self.stdinIsTerminal = stdinIsTerminal
+        self.sessionTools = sessionTools
         self.renderCoordinator = TerminalChatRenderCoordinator(
             stdinIsTerminal: stdinIsTerminal
         )
@@ -273,7 +282,7 @@ public final class TerminalChat {
         // The terminal's presenter presents the endings of the turns it does
         // not run (``TerminalChatSessionPresenter/presentTurnEnding(_:)``),
         // so the descriptor needs no handler of its own.
-        let descriptor = ChatSlotDescriptor(
+        var descriptor = ChatSlotDescriptor(
             identity: .terminal,
             workingDirectory: configuration.workingDirectory,
             presenter: chatSessionPresenter,
@@ -281,15 +290,16 @@ public final class TerminalChat {
             authorizer: permissionAuthorizer.consentAuthorizer,
             channelHooks: self,
             commandRegistry: Self.commandRegistry,
-            // Nobody consumes a reducer of the terminal: the host creates one
-            // on demand while Telegram drives the slot.
-            publishesState: false,
+            // Only a linked session reads a reducer of the terminal; the host
+            // creates one on demand while Telegram drives the slot.
+            publishesState: configuration.sessionLinkPath != nil,
             // `/sessions new` mints `terminal-<uuid>`, as `newTerminalSessionID()`.
             sessionIDPrefix: Self.sessionIDPrefix,
             // `/sessions new` keeps the agent, model, thinking level, tools,
             // and skills of the session it replaces.
             keepsSelectionOnNewSession: true
         )
+        descriptor.mirrorsRequests = descriptor.publishesState
         do {
             currentIncarnation = try host.openSlot(
                 descriptor,
@@ -301,6 +311,7 @@ public final class TerminalChat {
         host.addIncarnationObserver(to: terminalSlotID) { [weak self] incarnation in
             self?.followIncarnation(incarnation)
         }
+        sessionTools?.chat = self
     }
 
     /// The host of a terminal chat over `sessionRunner`, with the environment
@@ -335,6 +346,7 @@ public final class TerminalChat {
     private func followIncarnation(_ incarnation: ChatSessionIncarnation?) {
         guard let incarnation else { return }
         currentIncarnation = incarnation
+        sessionLink?.news?.follow()
     }
 
     public static func supportsInteractiveStatusBar() -> Bool {
@@ -367,6 +379,12 @@ public final class TerminalChat {
             MemorySemanticFallbackDiagnostics.removeVisibleErrorSink(
                 token: memoryDiagnosticSink
             )
+        }
+        await connectSessionLinkIfNeeded()
+        // Every way out, a startup that fails included.
+        defer {
+            sessionLink?.close()
+            sessionTools?.close()
         }
 
         let initialInputLine: String?
@@ -402,12 +420,14 @@ public final class TerminalChat {
         let statusBarStarted = await statusBar.start()
         await printStartupSummary()
         await writeSessionNotices(taskGraphResume.notices)
+        await sessionLink?.startupDidEnd()
 
         refreshStatusBarGitStatusSummary()
         do {
             if stdinIsTerminal, statusBarStarted {
                 try await runInteractivePanelLoop()
             } else {
+                await sessionLink?.closeWithoutPanel()
                 try await runBlockingInputLoop(initialInputLine: initialInputLine)
             }
 

@@ -55,6 +55,9 @@ public actor DirectToolExecutor {
     /// delegated agents get it from the configuration of their backend, which
     /// descends from this executor's.
     nonisolated let toolCallHistory: ToolCallHistory?
+    /// The host of the `sessions.*` tools this executor was built with, `nil`
+    /// without one. What it offers is ``offeredSessionToolHost``, never this.
+    nonisolated let sessionToolHost: SessionToolHost?
     /// Delegation identity stamped onto every authorization request this
     /// executor raises, or nil for the coordinator's own executor.
     ///
@@ -86,7 +89,8 @@ public actor DirectToolExecutor {
     /// `tasks.create`, `tasks.retry`, `tasks.cancel`), whatever its grant, and,
     /// for a session with no task, not even the `tasks.list`, `tasks.get`, and
     /// `tasks.update` reporting tools. Set it only for the session of a
-    /// sub-agent, never for a root session.
+    /// sub-agent, never for a root session. A delegated executor has no
+    /// `sessions.*` tools either (``offeredSessionToolHost``).
     public var borrowedSubAgentToolExecutor: AgentBorrowedToolExecutor?
     /// Legacy/global providers used by runtimes that do not identify a session.
     public var toolProviderRegistry = AgentToolProviderRegistry()
@@ -132,7 +136,8 @@ public actor DirectToolExecutor {
 
     /// The executor of the initializer above that records its calls in
     /// `toolCallHistory` (``toolCallHistory``), and its background jobs in
-    /// `execJobRegistry`; `nil` records nothing.
+    /// `execJobRegistry`; `nil` records nothing. `sessionToolHost` runs its
+    /// `sessions.*` tools (``offeredSessionToolHost``).
     init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -145,6 +150,7 @@ public actor DirectToolExecutor {
         sharedChatRootSessionID: String? = nil,
         toolCallHistory: ToolCallHistory?,
         execJobRegistry: DirectExecJobRegistry? = nil,
+        sessionToolHost: SessionToolHost? = nil,
         toolExecutionContext: ToolExecutionContext = ToolExecutionContext(),
         subAgentContextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory
     ) {
@@ -163,6 +169,7 @@ public actor DirectToolExecutor {
             sharedChatRootSessionID: sharedChatRootSessionID,
             toolCallHistory: toolCallHistory,
             execJobRegistry: execJobRegistry,
+            sessionToolHost: sessionToolHost,
             toolExecutionContext: toolExecutionContext
         )
     }
@@ -216,6 +223,7 @@ public actor DirectToolExecutor {
         sharedChatRootSessionID: String? = nil,
         toolCallHistory: ToolCallHistory? = nil,
         execJobRegistry: DirectExecJobRegistry? = nil,
+        sessionToolHost: SessionToolHost? = nil,
         toolExecutionContext: ToolExecutionContext
     ) {
         self.outputLimit = outputLimit
@@ -226,6 +234,7 @@ public actor DirectToolExecutor {
         self.sharedChatSenderID = sharedChatSenderID?.nilIfBlank
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
         self.toolCallHistory = toolCallHistory
+        self.sessionToolHost = sessionToolHost
         self.execJobRuntime = DirectExecJobRuntime(registry: execJobRegistry)
         self.toolExecutionContext = toolExecutionContext.resolved(
             fallbackAgentID: self.sharedChatSenderID

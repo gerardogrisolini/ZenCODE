@@ -66,14 +66,29 @@ public enum TerminalToolSelectionCatalog {
 
     public static let featureBuilderKey = "feature.builder"
     public static let featurePackageKeyPrefix = "feature:"
+    /// The key of the core group of the `sessions.*` tools.
+    public static let sessionsKey = "sessions"
+    /// The other names of that group.
+    private static let sessionsAliases: Set<String> = ["session"]
+
+    /// Whether `reference` names the group of the `sessions.*` tools, by key
+    /// or alias, even where the group does not exist.
+    static func isSessionsReference(_ reference: String) -> Bool {
+        let token = TerminalSelection.lookupKey(reference)
+        return token == sessionsKey || sessionsAliases.contains(token)
+    }
 
     public static func featurePackageKey(id: String) -> String {
         "\(featurePackageKeyPrefix)\(id)"
     }
 
+    /// The selectable groups. The "Sessions" core group exists only where the
+    /// sessions are hosted: it holds `sessionToolDescriptors`, the descriptors
+    /// of that host (``SessionToolHost/descriptors``).
     public static func items(
         featureStatuses: [SwiftFeatureStatus],
-        additionalDescriptors: [DirectToolDescriptor] = []
+        additionalDescriptors: [DirectToolDescriptor] = [],
+        sessionToolDescriptors: [DirectToolDescriptor] = []
     ) -> [TerminalToolSelectionItem] {
         let featureStatuses = mergedFeatureStatuses(
             featureStatuses,
@@ -81,8 +96,10 @@ public enum TerminalToolSelectionCatalog {
                 additionalDescriptors: additionalDescriptors
             )
         )
-        return coreItems(additionalDescriptors: additionalDescriptors)
-            + featurePackageItems(featureStatuses: featureStatuses)
+        return coreItems(
+            additionalDescriptors: additionalDescriptors,
+            sessionToolDescriptors: sessionToolDescriptors
+        ) + featurePackageItems(featureStatuses: featureStatuses)
     }
 
     public static func allowedToolNames(
@@ -200,7 +217,8 @@ public enum TerminalToolSelectionCatalog {
     }
 
     private static func coreItems(
-        additionalDescriptors: [DirectToolDescriptor]
+        additionalDescriptors: [DirectToolDescriptor],
+        sessionToolDescriptors: [DirectToolDescriptor]
     ) -> [TerminalToolSelectionItem] {
         let descriptors = AgentToolSelection.selectableDescriptors(
             additionalDescriptors: additionalDescriptors
@@ -269,6 +287,14 @@ public enum TerminalToolSelectionCatalog {
                     $0.hasPrefix("agent.") || $0.hasPrefix("tasks.")
                 },
                 aliases: ["agents", "agent", "subagents", "sub-agents", "tasks"]
+            ),
+            TerminalToolSelectionItem(
+                key: sessionsKey,
+                title: "Sessions",
+                detail: "Open, prompt, and follow other sessions.",
+                groupTitle: coreGroup,
+                allowedToolNames: Set(sessionToolDescriptors.map(\.name)),
+                aliases: sessionsAliases
             )
         ]
 

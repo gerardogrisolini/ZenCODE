@@ -1306,7 +1306,7 @@ Commands start with `/`:
 - `/subscriptions` — choose the account of the session model's subscription for the project; shown only with two or more accounts. See [Subscription Accounts](#subscription-accounts).
 - `/think` — open a menu to select the thinking level of the current model.
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
-- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool calls of the current session, kept in memory by the running process (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development).
+- `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool calls of the current session, kept in memory by the running process (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development). The **Sessions** group lets the agent open and guide other sessions: see [Sessions in Other Tabs](#sessions-in-other-tabs).
 - `/skills` — select or install prompt skills; `/skills uninstall` opens a multi-selection menu for removing app-installed skills.
 - `/exit` — close the session.
 
@@ -2375,7 +2375,7 @@ When a scheduled prompt seems never to run, or its mail never arrives:
 
 ## Tool Selection
 
-Core tool groups are filesystem, shell, text, search, memory, and sub-agents; Git, generated Swift features, and installed optional feature packages such as XcodeTools on macOS or FigmaTools come in addition. Use `/tools` to select per session. ACP clients pass enabled tools directly.
+Core tool groups are filesystem, shell, text, search, memory, and sub-agents; Git, generated Swift features, and installed optional feature packages such as XcodeTools on macOS or FigmaTools come in addition. Use `/tools` to select per session. ACP clients pass enabled tools directly. The interactive terminal chat also has the core group **Sessions**, off until you select it: see [Sessions in Other Tabs](#sessions-in-other-tabs).
 
 When the model asks for several tools in one response, they run in the order it asked for them, one after the other. Consecutive calls to core tools that only read run at the same time: the read-only Files tools (`local.pwd`, `local.ls`, `local.read`, `local.multiRead`, `local.inspect`), the Search and Text tools, `memory.read`, `memory.search`, `memory.get`, `skills.list`, `skills.read`, `todo.read`, `tasks.list`, and `tasks.get`. Every other tool, including shell commands, file edits, Git, feature and MCP tools, waits for the call before it. The calls are shown and recorded in the order the model asked for them either way.
 
@@ -2410,6 +2410,144 @@ No persisted file format changes.
 ### Local file editing
 
 `local.edit`, `local.multiEdit`, and `local.replace` accept only the canonical `old`/`new` payload fields; the legacy aliases `oldString`, `old_string`, `newString`, and `new_string` are not supported. Empty or ambiguous matches are rejected, existing line endings are preserved, and `local.multiEdit` applies its edits atomically. Successful `local.edit` and `local.multiEdit` responses are compact confirmations containing only the path and replacement/edit count; they do not return post-edit context or diffs.
+
+## Sessions in Other Tabs
+
+In the interactive terminal chat, the agent can open other `zen` sessions and
+guide them. Each one runs in a new tab of your terminal. You stay on your tab.
+You can move to the others at any time and work in them by hand.
+
+The agent uses the `sessions.*` tools for this: list, open, prompt, message,
+inspect, read, answer, stop, and show. It guides only the sessions it opened. A
+session opened this way does not open others. The agent cannot close a tab.
+
+### Turn it on
+
+The tools are the **Sessions** group. It is off until you select it:
+
+- for the current session: open `/tools`, tick **Sessions**, and confirm;
+- for an agent: add **Sessions** to its tools in `zen --setup` > **Agents**.
+
+No recommended profile selects it. `/tools all` selects it too. The group exists
+only in the interactive terminal chat: not with `-p`, `-f`, `--jsonl`, `--acp`,
+or `--telegram`, and not in a session that another one opened. The macOS app has
+[Live](app.md#live) instead.
+
+### Ask for it
+
+```text
+Open a session in website and ask it to fix the broken links. Tell me when it is done.
+```
+
+The new session opens in the current folder, or in a project that ZenCODE knows.
+A project is known once you changed and saved its agents with `/agents` there, or
+once the macOS app lists it (see [Projects](app.md#projects)). You can also name
+the agent and the model of the new session.
+
+The agent can send a session plain text, and only these slash commands:
+`/plan`, `/goal`, `/review`, `/models`, and `/think`. It cannot send
+`/plan delete` or `/plan clear`.
+
+### What you see
+
+- A new tab (in tmux, a new window) with a normal `zen`. It says
+  `ZenCODE: linked to the session that opened this one, which can work here too.`
+- In that tab, what the agent sends appears under `From the other session:`.
+- In your tab, a row tells what happens to the work that the agent sent:
+
+  ```text
+  ZenCODE: [website · Fix the broken links] finished its turn.
+  ```
+
+  A row can also say that the work failed or was stopped, that the session asks
+  a question, waits for you, or has a message, or that it was closed.
+
+Work you do by yourself in the other tabs gets no row. Ask the agent to show a
+session to bring its tab to the front.
+
+The other sessions stay open after `/sessions new` and `/sessions load`. When you
+exit your `zen`, their tabs go on by themselves.
+
+### What only you decide
+
+These are yours, in the tab that asks:
+
+- permissions for tools;
+- access to a folder;
+- files to attach;
+- the menus of the commands you type there.
+
+The agent cannot answer them. When the work it sent waits for a permission, a row
+tells you, and the agent is not started. A new session can also ask you something
+at startup, such as access to its folder. Answer in its tab: the first prompt
+waits.
+
+The agent can answer other questions and menus of a running turn, also of a turn
+you started. It is told to answer only with what you already decided, and to ask
+you otherwise.
+
+### Notices and tokens
+
+The agent starts a new turn by itself when the work it sent ends, fails, or is
+stopped in its tab. It also does when that work asks a question it can answer,
+or writes you a message. It does so as soon as it is free: it waits while its
+own turn runs, prompts are queued, a Goal or a Planner waits for your reply, or
+Telegram drives your tab. Notices that come close together go in one turn.
+
+**These turns use tokens, also when you are away.** After a notice the agent can
+send more work, and nothing limits how many turns can follow. To stop this,
+untick **Sessions** in `/tools`, or exit your `zen`. `Esc` stops the running
+turn.
+
+Permissions, folder access, attachments, closed tabs, and your own work in the
+other tabs do not start the agent.
+
+### What goes to the provider
+
+**What the agent reads in the other sessions goes to the provider of its model,
+also when those sessions use another provider.** This includes project names and
+paths, session titles and states, agent and model names, answers, the shared chat
+and who is in it, queued prompts and commands, current activity and changed
+files, tasks, sub-agents, the permissions, questions, and menus that wait, with
+their options, and the errors and messages that the sessions show. It can also
+include what you did yourself in those tabs. When `sessions.open` names an agent
+or a model that it cannot find, the error lists the ones you configured.
+
+### Supported terminals
+
+| Terminal | What opens | What it needs |
+| --- | --- | --- |
+| Terminal.app (macOS) | A tab, or a window if no tab opens | No Accessibility permission: `zen` uses the macOS service *New Terminal Tab at Folder* |
+| iTerm2 (macOS) | A tab | Nothing to configure |
+| tmux | A window | Nothing to configure |
+| WezTerm | A tab | Nothing to configure |
+| kitty | A tab | Remote control through a socket: `allow_remote_control yes` (or `socket-only`) and `listen_on unix:/tmp/kitty` in `kitty.conf` |
+
+- Over SSH it works only inside tmux.
+- In any other terminal, `sessions.open` returns an error.
+- For Terminal.app and iTerm2, `zen` types the command into your shell, which
+  must be zsh, bash, or fish. macOS may ask you to let your terminal control
+  that app (**System Settings > Privacy & Security > Automation**).
+- Of the environment of your `zen`, only `ZENCODE_SUPPORT_DIRECTORY` is passed
+  to the new tab. A key that you exported in your shell is not.
+- `zen` waits 30 seconds for the new session to connect. If it does not, the tab
+  stays open: look at it.
+
+The new `zen` connects back through `--session-link`, an internal option that you
+never type.
+
+### Limits
+
+- Some closing messages of commands show only in their tab. The agent does not
+  see them.
+- The agent does not see the questions of `/feature`, or the menu that closes a
+  Git worktree.
+- A stop from the agent asks no confirmation. It stops the turn and its
+  sub-agents but, like `Esc`, not the background commands.
+- While Telegram drives a tab, the agent cannot send to it, answer it, or stop
+  it.
+- In the line-by-line fallback of your tab, used when the terminal cannot show
+  the interactive layout, notices start no turn.
 
 ## Task Orchestration
 

@@ -72,6 +72,8 @@ extension DirectToolExecutor {
                 )
             case .execJob:
                 outcome = try await dispatchExecJob(toolCall: toolCall)
+            case .sessionTool:
+                outcome = try await dispatchSessionTool(toolCall: toolCall)
             case .consentGate:
                 gate = try await passConsentGate(
                     sessionID: sessionID,
@@ -168,6 +170,21 @@ extension DirectToolExecutor {
         // authorized at launch through local.exec, so it is not gated.
         .handled(DirectToolExecutionOutput(
             output: try await execJobRuntime.execute(toolCall: toolCall)
+        ))
+    }
+
+    /// The host's own tools, not gated. Without an offered host the call goes
+    /// on down the chain.
+    private func dispatchSessionTool(
+        toolCall: DirectAgentToolCall
+    ) async throws -> DirectToolDispatchOutcome {
+        guard let host = offeredSessionToolHost,
+              let tool = SessionTool(rawValue: toolCall.name) else {
+            return .notHandled
+        }
+        let arguments = try SessionToolArguments(argumentsJSON: toolCall.argumentsJSON)
+        return .handled(DirectToolExecutionOutput(
+            output: try await host.run(SessionToolCall(tool: tool, arguments: arguments))
         ))
     }
 

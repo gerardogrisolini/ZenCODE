@@ -33,6 +33,8 @@ extension AgentCoreSessionRunner {
     ///   available even on a cold process with no backend: the file, search,
     ///   text, process, skill, memory, todo, and sub-agent tools, and the
     ///   feature-management ones;
+    /// - the tools of the host's sessions, when something hosts them
+    ///   (``sessionToolDescriptors``);
     /// - the loaded features already known
     ///   (`SwiftFeatureRuntime/knownDescriptors(allowedToolNames:excludingFeatureIDs:sessionID:)`,
     ///   the tools a feature declares, or those its last successful discovery
@@ -50,6 +52,7 @@ extension AgentCoreSessionRunner {
             descriptors.append(contentsOf: await backend.knownToolDescriptors(sessionID: sessionID))
         }
         descriptors.append(contentsOf: DirectToolCatalog.baseDescriptors)
+        descriptors.append(contentsOf: sessionToolDescriptors)
         descriptors.append(contentsOf: await swiftFeatureRuntime.knownDescriptors(sessionID: sessionID))
         descriptors.append(contentsOf: await mcpRuntime.knownDescriptors(sessionID: sessionID))
         return Dictionary(

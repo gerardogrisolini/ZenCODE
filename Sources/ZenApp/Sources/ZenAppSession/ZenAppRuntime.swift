@@ -284,7 +284,7 @@ public final class ZenAppRuntime {
         }
         live.runtime = self
         liveTools.runtime = self
-        live.toolHandler = { [liveTools] call in await liveTools.run(call) }
+        live.toolHandler = { [liveTools] call in try await liveTools.run(call) }
         observeShell()
         observeVoice()
         // In the background: the launch does not wait for the check.

@@ -123,6 +123,19 @@ public actor AgentCoreSessionRunner {
     /// be followed and stopped apart from the others', across every backend the
     /// runner builds.
     package nonisolated let execJobRegistry = DirectExecJobRegistry()
+    /// Who runs the `sessions.*` tools of this runner's sessions, `nil` when
+    /// nothing hosts them. It reaches every backend the runner builds
+    /// (``AgentRuntimeConfiguration/sessionToolHost``); a sibling runner
+    /// (``makeSiblingRunner()``) has the same one.
+    nonisolated let sessionToolHost: SessionToolHost?
+    /// The descriptors of the tools of ``sessionToolHost``, empty without one.
+    public nonisolated var sessionToolDescriptors: [DirectToolDescriptor] {
+        sessionToolHost?.descriptors ?? []
+    }
+    /// The instructions of ``sessionToolHost``, `nil` without them.
+    public nonisolated var sessionToolInstructions: String? {
+        sessionToolHost?.instructions
+    }
     let backendFactory: AgentRuntimeBackendFactory?
     /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
     /// session is live. The public initializer always uses the shared registry.
@@ -158,7 +171,8 @@ public actor AgentCoreSessionRunner {
         sessionTurnLease: AgentSessionTurnLease,
         memoryGraphStoreRegistry: MemoryGraphStoreRegistry = .shared,
         ds4EngineRegistry: DS4EngineRegistry = .shared,
-        toolCallHistory: ToolCallHistory? = nil
+        toolCallHistory: ToolCallHistory? = nil,
+        sessionToolHost: SessionToolHost? = nil
     ) {
         self.defaultToolAuthorizationHandler = defaultToolAuthorizationHandler
         self.mcpRuntime = mcpRuntime
@@ -170,6 +184,7 @@ public actor AgentCoreSessionRunner {
         self.memoryGraphStoreRegistry = memoryGraphStoreRegistry
         self.ds4EngineRegistry = ds4EngineRegistry
         self.toolCallHistoryStore = toolCallHistory
+        self.sessionToolHost = sessionToolHost
     }
 
     /// The runner's current access mode for gated tools.
@@ -232,7 +247,8 @@ public actor AgentCoreSessionRunner {
             sessionTurnLease: AgentSessionTurnLease(),
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
             ds4EngineRegistry: ds4EngineRegistry,
-            toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory()
+            toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory(),
+            sessionToolHost: sessionToolHost
         )
     }
 

@@ -203,6 +203,7 @@ extension TerminalChatRenderCoordinator {
     }
 
     func renderPendingOverviewsIfIdle() {
+        writePendingSessionNotices()
         guard canRenderOverview, !overviewState.pending.isEmpty else {
             return
         }

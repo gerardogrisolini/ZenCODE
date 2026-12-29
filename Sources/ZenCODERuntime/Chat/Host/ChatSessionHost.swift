@@ -130,7 +130,8 @@ public final class ChatSessionHost {
 
     /// Opens a slot without a session. Throws `.shutDown` after
     /// ``shutdown()`` and `.statePublishingRequired` when the descriptor asks
-    /// with pending requests but publishes no state. The descriptor's
+    /// with pending requests, or mirrors its requests
+    /// (``ChatSlotDescriptor/mirrorsRequests``), but publishes no state. The descriptor's
     /// authorizer asks its consent, from now on, on the slot that runs the
     /// request's session (see ``ChatSlotInteractionHost``). A descriptor that
     /// asks for a dedicated runner (``ChatSlotDescriptor/usesDedicatedRunner``)
@@ -140,6 +141,7 @@ public final class ChatSessionHost {
         if case .pendingRequests = descriptor.interaction, !descriptor.publishesState {
             throw .statePublishingRequired
         }
+        guard descriptor.publishesState || !descriptor.mirrorsRequests else { throw .statePublishingRequired }
         let id = ChatSlotID()
         let slotRunner: AgentCoreSessionRunner
         if descriptor.usesDedicatedRunner {

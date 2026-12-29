@@ -27,6 +27,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
   or need you. Only you approve consents. Its row is in the sidebar when a live
   model is configured. What it reads in your sessions goes to the provider of
   its model. See "Live" in `Docs/app.md`.
+- **Terminal:** the agent can open other sessions, each in a new tab of your
+  terminal, and guide them while you keep using any of them. Select the
+  **Sessions** tool group in `/tools` or in an agent profile; it is off by
+  default. When the work it sent ends, or a session asks it something, the agent
+  starts a turn by itself, which uses tokens also when you are away. Only you
+  approve permissions and folder access. What the agent reads in the other
+  sessions goes to the provider of its model. It works in Terminal.app, iTerm2,
+  tmux, WezTerm, and kitty. See "Sessions in Other Tabs" in `Docs/zen.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
   and in the macOS app's card. Everywhere they are badges, one after each task
@@ -41,10 +49,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `TaskRecord` also `percentCompleteRange` and `clampedPercentComplete(_:)`.
   `TaskPresentation` has `completionPercent(of:)`, `overallPercent(of:)`, and
   `role(for:)` for a `TaskGraphState`, and `XTermPalette` has `thinkingAccent`
-  and `thinkingCode`. `SwiftFeatureRuntime.isPersistentProcess(_:ofFeature:)`
-  tells whether a process is the one that runs a feature now, and
+  and `thinkingCode`.
   `ProjectAgentSelectionStore.withExclusiveLock(supportDirectoryURL:operation:)`
   runs a change of a project's files under the lock its `save` takes.
+  `ChatSessionRuntimeFactory.makeSessionRunner` takes a `sessionToolHost`: with
+  a `SessionToolHost`, the app runs the `sessions.*` tools of the `sessions`
+  tool group (`TerminalToolSelectionCatalog.sessionsKey`), which ask no consent
+  and which delegated agents do not have. `SessionToolAnswer`,
+  `SessionToolText`, `SessionToolPrompt`, `SessionToolReply`,
+  `SessionToolSurface`, and `SessionToolTargets` hold what such a host shares,
+  and `SessionToolWatch` and `SessionToolNoticeText` tell what is news of a
+  session it guides. `SessionToolHost` also takes a `surface` and the
+  `instructions` for the system prompt.
+  See "Session Tools" in `Docs/embedding.md`.
 
 ### Changed
 

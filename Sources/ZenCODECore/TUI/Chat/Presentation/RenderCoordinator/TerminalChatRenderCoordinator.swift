@@ -135,6 +135,11 @@ actor TerminalChatRenderCoordinator {
     /// move the cursor before that tool's pending rows are replaced. The queue is
     /// bounded because diagnostics are advisory and must not grow without limit.
     var pendingToolAdjacentSystemMessages: [String] = []
+    /// The rows about the sessions this one opened that wait for what is being
+    /// drawn to end (``writeSessionNotice(_:)``).
+    var pendingSessionNotices: [String] = []
+    /// ``emittedWriteCount`` after the last of those rows.
+    var lastSessionNoticeWriteCount: UInt64?
     /// Tool lifecycle presentations deferred while an external bottom-overlay
     /// repaint owns the cursor. They are replayed in arrival order after the
     /// status bar establishes the new transcript boundary.

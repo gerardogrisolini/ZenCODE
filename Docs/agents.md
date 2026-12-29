@@ -338,7 +338,8 @@ recommended profiles.
 
 ## Tool Groups
 
-**Core:** `shell`, `files`, `search`, `text`, `memory`, `sub-agents`.
+**Core:** `shell`, `files`, `search`, `text`, `memory`, `sub-agents`,
+`sessions`.
 
 **Feature packages** (discovered and enabled separately): `web-tools`,
 `git-tools`, `swift-tools`, `xcode-tools`, `figma-tools`, `jira-tools`,
@@ -350,6 +351,16 @@ session. The one exception is a generated feature that a Builder sub-agent built
 for the session that delegated it, which that session receives without `/tools`
 (see [Tool Authority](#tool-authority)). The `sub-agents` group is what lets a
 profile create delegated sub-agents.
+
+The `sessions` group (**Sessions**, alias `session`) holds the `sessions.*`
+tools, with which the agent opens and guides other sessions. No recommended
+profile selects it: add it to a profile in `zen --setup` > **Agents**, or
+select it with `/tools`. It exists only where the sessions are hosted: in the
+interactive terminal chat (see
+[Sessions in Other Tabs](zen.md#sessions-in-other-tabs)), and in
+[Live](app.md#live) in the macOS app, which always has it. Elsewhere a profile
+that names it gets no tool from it. Delegated sub-agents never have these
+tools.
 
 The `search` group holds `search.glob`, `search.grep`, and `search.locate`. It
 is a core group, like `files` and `text`: the tools run inside `zen` on macOS

@@ -47,7 +47,7 @@ extension ZenWindowSession {
     /// if it is on screen, and returns once it did. The queue is kept. Without a
     /// turn it ends the line that runs, if any, and leaves the sub-agents and
     /// their requests alone.
-    func stopWithoutAsking() async -> ZenLiveStop {
+    func stopWithoutAsking() async -> SessionToolStop {
         guard !isClosed else { return .nothing }
         lines.exclusive?.isStoppedByLive = true
         guard let target = stopTarget else { return await stopLineAlone() }
@@ -69,7 +69,7 @@ extension ZenWindowSession {
     /// Ends the line that runs no turn: it starts none, and while it waits for
     /// an answer it is cancelled, which refuses its own requests alone. A
     /// command at work is not cut short.
-    private func stopLineAlone() async -> ZenLiveStop {
+    private func stopLineAlone() async -> SessionToolStop {
         guard let lineStop, let line = lines.exclusive else { return .nothing }
         lineStop.request()
         let requestIDs = lines.exclusiveRequestIDs

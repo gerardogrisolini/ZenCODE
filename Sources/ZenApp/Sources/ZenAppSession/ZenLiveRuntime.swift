@@ -5,7 +5,7 @@
 //  Created by Gerardo Grisolini on 27/12/26.
 //
 //  What one run of Live is made of: the Assistant as Live runs it, and a
-//  session host with the feature of the `sessions.*` tools.
+//  session host whose runner has the `sessions.*` tools.
 //
 
 import Foundation
@@ -16,10 +16,9 @@ import ZenCODECore
 struct ZenLiveRuntime: Sendable {
     let sessionHost: ChatSessionHost
     let authorizer: ChatToolConsentAuthorizer
-    /// The agent of the session (``liveAgent(from:featureID:)``).
+    /// The agent of the session (``liveAgent(from:)``).
     let agent: AgentProfile
     private let featureRuntime: SwiftFeatureRuntime
-    private let bridge: ZenLiveBridge
 
     /// Reads the settings and composes the host, off the main actor. Its
     /// sessions work in the user's home folder on the model `modelID`, and
@@ -28,7 +27,7 @@ struct ZenLiveRuntime: Sendable {
     @concurrent
     static func make(
         modelID: String,
-        toolHandler: @escaping @Sendable (ZenLiveToolCall) async -> ZenLiveToolResult
+        toolHandler: @escaping @Sendable (SessionToolCall) async throws -> String
     ) async throws -> ZenLiveRuntime {
         let home = UserHomeDirectory.current()
         let configured = try configuredAssistant()
@@ -40,20 +39,13 @@ struct ZenLiveRuntime: Sendable {
             arguments += ["--agent", configured.id]
         }
         let configuration = try AgentConfiguration(arguments: arguments)
-        // The last step that can fail: nothing it starts is left behind.
-        let bridge = try ZenLiveBridge(handler: toolHandler)
-        // The first feature that has a name runs it: the bridge comes first,
-        // so no installed feature takes the `sessions.*` tools over.
-        let featureRuntime = SwiftFeatureRuntime(
-            features: [bridge.feature]
-                + SwiftFeatureRuntime.defaultFeatureBundles().filter { $0.id != bridge.feature.id }
-        )
-        bridge.attach(to: featureRuntime)
+        let featureRuntime = SwiftFeatureRuntime(features: SwiftFeatureRuntime.defaultFeatureBundles())
         let authorizer = ChatToolConsentAuthorizer(host: ZenRefusingInteractionHost())
         let sessionHost = ChatSessionHost(
             runner: ChatSessionRuntimeFactory.makeSessionRunner(
                 toolAuthorizationHandler: { request in await authorizer.authorize(request) },
-                featureRuntime: featureRuntime
+                featureRuntime: featureRuntime,
+                sessionToolHost: SessionToolHost(run: toolHandler)
             ),
             environment: ChatSessionEnvironment(
                 configuration: configuration,
@@ -66,19 +58,17 @@ struct ZenLiveRuntime: Sendable {
         return ZenLiveRuntime(
             sessionHost: sessionHost,
             authorizer: authorizer,
-            agent: liveAgent(from: assistant, featureID: bridge.feature.id),
-            featureRuntime: featureRuntime,
-            bridge: bridge
+            agent: liveAgent(from: assistant),
+            featureRuntime: featureRuntime
         )
     }
 
-    /// Ends the session of `slotID`, then the feature processes, and removes
-    /// the folder of the bridge. It may run twice, also while the session is
-    /// still opening: what is left of the opening then fails.
+    /// Ends the session of `slotID`, then the feature processes. It may run
+    /// twice, also while the session is still opening: what is left of the
+    /// opening then fails.
     func close(slotID: ChatSlotID?) async {
         await ZenWindowSteps.shutdown(sessionHost, slotIDs: [slotID].compactMap(\.self))
         await featureRuntime.shutdown()
-        bridge.close()
     }
 
     /// The Assistant as the user saved it, which Live runs and whose default
@@ -98,9 +88,9 @@ struct ZenLiveRuntime: Sendable {
     private static let excludedToolGroups: Set<String> = ["sub-agents", "files", "shell"]
 
     /// The Assistant as Live runs it: the same profile without
-    /// ``excludedToolGroups``, with the tools of `featureID`, and
+    /// ``excludedToolGroups``, with the `sessions.*` tools, and
     /// ``instructions`` after its own.
-    private static func liveAgent(from assistant: AgentProfile, featureID: String) -> AgentProfile {
+    private static func liveAgent(from assistant: AgentProfile) -> AgentProfile {
         let toolGroups = TerminalToolSelectionCatalog.items(featureStatuses: [])
         let tools = assistant.tools.filter {
             TerminalToolSelectionCatalog.selectionKeys(for: $0, items: toolGroups)
@@ -113,7 +103,7 @@ struct ZenLiveRuntime: Sendable {
             symbolName: assistant.symbolName,
             readOnly: assistant.readOnly,
             role: assistant.role,
-            tools: tools + [TerminalToolSelectionCatalog.featurePackageKey(id: featureID)],
+            tools: tools + [TerminalToolSelectionCatalog.sessionsKey],
             skills: assistant.skills,
             modelBindings: assistant.modelBindings,
             defaultModelBindingID: assistant.defaultModelBindingID

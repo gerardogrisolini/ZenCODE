@@ -37,7 +37,7 @@ final class ZenLiveNotices {
     /// The owner, set once it is composed.
     weak var live: ZenLiveController?
     /// Of each guided session; none while Live is off.
-    private var watches: [UUID: ZenLiveWatch] = [:]
+    private var watches: [UUID: SessionToolWatch] = [:]
     /// Oldest first.
     private var held: [ZenLiveNotice] = [] {
         didSet { countDidChange() }
@@ -60,14 +60,14 @@ final class ZenLiveNotices {
 
     /// Live guides `session` from now on.
     func watch(_ session: ZenWindowSession) {
-        watches[session.id] = ZenLiveWatch(session.snapshot)
+        watches[session.id] = SessionToolWatch(session.snapshot)
     }
 
     /// Live opened `session`, which it guides: what the session asked as it
     /// opened is news too.
     func sessionDidOpen(_ session: ZenWindowSession) {
         guard watches[session.id] != nil else { return }
-        watches[session.id] = ZenLiveWatch(nil)
+        watches[session.id] = SessionToolWatch(nil)
         if let snapshot = session.snapshot {
             sessionDidChange(session, to: snapshot)
         }
@@ -99,12 +99,12 @@ final class ZenLiveNotices {
             if case let .request(request) = event { session.lines.origin(ofRequest: request.id) == .user } else { false }
         }
         dropStale()
-        hold(news, of: session)
+        hold(news.map(ZenLiveNotice.Event.init), of: session)
     }
 
     /// `messages` are new in the shared chat of `session`.
     func sharedChatDidGrow(_ messages: [AgentSharedChat.Message], in session: ZenWindowSession) {
-        hold(watches[session.id]?.news(in: messages) ?? [], of: session)
+        hold(watches[session.id]?.news(in: messages).map(ZenLiveNotice.Event.init) ?? [], of: session)
     }
 
     /// The `line` that Live sent to `session` ended without a turn.
@@ -115,7 +115,7 @@ final class ZenLiveNotices {
 
     /// Live is about to stop the turn of `session`.
     func liveStopsTurn(of session: ZenWindowSession) {
-        watches[session.id]?.liveStopsTurn(of: session.snapshot)
+        watches[session.id]?.controllerStopsTurn(of: session.snapshot)
     }
 
     /// The user is about to stop the turn of `session`.

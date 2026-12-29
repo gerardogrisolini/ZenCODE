@@ -1,49 +1,64 @@
 //
-//  ZenLiveSessionText.swift
-//  ZenApp
+//  SessionToolText.swift
+//  ZenCODE
 //
-//  Created by Gerardo Grisolini on 27/12/26.
+//  Created by Gerardo Grisolini on 29/12/26.
 //
-//  What Live reads of a session: its status in short, and the pages of its
-//  last answer and of its shared chat. Written off the main actor, since a
-//  log may be long.
+//  What `sessions.status` and `sessions.read` tell of a session: its status in
+//  short, and the pages of its last answer and of its shared chat. Written off
+//  the caller's actor, since a log may be long.
 //
 
 import Foundation
 import ToolCore
-import ZenCODECore
 
-/// A session at one moment, for ``ZenLiveSessionText``.
-struct ZenLiveSessionFacts: Sendable {
+/// A session at one moment, as its host sees it, for ``SessionToolText``.
+public struct SessionToolFacts: Sendable {
     /// The short id of the session.
     let id: String
     /// Its line of `sessions.list`.
     let headline: String
+    /// Where the session is for its user.
+    let surface: SessionToolSurface
     let isLineRunning: Bool
     let queue: [String]
     /// `nil` until the session it runs now published one.
     let snapshot: ChatSessionSnapshot?
     /// The requests that only the user can answer.
     let userOnlyRequestIDs: Set<UUID>
-    let transcript: [ZenTranscriptItem]
+    /// The messages the session showed after its last turn, each one quoted
+    /// (``SessionToolQuote``): how it failed, what a command answered.
+    let notes: [String]
     let messages: [AgentSharedChat.Message]
     let participants: [String: AgentSharedChat.Participant]
 
-    @MainActor
-    init(_ session: ZenWindowSession, id: String, headline: String) {
+    public init(
+        id: String,
+        headline: String,
+        surface: SessionToolSurface,
+        isLineRunning: Bool,
+        queue: [String],
+        snapshot: ChatSessionSnapshot?,
+        userOnlyRequestIDs: Set<UUID>,
+        notes: [String],
+        messages: [AgentSharedChat.Message],
+        participants: [String: AgentSharedChat.Participant]
+    ) {
         self.id = id
         self.headline = headline
-        isLineRunning = session.isLineRunning
-        queue = session.queuedLines.map(\.text)
-        snapshot = session.snapshot.flatMap { $0.epoch == session.current.epoch ? $0 : nil }
-        userOnlyRequestIDs = Set(snapshot?.pendingRequests.filter(session.isUserOnly).map(\.id) ?? [])
-        transcript = session.transcript
-        messages = session.sharedChat.messages
-        participants = session.sharedChatParticipants
+        self.surface = surface
+        self.isLineRunning = isLineRunning
+        self.queue = queue
+        self.snapshot = snapshot
+        self.userOnlyRequestIDs = userOnlyRequestIDs
+        self.notes = notes
+        self.messages = messages
+        self.participants = participants
     }
 }
 
-enum ZenLiveSessionText {
+/// The text the `sessions.*` tools write about a session.
+public enum SessionToolText {
     /// The length of a status, about; its requests come first.
     private static let statusLength = 2_000
     private static let requestsLength = 1_300
@@ -52,9 +67,13 @@ enum ZenLiveSessionText {
     // MARK: - Status
 
     @concurrent
-    static func status(of facts: ZenLiveSessionFacts) async -> String {
+    public static func status(of facts: SessionToolFacts) async -> String {
         var text = facts.headline
-        if let requests = requests(facts.snapshot?.pendingRequests ?? [], userOnly: facts.userOnlyRequestIDs) {
+        if let requests = requests(
+            facts.snapshot?.pendingRequests ?? [],
+            userOnly: facts.userOnlyRequestIDs,
+            surface: facts.surface
+        ) {
             text += "\n\(requests)"
         }
         let sections = [turn(of: facts), activity(of: facts), files(of: facts), tasks(of: facts),
@@ -71,13 +90,22 @@ enum ZenLiveSessionText {
     }
 
     /// The requests that wait for an answer, oldest first. Only those that
-    /// Live answers have an id: the others are in `userOnly`.
-    private static func requests(_ requests: [ChatPendingRequest], userOnly: Set<UUID>) -> String? {
+    /// the tools answer have an id: the others are in `userOnly`.
+    private static func requests(
+        _ requests: [ChatPendingRequest],
+        userOnly: Set<UUID>,
+        surface: SessionToolSurface
+    ) -> String? {
         guard !requests.isEmpty else { return nil }
         var lines = ["Waiting for an answer:"]
         var left = requestsLength
         for (index, request) in requests.enumerated() {
-            let line = description(of: request, isUserOnly: userOnly.contains(request.id), length: left)
+            let line = description(
+                of: request,
+                isUserOnly: userOnly.contains(request.id),
+                length: left,
+                surface: surface
+            )
             guard index == 0 || line.count <= left else {
                 lines.append("\(requests.count - index) more requests are waiting behind these.")
                 break
@@ -88,34 +116,40 @@ enum ZenLiveSessionText {
         return lines.joined(separator: "\n")
     }
 
-    /// A request and its options, in about `length` characters; one that Live
-    /// cannot answer has no id and no options, and ends with `userOnly`.
-    static func description(
+    /// A request and its options, in about `length` characters; one that the
+    /// tools cannot answer has no id and no options, and ends with `userOnly`,
+    /// by default what `surface` says of it.
+    public static func description(
         of request: ChatPendingRequest,
         isUserOnly: Bool,
         length: Int,
-        userOnly: String = "Only the user can decide it, in the app: ask the user to look at it there."
+        surface: SessionToolSurface,
+        userOnly: String? = nil
     ) -> String {
+        let userOnly = userOnly ?? surface.userOnlyRequestText
         let id = shortID(of: request)
         switch request.kind {
         case let .chooseOne(title, _, _) where isUserOnly, let .chooseMany(title, _, _) where isUserOnly,
              let .chooseManyWithFocus(title, _, _, _, _, _):
-            return "The menu \(ZenLiveQuote.line(title)) is open. \(userOnly)"
+            return "The menu \(SessionToolQuote.line(title)) is open. \(userOnly)"
         case let .readLine(prompt) where isUserOnly:
-            return "The session asks for words: \(ZenLiveQuote.line(prompt, limit: 300)). \(userOnly)"
+            return "The session asks for words: \(SessionToolQuote.line(prompt, limit: 300)). \(userOnly)"
         case let .chooseOne(title, items, selectedID):
-            let choice = "Request \(id), \(ZenLiveQuote.line(title)): choose one option."
-            return "\(choice) \(options(items, selected: Set([selectedID].compactMap(\.self)), length: length))"
+            let choice = "Request \(id), \(SessionToolQuote.line(title)): choose one option."
+            let selected = Set([selectedID].compactMap(\.self))
+            return "\(choice) \(options(items, selected: selected, length: length, surface: surface))"
         case let .chooseMany(title, items, selectedIDs):
-            let choice = "Request \(id), \(ZenLiveQuote.line(title)): choose one or more options."
-            return "\(choice) \(options(items, selected: selectedIDs, length: length))"
+            let choice = "Request \(id), \(SessionToolQuote.line(title)): choose one or more options."
+            let listed = options(items, selected: selectedIDs, length: length, surface: surface)
+            return "\(choice) \(listed)"
         case let .readLine(prompt):
-            return "Request \(id), answer in words: \(ZenLiveQuote.line(prompt, limit: 600))"
+            return "Request \(id), answer in words: \(SessionToolQuote.line(prompt, limit: 600))"
         case let .toolConsent(consent):
-            let asker = consent.delegatedAgentName.map { "The sub-agent \(ZenLiveQuote.line($0, limit: 60))" } ?? "The session"
+            let asker = consent.delegatedAgentName.map { "The sub-agent \(SessionToolQuote.line($0, limit: 60))" }
+                ?? "The session"
             let action = consent.command.nilIfBlank ?? consent.titleWithoutDelegatedAgent
-            return "\(asker) asks permission to use the tool \(ZenLiveQuote.line(consent.toolName)), for this action: "
-                + "\(ZenLiveQuote.line(action, limit: 300)). \(userOnly)"
+            return "\(asker) asks permission to use the tool \(SessionToolQuote.line(consent.toolName)), "
+                + "for this action: \(SessionToolQuote.line(action, limit: 300)). \(userOnly)"
         case .workspaceAccess:
             return "The session asks for access to a folder. \(userOnly)"
         case .pickAttachment, .pickAttachments:
@@ -130,19 +164,24 @@ enum ZenLiveSessionText {
 
     /// The id of an option as the model reads it, without quotes.
     static func optionID(_ item: ChatChoiceItem) -> String {
-        String(ZenLiveQuote.line(item.id, limit: 120).dropFirst().dropLast())
+        String(SessionToolQuote.line(item.id, limit: 120).dropFirst().dropLast())
     }
 
     /// The options of a menu with their ids, or with the names alone when that
     /// is too long; the last ones are left out when the names are too long too.
-    static func options(_ items: [ChatChoiceItem], selected: Set<String> = [], length: Int = requestsLength) -> String {
+    static func options(
+        _ items: [ChatChoiceItem],
+        selected: Set<String> = [],
+        length: Int = requestsLength,
+        surface: SessionToolSurface
+    ) -> String {
         func option(_ item: ChatChoiceItem, withID: Bool) -> String {
-            var text = ZenLiveQuote.line(item.title, limit: 60)
+            var text = SessionToolQuote.line(item.title, limit: 60)
             if withID, item.id != item.title {
                 text += " (id “\(optionID(item))”)"
             }
             if withID, let detail = item.detail?.nilIfBlank {
-                text += ", \(ZenLiveQuote.line(detail, limit: 60))"
+                text += ", \(SessionToolQuote.line(detail, limit: 60))"
             }
             return selected.contains(item.id) ? "\(text), selected now" : text
         }
@@ -152,7 +191,8 @@ enum ZenLiveSessionText {
         for (index, item) in items.enumerated() {
             let name = option(item, withID: false)
             guard names.count + name.count < length else {
-                return "Options, to answer by name: \(names) and \(items.count - index) more, which the app shows."
+                return "Options, to answer by name: \(names) and \(items.count - index) more, "
+                    + "which \(surface.optionsViewer) shows."
             }
             names += names.isEmpty ? name : "; \(name)"
         }
@@ -160,7 +200,7 @@ enum ZenLiveSessionText {
     }
 
     /// What the session does now and how its last turn ended.
-    private static func turn(of facts: ZenLiveSessionFacts) -> String {
+    private static func turn(of facts: SessionToolFacts) -> String {
         let turn = facts.snapshot?.turn
         if let turn, turn.isGenerating {
             let writes = turn.liveAssistantText.nilIfBlank != nil
@@ -173,33 +213,11 @@ enum ZenLiveSessionText {
         case nil: turn?.turnID == nil ? "No turn has run yet." : "The last turn ended early."
         }
         let lines = facts.isLineRunning ? ["A command is running.", ending] : [ending]
-        return (lines + notes(in: facts.transcript).map { "The session then said: \($0)" }).joined(separator: " ")
-    }
-
-    /// The last two messages the session showed after its last turn: how it
-    /// failed, what a command answered.
-    static func notes(in transcript: [ZenTranscriptItem]) -> [String] {
-        var notes: [String] = []
-        for item in transcript.reversed() {
-            guard notes.count < 2 else { break }
-            let text: String
-            switch item.content {
-            case let .local(message, _): text = message
-            case let .notice(notice): text = ChatSessionNoticeText.text(for: notice)
-            case let .workflowNotice(notice): text = ChatSessionNoticeText.text(for: notice)
-            case .userPrompt, .assistantText, .thought, .toolCall: return notes.reversed()
-            case .commandLine, .fileArtifacts, .contextCompaction, .fileChangeSummary: continue
-            }
-            // Said above already.
-            if text != ZenWindowSession.turnCancelledText {
-                notes.append(ZenLiveQuote.line(text, limit: 240))
-            }
-        }
-        return notes.reversed()
+        return (lines + facts.notes.map { "The session then said: \($0)" }).joined(separator: " ")
     }
 
     /// The last tool calls of the latest turn.
-    private static func activity(of facts: ZenLiveSessionFacts) -> String? {
+    private static func activity(of facts: SessionToolFacts) -> String? {
         guard let snapshot = facts.snapshot, let turnID = snapshot.turn.turnID else { return nil }
         var results: [String: DirectAgentToolResult] = [:]
         var calls: [String] = []
@@ -208,8 +226,10 @@ enum ZenLiveSessionText {
             if case let .toolCallCompleted(call, result) = entry.kind {
                 results[call.id] = result
             } else if case let .toolCallStarted(call) = entry.kind {
-                let target = ToolCallPresentation.compactTarget(for: call).map { " \(ZenLiveQuote.line($0, limit: 80))" }
-                calls.append("- \(ZenLiveQuote.line(call.name))\(target ?? ""), \(outcome(of: call, result: results[call.id]))")
+                let target = ToolCallPresentation.compactTarget(for: call)
+                    .map { " \(SessionToolQuote.line($0, limit: 80))" }
+                let name = SessionToolQuote.line(call.name)
+                calls.append("- \(name)\(target ?? ""), \(outcome(of: call, result: results[call.id]))")
             }
         }
         guard !calls.isEmpty else { return nil }
@@ -226,7 +246,7 @@ enum ZenLiveSessionText {
 
     /// The files the latest turn changed: its summary once it ended, until
     /// then what its tools reported.
-    private static func files(of facts: ZenLiveSessionFacts) -> String? {
+    private static func files(of facts: SessionToolFacts) -> String? {
         guard let snapshot = facts.snapshot, let turnID = snapshot.turn.turnID else { return nil }
         var paths: [String] = []
         if let summary = snapshot.fileChanges.turnSummary {
@@ -243,7 +263,7 @@ enum ZenLiveSessionText {
         return "Files changed in the turn: \(some(paths, limit: 5))."
     }
 
-    private static func tasks(of facts: ZenLiveSessionFacts) -> String? {
+    private static func tasks(of facts: SessionToolFacts) -> String? {
         guard let tasks = facts.snapshot?.taskGraph?.tasks, !tasks.isEmpty else { return nil }
         let labels: [(TaskStatus, String)] = [
             (.inProgress, "running"), (.completed, "completed"), (.awaitingValidation, "awaiting validation"),
@@ -258,25 +278,25 @@ enum ZenLiveSessionText {
         return running.isEmpty ? text : "\(text) Running now: \(some(running, limit: 3))."
     }
 
-    private static func subAgents(of facts: ZenLiveSessionFacts) -> String? {
+    private static func subAgents(of facts: SessionToolFacts) -> String? {
         let working = facts.snapshot?.subAgents.snapshots.filter(\.pending) ?? []
         guard !working.isEmpty else { return nil }
         let lines = working.prefix(4).map { agent in
             let tool = agent.currentToolIsRunning ? agent.currentToolName : nil
             let activity = [tool, agent.currentToolTarget].compactMap(\.self).joined(separator: " ")
-            let doing = tool == nil ? "" : ", running \(ZenLiveQuote.line(activity, limit: 80))"
-            return "- \(ZenLiveQuote.line(agent.name, limit: 60))\(doing)"
+            let doing = tool == nil ? "" : ", running \(SessionToolQuote.line(activity, limit: 80))"
+            return "- \(SessionToolQuote.line(agent.name, limit: 60))\(doing)"
         }
         let more = working.count > lines.count ? ["- and \(working.count - lines.count) more"] : []
         return (["Sub-agents at work:"] + lines + more).joined(separator: "\n")
     }
 
-    private static func queue(of facts: ZenLiveSessionFacts) -> String? {
+    private static func queue(of facts: SessionToolFacts) -> String? {
         facts.queue.isEmpty ? nil : "Prompts in the queue: \(some(facts.queue, limit: 3))."
     }
 
     private static func some(_ texts: [String], limit: Int) -> String {
-        let shown = texts.prefix(limit).map { ZenLiveQuote.line($0, limit: 80) }.joined(separator: ", ")
+        let shown = texts.prefix(limit).map { SessionToolQuote.line($0, limit: 80) }.joined(separator: ", ")
         return texts.count > limit ? "\(shown) and \(texts.count - limit) more" : shown
     }
 
@@ -284,7 +304,7 @@ enum ZenLiveSessionText {
 
     /// A page of the last answer, or of what the running turn wrote so far.
     @concurrent
-    static func answer(of facts: ZenLiveSessionFacts, page: Int) async throws -> String {
+    public static func answer(of facts: SessionToolFacts, page: Int) async throws -> String {
         let transcript = facts.snapshot?.transcript ?? []
         let turn = facts.snapshot?.turn
         func text(_ entry: ChatTurnEntry) -> String? {
@@ -297,7 +317,7 @@ enum ZenLiveSessionText {
             }
         }
         guard let last = transcript.last(where: { text($0) != nil }), let answer = text(last) else {
-            throw ZenLiveToolError("\(facts.id) has written no answer yet.")
+            throw SessionToolError("\(facts.id) has written no answer yet.")
         }
         var title = "Last answer of \(facts.id)"
         if let turn, let turnID = turn.turnID {
@@ -314,9 +334,9 @@ enum ZenLiveSessionText {
 
     /// A page of the shared chat, the newest message first.
     @concurrent
-    static func chat(of facts: ZenLiveSessionFacts, page: Int) async throws -> String {
+    public static func chat(of facts: SessionToolFacts, page: Int) async throws -> String {
         guard !facts.messages.isEmpty else {
-            throw ZenLiveToolError("The shared chat of \(facts.id) has no messages.")
+            throw SessionToolError("The shared chat of \(facts.id) has no messages.")
         }
         let messages = facts.messages.reversed().map { message in
             let route = SharedChatMessageLabel.route(for: message, participantMap: facts.participants)
@@ -332,11 +352,11 @@ enum ZenLiveSessionText {
     private static func page(_ number: Int, of text: String, title: String) throws -> String {
         let pages = pages(of: text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard pages.indices.contains(number - 1) else {
-            throw ZenLiveToolError("There is no page \(number): the text has \(pages.count) in all.")
+            throw SessionToolError("There is no page \(number): the text has \(pages.count) in all.")
         }
         let page = pages[number - 1].trimmingCharacters(in: .newlines)
         let next = number < pages.count ? "\nPage \(number + 1) goes on." : ""
-        return "\(title), page \(number) of \(pages.count).\n\(ZenLiveQuote.block(page))\(next)"
+        return "\(title), page \(number) of \(pages.count).\n\(SessionToolQuote.block(page))\(next)"
     }
 
     /// `text` in pages of ``pageLength`` characters at most. A page ends, in
