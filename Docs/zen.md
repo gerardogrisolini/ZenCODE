@@ -2452,6 +2452,8 @@ The agent can send a session plain text, and only these slash commands:
 
 - A new tab (in tmux, a new window) with a normal `zen`. It says
   `ZenCODE: linked to the session that opened this one, which can work here too.`
+  Its status bar shows `🔗` until the link ends, as when the `zen` that opened it
+  exits.
 - In that tab, what the agent sends appears under `From the other session:`.
 - In your tab, a row tells what happens to the work that the agent sent:
 

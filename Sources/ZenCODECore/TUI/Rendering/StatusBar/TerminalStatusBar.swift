@@ -89,6 +89,9 @@ public actor TerminalStatusBar {
         /// status bar's indicator. It survives agent and session switches, so
         /// ``reset`` keeps it.
         var voiceModeState = VoiceModeSessionState.off
+        /// Another session guides this terminal (``TerminalSessionLink``). It
+        /// survives agent and session switches, so ``reset`` keeps it.
+        var isGuided = false
         var latestAgentName: String?
         var latestModelID: String?
         var latestThinkingSelection: AgentThinkingSelection?
@@ -400,6 +403,16 @@ public actor TerminalStatusBar {
                 ? VoiceModeSessionState(isOn: true, isPaused: false, isSpeaking: false)
                 : .off
         )
+    }
+
+    /// Shows or hides ``guidedGlyph``: whether another session guides this
+    /// terminal.
+    func update(isGuided: Bool) {
+        guard state.isGuided != isGuided else {
+            return
+        }
+        state.isGuided = isGuided
+        _ = renderIfStarted()
     }
 
     /// Redraws the status row when the bar is started; `false` when it is not.

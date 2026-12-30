@@ -3341,7 +3341,9 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
   held until the loop consumes its events, and the other calls are refused. While
   Telegram drives the terminal, `sessions.send`, `sessions.message`,
   `sessions.answer`, and `sessions.stop` are refused. A link that cannot connect,
-  or that ends, is only a notice, and a terminal without the panel closes it.
+  or that ends, is only a notice, and a terminal without the panel closes it. While
+  the link is open the status bar shows `🔗` (`TerminalStatusBar.guidedGlyph`),
+  after the full-access dot and the voice.
 - **News.** `TerminalSessionNews` reads the published snapshots through a
   `SessionToolWatch` and sends each piece of news as a `SessionLinkEvent`, with
   `isWorkOfController` when the link started what it is about and `needsUser`

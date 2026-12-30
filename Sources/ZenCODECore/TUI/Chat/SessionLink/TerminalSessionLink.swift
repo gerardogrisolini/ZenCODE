@@ -52,6 +52,8 @@ final class TerminalSessionLink {
             self.client = client
             news = chat.map { TerminalSessionNews(chat: $0, client: client) }
             news?.follow()
+            // Before the end of the link can hide it.
+            await chat?.statusBar.update(isGuided: true)
             Task(name: "ZenCODE.TUI.session-link-end") { [weak self] in
                 await client.waitUntilClosed()
                 await self?.controllerDidLeave(client)
@@ -106,6 +108,7 @@ final class TerminalSessionLink {
         self.client = nil
         news?.stop()
         news = nil
+        await chat?.statusBar.update(isGuided: false)
         let text = "ZenCODE: the session that opened this one is gone. This one goes on by itself."
         guard heldNotices == nil else {
             await notify(text + "\n")
