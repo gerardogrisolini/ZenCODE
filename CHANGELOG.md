@@ -91,6 +91,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   gains `append(_:guidedRoute:isReaderVisible:)`,
   `route(for:participantMap:timeZone:)`, `roomMessages`, and
   `keepOnlyGuidedMessages()`. See "Session Tools" in `Docs/embedding.md`.
+- **Live voice:** two new settings of each live model, in `zen --setup` >
+  Providers and models: the seconds of silence before the answer (0.2 to 10;
+  not for xAI) and the minutes without speech after which live voice pauses
+  itself (5 by default, 0 never). See "Voice and settings" in `Docs/voice.md`.
 
 ### Changed
 

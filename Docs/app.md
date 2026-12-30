@@ -839,7 +839,8 @@ typed in a session that is not the active one makes it the active session
 without starting live voice first, so the line decides on live voice, unless
 live voice [stays on another session](#one-live-voice-for-the-app).
 
-Live voice that stays quiet for 5 minutes pauses itself, as `/voice pause` does:
+Live voice that stays quiet for 5 minutes, or for the minutes the model's
+settings choose (0 never), pauses itself, as `/voice pause` does:
 the status bar shows the paused microphone (`mic.slash`), the audio is
 released, and live voice stays on. The session's turns, tools and agents are not
 interrupted; `/voice resume` (or a bare `/voice`) listens again. See

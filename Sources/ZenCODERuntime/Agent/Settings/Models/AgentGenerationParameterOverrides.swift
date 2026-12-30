@@ -121,6 +121,16 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
     /// The model that transcribes the user's speech on an OpenAI Realtime
     /// compatible endpoint; nil keeps the entry's default.
     public var realtimeInputTranscriptionModel: String?
+    /// The seconds of silence after which the provider of a live model takes
+    /// the user's sentence as finished and answers; nil keeps the provider's
+    /// default.
+    public var realtimeResponseDelaySeconds: Double?
+    /// The minutes without speech after which live voice pauses itself; 0
+    /// never pauses, nil keeps the default.
+    public var realtimeIdlePauseMinutes: Int?
+
+    package static let realtimeResponseDelaySecondsRange: ClosedRange<Double> = 0.2...10
+    package static let realtimeIdlePauseMinutesRange: ClosedRange<Int> = 0...1440
 
     public init(
         maxTokens: Int? = nil,
@@ -143,7 +153,9 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
         kvGroupSize: Int? = nil,
         quantizedKVStart: Int? = nil,
         realtimeVoice: String? = nil,
-        realtimeInputTranscriptionModel: String? = nil
+        realtimeInputTranscriptionModel: String? = nil,
+        realtimeResponseDelaySeconds: Double? = nil,
+        realtimeIdlePauseMinutes: Int? = nil
     ) {
         self.maxTokens = maxTokens
         self.subscriptionThinkingMode = subscriptionThinkingMode
@@ -166,6 +178,8 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
         self.quantizedKVStart = quantizedKVStart
         self.realtimeVoice = realtimeVoice
         self.realtimeInputTranscriptionModel = realtimeInputTranscriptionModel
+        self.realtimeResponseDelaySeconds = realtimeResponseDelaySeconds
+        self.realtimeIdlePauseMinutes = realtimeIdlePauseMinutes
     }
 
     public var isEmpty: Bool {
@@ -190,6 +204,8 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
             && quantizedKVStart == nil
             && realtimeVoice == nil
             && realtimeInputTranscriptionModel == nil
+            && realtimeResponseDelaySeconds == nil
+            && realtimeIdlePauseMinutes == nil
     }
 
     public var nilIfEmpty: AgentGenerationParameterOverrides? {
@@ -218,7 +234,19 @@ public struct AgentGenerationParameterOverrides: Codable, Equatable, Hashable, S
             kvGroupSize: kvGroupSize.map { min(max($0, 1), 256) },
             quantizedKVStart: quantizedKVStart.map { min(max($0, 0), 262_144) },
             realtimeVoice: realtimeVoice?.nilIfBlank,
-            realtimeInputTranscriptionModel: realtimeInputTranscriptionModel?.nilIfBlank
+            realtimeInputTranscriptionModel: realtimeInputTranscriptionModel?.nilIfBlank,
+            realtimeResponseDelaySeconds: realtimeResponseDelaySeconds.map {
+                min(
+                    max($0, Self.realtimeResponseDelaySecondsRange.lowerBound),
+                    Self.realtimeResponseDelaySecondsRange.upperBound
+                )
+            },
+            realtimeIdlePauseMinutes: realtimeIdlePauseMinutes.map {
+                min(
+                    max($0, Self.realtimeIdlePauseMinutesRange.lowerBound),
+                    Self.realtimeIdlePauseMinutesRange.upperBound
+                )
+            }
         )
     }
 }

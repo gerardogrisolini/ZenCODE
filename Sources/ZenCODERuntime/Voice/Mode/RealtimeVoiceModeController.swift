@@ -32,14 +32,17 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     /// Shown when nobody speaks and nothing is read aloud for too long, as live
     /// voice pauses. Only the audio is suspended: the conversation, its tools and
     /// the agents it started go on.
-    static let idleTimeoutMessage = "Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.\n"
+    static func idleTimeoutMessage(after pause: Duration) -> String {
+        let minutes = pause.components.seconds / 60
+        return "Voice: live voice paused after \(minutes) \(minutes == 1 ? "minute" : "minutes") without speech. "
+            + "Running tools and agents are not interrupted. /voice resume resumes it.\n"
+    }
     static let sessionEndedMessage = "Voice: live voice stopped: the session ended.\n"
     static let unsupportedMessage = "ZenCODE: live voice is not available on this platform; this model still answers typed prompts.\n"
 
     let link: RealtimeVoiceLink
     let audio: any RealtimeVoiceAudio
     let callbacks: VoiceModeCallbacks
-    private let idleTimeout: Duration = .seconds(300)
     private let readyTimeout: Duration = .seconds(30)
 
     private(set) var phase: Phase = .idle
@@ -337,16 +340,17 @@ package actor RealtimeVoiceModeController: VoiceModeController {
     private func scheduleIdleCheck() {
         idleTask?.cancel()
         idleTask = nil
-        guard isActive, !isPaused else {
+        // Without an inactivity pause nothing is ever scheduled.
+        guard isActive, !isPaused, let idlePause = link.idlePause else {
             return
         }
         idleTask = Task(name: "ZenCODE.realtime-voice-idle") { [weak self] in
             while !Task.isCancelled {
-                guard let remaining = await self?.idleRemaining() else {
+                guard let remaining = await self?.idleRemaining(of: idlePause) else {
                     return
                 }
                 guard remaining > .zero else {
-                    await self?.idleTimeoutElapsed()
+                    await self?.idleTimeoutElapsed(after: idlePause)
                     return
                 }
                 try? await Task.sleep(for: remaining)
@@ -354,25 +358,25 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         }
     }
 
-    /// How long the voice may stay quiet before it pauses.
-    private func idleRemaining() -> Duration {
+    /// How long the voice may still stay quiet before it pauses.
+    private func idleRemaining(of idlePause: Duration) -> Duration {
         guard isActive, !isPaused else {
             return .zero
         }
         let activity = max(lastActivity, link.lastConversationActivity ?? lastActivity)
         let quietFor = activity.duration(to: .now)
-        return quietFor < idleTimeout ? idleTimeout - quietFor : .zero
+        return quietFor < idlePause ? idlePause - quietFor : .zero
     }
 
-    /// The voice stayed quiet for the whole idle timeout: it pauses itself.
+    /// The voice stayed quiet for the whole inactivity pause: it pauses itself.
     /// Only the audio device is released and the microphone stream ends; the
     /// link stays open, so the conversation, the tools of the live model and the
     /// agents they started run on, and `/voice resume` hears the provider again.
-    private func idleTimeoutElapsed() async {
+    private func idleTimeoutElapsed(after idlePause: Duration) async {
         guard isActive, !isPaused else {
             return
         }
-        if idleRemaining() > .zero {
+        if idleRemaining(of: idlePause) > .zero {
             // Conversation activity can arrive between checking and expiring.
             scheduleIdleCheck()
             return
@@ -391,7 +395,7 @@ package actor RealtimeVoiceModeController: VoiceModeController {
         guard isActive, isPaused else {
             return
         }
-        await callbacks.autoPaused(Self.idleTimeoutMessage)
+        await callbacks.autoPaused(Self.idleTimeoutMessage(after: idlePause))
     }
 
     // MARK: - Shutdown

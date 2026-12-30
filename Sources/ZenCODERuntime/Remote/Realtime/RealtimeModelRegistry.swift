@@ -61,6 +61,15 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
     /// How the provider takes the frames of a screen share: a video stream,
     /// image items of the conversation, or none.
     package let screenFrameDelivery: SwiftFeatureScreenShare.Delivery
+    /// The seconds of silence after which the provider takes the user's
+    /// sentence as finished; `nil` when it documents no such setting, so
+    /// none is sent.
+    package let responseDelaySeconds: Double?
+
+    /// ``responseDelaySeconds`` as the dialects send it.
+    package var silenceDurationMilliseconds: Int? {
+        responseDelaySeconds.map { Int(($0 * 1000).rounded()) }
+    }
 
     package init(
         id: String,
@@ -72,7 +81,8 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         voices: [RealtimeVoiceOption] = [],
         voicesPreviewURL: URL? = nil,
         inputTranscriptionModelIsConfigurable: Bool = false,
-        screenFrameDelivery: SwiftFeatureScreenShare.Delivery = .unsupported
+        screenFrameDelivery: SwiftFeatureScreenShare.Delivery = .unsupported,
+        responseDelaySeconds: Double? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -84,6 +94,7 @@ package struct RealtimeProviderEntry: Sendable, Equatable {
         self.voicesPreviewURL = voicesPreviewURL
         self.inputTranscriptionModelIsConfigurable = inputTranscriptionModelIsConfigurable
         self.screenFrameDelivery = screenFrameDelivery
+        self.responseDelaySeconds = responseDelaySeconds
     }
 }
 
@@ -99,25 +110,38 @@ package struct RealtimeModelMatch: Sendable, Equatable {
     /// The provider name for error and voice messages: the entry's display
     /// name, or the configured title for a custom provider.
     package let providerDisplayName: String
+    /// How long live voice may stay quiet before it pauses itself; `nil`
+    /// never pauses it.
+    package let idlePause: Duration?
 
     package init(
         entry: RealtimeProviderEntry,
         modelID: String,
         endpoint: URL,
         headers: [RemoteHTTPHeader],
-        providerDisplayName: String
+        providerDisplayName: String,
+        idlePause: Duration? = RealtimeVoiceLink.defaultIdlePause
     ) {
         self.entry = entry
         self.modelID = modelID
         self.endpoint = endpoint
         self.headers = headers
         self.providerDisplayName = providerDisplayName
+        self.idlePause = idlePause
     }
 
-    /// The same match with the voice and the input transcription model the
-    /// model's settings choose; a blank or missing value keeps the entry's
-    /// default.
+    /// The same match with the voice, the input transcription model, the
+    /// response delay and the inactivity pause the model's settings choose; a
+    /// blank or missing value keeps the default. A provider without a response
+    /// delay takes none.
     package func applying(_ overrides: AgentGenerationParameterOverrides) -> RealtimeModelMatch {
+        // Brings the numbers into their ranges, whoever built `overrides`.
+        let overrides = overrides.normalized()
+        let adjustedIdlePause: Duration? = switch overrides.realtimeIdlePauseMinutes {
+        case nil: idlePause
+        case 0?: nil
+        case let minutes?: .seconds(minutes * 60)
+        }
         let adjustedEntry = RealtimeProviderEntry(
             id: entry.id,
             displayName: entry.displayName,
@@ -129,14 +153,18 @@ package struct RealtimeModelMatch: Sendable, Equatable {
             voices: entry.voices,
             voicesPreviewURL: entry.voicesPreviewURL,
             inputTranscriptionModelIsConfigurable: entry.inputTranscriptionModelIsConfigurable,
-            screenFrameDelivery: entry.screenFrameDelivery
+            screenFrameDelivery: entry.screenFrameDelivery,
+            responseDelaySeconds: entry.responseDelaySeconds.map {
+                overrides.realtimeResponseDelaySeconds ?? $0
+            }
         )
         return RealtimeModelMatch(
             entry: adjustedEntry,
             modelID: modelID,
             endpoint: endpoint,
             headers: headers,
-            providerDisplayName: providerDisplayName
+            providerDisplayName: providerDisplayName,
+            idlePause: adjustedIdlePause
         )
     }
 }
@@ -153,7 +181,8 @@ package enum RealtimeModelRegistry {
         // The Google AI Studio gallery asks for a Google account.
         voicesPreviewURL: URL(string: "https://aistudio.google.com/generate-speech"),
         // `realtimeInput.video`, at most one frame per second.
-        screenFrameDelivery: .videoStream
+        screenFrameDelivery: .videoStream,
+        responseDelaySeconds: 1.0
     )
     private static let openAI = RealtimeProviderEntry(
         id: "openai",
@@ -164,7 +193,8 @@ package enum RealtimeModelRegistry {
         voices: openAIVoices,
         voicesPreviewURL: URL(string: "https://www.openai.fm"),
         // `input_image` conversation items, one at a time.
-        screenFrameDelivery: .imageItems
+        screenFrameDelivery: .imageItems,
+        responseDelaySeconds: 0.7
     )
     private static let xAI = RealtimeProviderEntry(
         id: "xai",
@@ -187,7 +217,8 @@ package enum RealtimeModelRegistry {
         voices: [],
         inputTranscriptionModelIsConfigurable: true,
         // Whether a compatible server takes images is unknown.
-        screenFrameDelivery: .unsupported
+        screenFrameDelivery: .unsupported,
+        responseDelaySeconds: 0.7
     )
 
     // MARK: - Voice catalogs

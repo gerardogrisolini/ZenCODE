@@ -63,11 +63,13 @@ package struct GeminiLiveDialect: RealtimeDialect {
             generationConfig["thinkingConfig"] = thinkingConfig
         }
 
-        let automaticActivityDetection: [String: Any] = [
+        var automaticActivityDetection: [String: Any] = [
             "endOfSpeechSensitivity": "END_SENSITIVITY_LOW",
-            "prefixPaddingMs": 120,
-            "silenceDurationMs": 1000
+            "prefixPaddingMs": 120
         ]
+        if let silence = configuration.silenceDurationMilliseconds {
+            automaticActivityDetection["silenceDurationMs"] = silence
+        }
         var resumption: [String: Any] = [:]
         if let handle = configuration.resumptionHandle?.nilIfBlank {
             resumption["handle"] = handle
@@ -78,8 +80,9 @@ package struct GeminiLiveDialect: RealtimeDialect {
             "generationConfig": generationConfig,
             "inputAudioTranscription": [String: Any](),
             "outputAudioTranscription": [String: Any](),
-            // Automatic server VAD: a low end-of-speech sensitivity and a 1 s silence window
-            // keep the model from answering during pauses in the middle of a sentence.
+            // Automatic server VAD: a low end-of-speech sensitivity and the silence window
+            // (1 s unless the model's settings choose another) keep the model from
+            // answering during pauses in the middle of a sentence.
             "realtimeInputConfig": ["automaticActivityDetection": automaticActivityDetection],
             "sessionResumption": resumption,
             // Without compression an audio-only session ends after 15 minutes.

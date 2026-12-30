@@ -1254,7 +1254,8 @@ followed by `setHost(_:followingSessionModel:)`; a window that runs a
 `/voice …` line passes `followingSessionModel: false`, so that the switch does
 not start a live voice that the line is about to decide on.
 
-A live voice that stays quiet for 5 minutes pauses itself instead of stopping:
+A live voice that stays quiet for 5 minutes, or for the inactivity pause of the
+model's settings (which can be none), pauses itself instead of stopping:
 the controller reports it with `VoiceModeCallbacks.autoPaused`, the session's
 `state.isPaused` turns `true`, the host is shown the reason, and live voice stays
 on (no opt-out, no `voiceModeDidStop()`). Only the audio is released: the link

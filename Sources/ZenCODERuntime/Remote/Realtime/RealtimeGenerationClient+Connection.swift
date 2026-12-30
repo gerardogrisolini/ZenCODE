@@ -216,7 +216,8 @@ extension RealtimeGenerationClient {
                 inputTranscriptionModel: match.entry.inputTranscriptionModel,
                 sampleRate: match.entry.sampleRate,
                 resumptionHandle: handle,
-                thinkingLevel: fingerprint.thinkingLevel
+                thinkingLevel: fingerprint.thinkingLevel,
+                silenceDurationMilliseconds: match.entry.silenceDurationMilliseconds
             )
             nextConnectionGeneration += 1
             let live = LiveConnection(
