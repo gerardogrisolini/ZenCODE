@@ -861,8 +861,9 @@ uses that checkout directly. Set `ZENCODE_SUPPORT_DIRECTORY` to relocate both
 `features/` and the persisted `source/` copy.
 
 `xcode-tools` and `macos-tools` are macOS-only and are never offered on Linux.
-Besides the personal app tools under `macos.*` and screen sharing
-(`macos.screen`), `macos-tools` has `macos.run`, which drives the real desktop
+Besides the personal app tools under `macos.*`, screen sharing
+(`macos.screen`), and drawing on the screen (`macos.draw`), `macos-tools` has
+`macos.run`, which drives the real desktop
 — pointer, keyboard, clipboard, windows, app lifecycle, Accessibility elements,
 and PNG screenshots — so macOS asks for Screen Recording and Accessibility
 consent on first use.
@@ -881,6 +882,16 @@ notice. Without images, the model works from `list_windows` and
 `list_elements`. Actions that can run code or end processes ask for approval
 like `local.exec`; see the authorization notes in
 [Terminal TUI Commands](#terminal-tui-commands).
+
+`macos.draw` points at things without acting on them: it shows arrows, lines,
+rectangles, ellipses, paths, and short text labels on a transparent overlay that
+takes no clicks, keys, or focus, and it asks for no approval. Coordinates are the
+desktop points of `macos.run`, or fractions of the main display with
+`coordinate_space=screen_normalized`. The drawing stays until a window is opened,
+closed, moved, resized, or brought to the front, until the displays change, until
+`action=clear`, or until the session ends; a change inside a window, such as
+scrolling, does not remove it. An optional `duration` (0.5-3600 seconds) makes
+it disappear by itself. It appears in screenshots and in a shared screen.
 
 The element actions work from text, so they also suit models that cannot see
 images. `list_elements` lists the Accessibility elements of a window (the

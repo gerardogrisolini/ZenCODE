@@ -4,6 +4,7 @@ import FeatureKit
 private enum MacosToolsMain {
     static func main() async {
         if DesktopInternalCommand.runIfRequested() { return }
+        if DrawOverlayHelper.isRequested { DrawOverlayHelper.run() }
         await FeatureRunner.run([
             AnyFeatureTool(MacOSPermissionsTool()),
             AnyFeatureTool(MacOSCalendarTool()),
@@ -14,7 +15,8 @@ private enum MacosToolsMain {
             AnyFeatureTool(MacOSPhotosTool()),
             AnyFeatureTool(MacOSNotesTool()),
             AnyFeatureTool(DesktopRunTool()),
-            AnyFeatureTool(DesktopScreenTool())
+            AnyFeatureTool(DesktopScreenTool()),
+            AnyFeatureTool(DesktopDrawTool())
         ])
     }
 }

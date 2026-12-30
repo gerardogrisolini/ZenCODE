@@ -58,6 +58,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   to an integer from 0 to 100. Another value is refused, while a checkpoint that
   holds a value that is not an integer still opens. Only a completed task counts
   100.
+- **macOS:** the agent can draw on your screen with `macos.draw`, to point at
+  what it is talking about: arrows, lines, rectangles, ellipses, paths, and short
+  text labels. The drawing is a transparent overlay that takes no clicks or keys,
+  and it asks no approval. It stays until the screen changes (a window is opened,
+  closed, moved, resized, or brought to the front, or the displays change) or
+  until it is cleared, and it ends with the session; a change inside a window,
+  such as scrolling, does not remove it. A duration, after which it disappears by
+  itself, is optional. The tool is part of the `macos-tools` feature, so it is
+  for macOS only.
 - **Embedders:** `TaskRecord` and `TaskUpdate` have `percentComplete`, and
   `TaskRecord` also `percentCompleteRange` and `clampedPercentComplete(_:)`.
   `TaskPresentation` has `completionPercent(of:)`, `overallPercent(of:)`, and

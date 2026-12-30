@@ -198,7 +198,7 @@
       ]
     },
     {
-      "description" : "Personal macOS apps, desktop control, and screen sharing with the model under macos.*.",
+      "description" : "Personal macOS apps, desktop control, screen sharing with the model, and drawing on the screen under macos.*.",
       "discoversToolsAtRuntime" : true,
       "host" : {
         "applicationUsageDescriptions" : {
