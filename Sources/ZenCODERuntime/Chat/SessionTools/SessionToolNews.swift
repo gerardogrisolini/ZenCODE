@@ -320,9 +320,11 @@ public struct SessionToolNews: Sendable {
         return messages.contains { $0.sender.kind == .operator } ? false : isTurnOfController
     }
 
-    /// `messages` are new in the shared chat.
+    /// `messages` are new in the shared chat, whose participants are
+    /// `participants`, keyed by identifier. Each one not told yet is an event.
     public mutating func sharedChatDidGrow(
         _ messages: [AgentSharedChat.Message],
+        participants: [String: AgentSharedChat.Participant],
         title: String?
     ) -> [SessionToolEvent] {
         var events: [SessionToolEvent] = []
@@ -335,18 +337,44 @@ public struct SessionToolNews: Sendable {
                 }
             }
             for case let .message(message) in watch.news(in: [message]) {
-                let isAnswer = message.sender.kind == .agent && controllerAgentIDs.contains(message.sender.id)
-                let name = AgentSharedChat.displayName(for: message.sender)
-                events.append(event(
-                    .message,
-                    title: title,
-                    label: "has a message from \(SessionToolQuote.line(name, limit: 60))",
-                    text: SessionToolNoticeText.message(message),
-                    isWorkOfController: isAnswer || isTurnOfController
-                ))
+                events.append(event(of: message, participants: participants, title: title))
             }
         }
         return events
+    }
+
+    private func event(
+        of message: AgentSharedChat.Message,
+        participants: [String: AgentSharedChat.Participant],
+        title: String?
+    ) -> SessionToolEvent {
+        let chat = SessionToolChatMessage(
+            message: message,
+            route: SharedChatMessageLabel.route(for: message, participantMap: participants)
+        )
+        let name = SessionToolQuote.line(AgentSharedChat.displayName(for: message.sender), limit: 60)
+        let isToUser = message.sender.kind != .operator
+            && message.recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier)
+        guard isToUser else {
+            return event(
+                .chat,
+                title: title,
+                label: "has a chat message from \(name)",
+                text: SessionToolNoticeText.chat(message, route: chat.route),
+                // The model knows what the controller wrote.
+                isWorkOfController: isTurnOfController && !controllerMessageIDs.contains(message.id),
+                chat: chat
+            )
+        }
+        let isAnswer = message.sender.kind == .agent && controllerAgentIDs.contains(message.sender.id)
+        return event(
+            .message,
+            title: title,
+            label: "has a message from \(name)",
+            text: SessionToolNoticeText.message(message),
+            isWorkOfController: isAnswer || isTurnOfController,
+            chat: chat
+        )
     }
 
     // MARK: - Events
@@ -358,7 +386,8 @@ public struct SessionToolNews: Sendable {
         text: String,
         request: UUID? = nil,
         needsUser: Bool = false,
-        isWorkOfController: Bool
+        isWorkOfController: Bool,
+        chat: SessionToolChatMessage? = nil
     ) -> SessionToolEvent {
         SessionToolEvent(
             kind: kind,
@@ -367,7 +396,8 @@ public struct SessionToolNews: Sendable {
             text: text,
             request: request?.uuidString.lowercased(),
             needsUser: needsUser,
-            isWorkOfController: isWorkOfController
+            isWorkOfController: isWorkOfController,
+            chat: chat
         )
     }
 }

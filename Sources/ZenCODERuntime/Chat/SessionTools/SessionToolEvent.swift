@@ -9,6 +9,21 @@
 //  session is told of it by ``SessionToolNotices``.
 //
 
+/// A message of the shared chat of a guided session, as its operator reads it
+/// there.
+public struct SessionToolChatMessage: Codable, Sendable, Equatable {
+    public let message: AgentSharedChat.Message
+    /// Who wrote it, when, and to whom
+    /// (``SharedChatMessageLabel/route(for:participantMap:timeZone:)``), made in
+    /// the guided session: only it knows the names of the participants.
+    public let route: String
+
+    public init(message: AgentSharedChat.Message, route: String) {
+        self.message = message
+        self.route = route
+    }
+}
+
 /// Something that happened in a guided session. A terminal sends it to the `zen`
 /// that opened it on their link, so its keys and raw values are a wire format.
 public struct SessionToolEvent: Codable, Sendable, Equatable {
@@ -23,6 +38,8 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         case requestEnded
         /// A message to the user in the shared chat.
         case message
+        /// A message of the shared chat that is not to the user.
+        case chat
     }
 
     public let kind: Kind
@@ -38,6 +55,8 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
     public let needsUser: Bool
     /// A call of the controller started what this is about.
     public let isWorkOfController: Bool
+    /// The message of the shared chat, for ``Kind/message`` and ``Kind/chat``.
+    public let chat: SessionToolChatMessage?
 
     public init(
         kind: Kind,
@@ -46,7 +65,8 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         text: String,
         request: String? = nil,
         needsUser: Bool = false,
-        isWorkOfController: Bool = false
+        isWorkOfController: Bool = false,
+        chat: SessionToolChatMessage? = nil
     ) {
         self.kind = kind
         self.title = title
@@ -55,12 +75,20 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         self.request = request
         self.needsUser = needsUser
         self.isWorkOfController = isWorkOfController
+        self.chat = chat
     }
 
-    /// Whether the controller tells of it: it is about work that it started, and
-    /// not only the end of a request.
-    public var isNotice: Bool {
+    /// Whether the model of the controller is told of it: it is about work that
+    /// the controller started, and not only the end of a request.
+    public var isToldToModel: Bool {
         isWorkOfController && kind != .requestEnded
+    }
+
+    /// Whether the controller tells of it at once, on a row and, unless only the
+    /// user can decide it, in a turn. A ``Kind/chat`` message is not such news:
+    /// the model is told of it with the next one that is.
+    public var isNotice: Bool {
+        isToldToModel && kind != .chat
     }
 
     /// Whether it starts a turn of the controller. A request that only the user

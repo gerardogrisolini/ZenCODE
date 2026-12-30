@@ -681,6 +681,8 @@ when it attaches. Each session keeps the latest 512 messages.
 While Telegram drives a session, its room is relayed to the linked
 chat, as for the terminal, and the coordinator turns that the room asks for run
 from Telegram: see [Telegram](#telegram).
+A session that guides others also shows the messages of their rooms: see
+[Sessions That Guide Others](#sessions-that-guide-others).
 
 ### Writing to the chat
 
@@ -735,7 +737,8 @@ shows only while the reader is open, and has three states:
   time: the header `Chat · i/N` with the `⌃Y close` hint and a close button,
   then `Author: <route>`, for example `Worker [18:05:09] →
   Coordinator`, the label of the terminal reader (the recipient reads
-  `Coordinator`, `All`, `Operator`, the name of the agent, or `Agent`), the
+  `Coordinator`, `All`, `Operator`, the name of the agent, or `Agent`; a
+  message of a guided session ends with that session in brackets), the
   text, and under it the line of the reader's keys, `↑/↓ scroll · ←/→ message ·
   Home/End first/last`, as the footer of the terminal's reader, with the ‹ and
   › buttons at its right end. The text is plain, never Markdown, and
@@ -965,6 +968,15 @@ The tools ask no consent.
 
   A row can also say that the work failed or was stopped, that the session asks
   a question, waits for you, or has a message, or that it was closed.
+- The guide's [chat panel](#the-chat-panel) also shows every new message of the
+  [shared chat](#shared-chat) of the sessions it guides, whole, as you would
+  read it there: between agents, to the coordinator, to you, and from you,
+  whether the guide sent it or you typed it in that session. The session follows
+  the sender and the recipient in brackets, as in `Worker [18:05:09] → Operator
+  [website · Fix the broken links]`. They count in the badge of the **Chat**
+  button like the others; yours never do. Messages written before guiding began
+  are not shown, and a new or loaded session in the guide drops those already
+  received. A `@mention` you type in the guide stays in its own room.
 - In a guided session, what the guide sends shows as if you had typed it.
 
 `sessions.show` does not move the screen while you are typing in a field of the
@@ -1018,6 +1030,12 @@ untick **Sessions** in its `/tools`, or close it. Stop ends the running turn.
 Work you do yourself in the other sessions gets no notice. A request only you
 can decide shows its row and starts no turn: the next notice turn tells it, as
 it tells of a closed session. No notice moves the screen.
+
+In the shared chats of the sessions it guides the guide reads and writes for
+you. A message to you reaches it as a notice: it is told to answer only with
+what you already decided, and to ask you otherwise. The other messages of the
+work it sent start no turn and write no row: the guide is told of the latest
+ones, cut short, with its next notice.
 
 ### What goes to the provider
 

@@ -74,6 +74,31 @@ struct SessionToolNoticesTests {
         #expect(prompt == nil)
     }
 
+    @Test
+    func messagesOfTheSharedChatWaitForANoticeAndTakeNoPlaceOfOne() {
+        var notices = SessionToolNotices()
+        notices.receive(Self.event(.chat, "A message."), from: "s2", headline: "s2:")
+        var prompt = notices.beginTelling()
+        #expect(prompt == nil)
+        notices.receive(Self.event(.turnEnded, "Its turn completed."), from: "s1", headline: "s1:")
+        prompt = notices.beginTelling()
+        #expect(prompt?.contains("s2:\nA message.") == true)
+        notices.endTelling(isTold: true)
+
+        for number in 1 ... 20 {
+            notices.receive(Self.event(.lineEnded, "Notice \(number)."), from: "s1", headline: "s1:")
+        }
+        for number in 1 ... 30 {
+            notices.receive(Self.event(.chat, "Chat \(number)."), from: "s2", headline: "s2:")
+        }
+        prompt = notices.beginTelling()
+        for number in 1 ... 20 {
+            #expect(prompt?.contains("Notice \(number).") == true)
+        }
+        #expect(prompt?.contains("s2:\nChat 21.\n") == true && prompt?.contains("Chat 30.") == true)
+        #expect(prompt?.contains("Chat 20.") == false && prompt?.contains("left out") == false)
+    }
+
     private static func event(
         _ kind: SessionToolEvent.Kind,
         _ text: String,

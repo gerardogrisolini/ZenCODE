@@ -3280,7 +3280,7 @@ host shares:
 - `SessionToolTargets`: the project, agent, and model that a call names.
 - `SessionToolWatch` (with `SessionToolTurnEnd`): what is new in a guided
   session since it was watched: the turns that end, the requests that open, and
-  the messages to the user.
+  the messages of its shared chat, each once.
 - `SessionToolNews`, over `SessionToolWatch`: turns what happens in a guided
   session, as its host reports the turns and lines of the channel, into
   `SessionToolEvent`s, each saying whether a call of the guiding session started
@@ -3288,18 +3288,28 @@ host shares:
   (`needsUser`). The end of a turn of the channel is told once the channel closed
   it. The end of a turn that the guiding session stops is not news, unless the
   turn completed.
+- `SessionToolEvent`: a message of the shared chat is a `message` event when it
+  is to the user, and a `chat` event otherwise. Both carry it whole
+  (`SessionToolChatMessage`), with the label of `SharedChatMessageLabel.route`
+  made in the guided session, which alone knows the names of its participants:
+  the guide shows every one in its own chat reader. A `chat` event is work of
+  the guiding session when the last turn of the channel was, and the message is
+  not one that the guiding session wrote. It is never a notice (`isNotice`),
+  only something the model is told of (`isToldToModel`).
 - `SessionToolNotices`: what the model is told. An event that `isNotice` (about
-  work of the guiding session, not only the end of a request) is held, and one
-  that `startsTurn` (a notice that does not need the user) makes
+  work of the guiding session, not only the end of a request, nor a `chat`) is
+  held, and one that `startsTurn` (a notice that does not need the user) makes
   `beginTelling()` return the prompt of a turn. At most 20 notices are held: the
   oldest are left out first, requests last, and the prompt says how many. Only
   the last turn end of each session is kept, and a prompt carries about 4,000
-  characters of notices. A turn that did not tell them (`endTelling(isTold:
+  characters. The latest 10 `chat` messages are held apart: they start no turn,
+  take the place of no notice, and get the room that the notices leave in the
+  prompt, the newest first. A turn that did not tell them (`endTelling(isTold:
   false)`) holds them again. When the turn starts is the host's choice.
 - `SessionToolNoticeText`: the words of a notice, for the model and, in a few
-  words, for the screen (`screenLine(project:title:label:)`). An answer or a
-  message over 750 characters is cut to its first and last 350, and the options
-  of a request to about 900.
+  words, for the screen (`screenLine(project:title:label:)`, over
+  `screenName(project:title:)`). An answer or a message over 750 characters is
+  cut to its first and last 350, and the options of a request to about 900.
 
 **Terminal host.** `TerminalSessionTools`
 (`Sources/ZenCODECore/TUI/Chat/SessionTools`) is the host of the terminal, with
@@ -3329,6 +3339,16 @@ no other.
   answer, and a message to the user start a turn; a request that only the user
   can decide and a closed session wait for it. Without the tools nothing starts
   and what was held is dropped.
+- **Shared chats.** While the session offers the tools, `TerminalSessionTools`
+  holds the message of each `message` or `chat` event, with its label followed
+  by `[project · title]`, sender first as a long label is cut on the right: at
+  most `SharedChatReadingBuffer.capacity`, the oldest dropped, and none once the
+  tools are off. It wakes the panel loop
+  (`TerminalChatRuntimeEvent.guidedSharedChatReady`, one wake at a time, not
+  waited for), which takes them all into its `SharedChatReadingBuffer`: so a loop
+  busy with a menu never holds back the events of the link. A room observed again
+  keeps these messages (`keepOnlyGuidedMessages()`), which do not come back; a
+  new or loaded session starts empty.
 - **When.** Notices within 500 ms of the first go together. The panel loop starts
   the turn (`TerminalPromptOrigin.notice`, a hidden prompt) once it has no turn
   and no queued prompt, no reply to a Goal or Planner question is awaited
@@ -3374,6 +3394,10 @@ surface `app` and its `instructions`. The tools show only while its selection ha
   and its live voice is quiet, plus a second. As in the terminal, a turn that
   fails before the model answers keeps its notices, and nothing limits how many
   turns follow each other. No notice moves the window.
+- **Shared chats.** The message of a `message` or `chat` event goes to the
+  guide's reader (`sharedChat`) with its label followed by `[project · title]`.
+  `sessions.read` of a session gives the messages of its own room only
+  (`SharedChatReadingBuffer.roomMessages`).
 - **Voice.** See *Live voice* under the Compatibility Contract.
 
 **Link.** `Sources/ZenCODERuntime/Runtime/SessionLink` is a local channel
@@ -3430,15 +3454,16 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
   the first one, from the invited `zen`), `call` (`id`, `tool`, `session`,
   `arguments`), `cancel` (`id`), `result` (`id`, `text`, `isError`), and `event`
   (`event`: `kind`, `title`, `label`, `text`, `request`, `needsUser`,
-  `isWorkOfController`), which the invited `zen` sends and nothing answers. Its
-  `kind` is `turnEnded`, `lineEnded`, `request`, `requestEnded`, or `message`,
-  and the guiding `zen` keeps at most 64 events that it has not read. The
-  version is 1, and another one ends the invitation. A message with an unknown
-  `type` is ignored, and data that is not a message closes the connection. A
-  result that does not fit in a frame comes back as an error. Calls may run at the
-  same time. A call waits at most 25 seconds; then, or when its task is
-  cancelled, the guiding `zen` sends `cancel`. After a call that timed out or lost
-  the connection, the action may have been performed.
+  `isWorkOfController`, `chat`), which the invited `zen` sends and nothing
+  answers. Its `kind` is `turnEnded`, `lineEnded`, `request`, `requestEnded`,
+  `message`, or `chat`; `chat`, of the last two, holds the shared-chat `message`
+  whole and its `route`. The guiding `zen` keeps at most 64 events that it has
+  not read. The version is 1, and another one ends the invitation. A message with
+  an unknown `type` is ignored, and data that is not a message closes the
+  connection. A result that does not fit in a frame comes back as an error.
+  Calls may run at the same time. A call waits at most 25 seconds; then, or when
+  its task is cancelled, the guiding `zen` sends `cancel`. After a call that
+  timed out or lost the connection, the action may have been performed.
 - **Limits.** `sessions.status` misses the closing notices of commands that the
   terminal writes by itself. The questions of `/feature` and the closing menu of
   a Git worktree are not published, so a call sees neither. As `Esc` does,

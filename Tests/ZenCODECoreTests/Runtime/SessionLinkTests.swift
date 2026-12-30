@@ -116,6 +116,21 @@ struct SessionLinkTests {
             isWorkOfController: true
         )
         try client.send(event)
+        // A message of a shared chat travels whole, with its label.
+        let message = AgentSharedChat.Message(
+            roomID: "room",
+            sender: AgentSharedChat.Participant(id: "a1", name: "Worker", kind: .agent),
+            recipientIDs: [AgentSharedChat.coordinatorID(for: "room")],
+            text: "First line.\nSecond line."
+        )
+        let chat = SessionToolEvent(
+            kind: .chat,
+            label: "has a chat message",
+            text: "A chat message.",
+            isWorkOfController: true,
+            chat: SessionToolChatMessage(message: message, route: "Worker [18:05:09] → Coordinator")
+        )
+        try client.send(chat)
         client.close()
         await peer.waitUntilClosed()
 
@@ -123,7 +138,7 @@ struct SessionLinkTests {
         for await received in peer.events {
             events.append(received)
         }
-        #expect(events == [event])
+        #expect(events == [event, chat])
     }
 
     private static func folder(of path: String) -> String {

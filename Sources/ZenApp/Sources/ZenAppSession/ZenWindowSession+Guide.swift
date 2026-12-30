@@ -203,7 +203,7 @@ extension SessionToolFacts {
             snapshot: snapshot,
             userOnlyRequestIDs: snapshot.map(session.userOnlyRequestIDs) ?? [],
             notes: Self.notes(in: session.transcript),
-            messages: session.sharedChat.messages,
+            messages: session.sharedChat.roomMessages,
             participants: session.sharedChatParticipants
         )
     }

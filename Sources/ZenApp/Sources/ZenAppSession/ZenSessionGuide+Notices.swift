@@ -5,7 +5,8 @@
 //  Created by Gerardo Grisolini on 30/12/26.
 //
 //  What a session is told of those it guides: a row on screen at once, and a
-//  turn of its own, whose prompt does not show, once it is free.
+//  turn of its own, whose prompt does not show, once it is free. The messages
+//  of their shared chats go to the reader of this one.
 //
 
 import Foundation
@@ -141,7 +142,11 @@ extension ZenSessionGuide {
     /// `messages` are new in the shared chat of `session`.
     func sharedChatDidGrow(_ messages: [AgentSharedChat.Message], in session: ZenWindowSession) {
         tell(
-            guided[session.id]?.news.sharedChatDidGrow(messages, title: session.sessionTitle) ?? [],
+            guided[session.id]?.news.sharedChatDidGrow(
+                messages,
+                participants: session.sharedChatParticipants,
+                title: session.sessionTitle
+            ) ?? [],
             of: session
         )
     }
@@ -162,6 +167,9 @@ extension ZenSessionGuide {
     private func tell(_ events: [SessionToolEvent], of session: ZenWindowSession) {
         for event in events {
             notices.receive(event, from: id(of: session), headline: noticeHeadline(of: session))
+            if let chatMessage = event.chat {
+                showInSharedChat(chatMessage, of: session)
+            }
             if event.isNotice {
                 show(event.label, of: session)
             }
@@ -185,6 +193,19 @@ extension ZenSessionGuide {
             label: label
         )
         self.session?.appendLocalNow(.local(text: line, isFailure: false))
+    }
+
+    /// Adds `chatMessage`, of the shared chat of `session`, to the reader of
+    /// this one.
+    private func showInSharedChat(_ chatMessage: SessionToolChatMessage, of session: ZenWindowSession) {
+        // The sender comes first: a long label is cut on the right.
+        let name = SessionToolNoticeText.screenName(
+            project: session.workspace.lastPathComponent,
+            title: session.sessionTitle
+        )
+        self.session?.updateSharedChat { reader in
+            reader.append(chatMessage.message, guidedRoute: "\(chatMessage.route) \(name)")
+        }
     }
 
     // MARK: - The turn that tells it

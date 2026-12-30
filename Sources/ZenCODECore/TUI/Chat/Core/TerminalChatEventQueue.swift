@@ -251,7 +251,8 @@ private final class Storage: Sendable {
                  .sharedChatObservationEnded,
                  .sharedChatReaderCollapsed,
                  .sharedChatAutoTrigger,
-                 .sessionNoticesReady:
+                 .sessionNoticesReady,
+                 .guidedSharedChatReady:
                 false
             }
         }

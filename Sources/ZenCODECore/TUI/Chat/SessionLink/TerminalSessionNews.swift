@@ -173,8 +173,15 @@ final class TerminalSessionNews {
     }
 
     /// `messages` are new in the shared chat.
-    func sharedChatDidGrow(_ messages: [AgentSharedChat.Message]) {
-        for event in tracker.sharedChatDidGrow(messages, title: snapshot?.summary.title) {
+    func sharedChatDidGrow(_ messages: [AgentSharedChat.Message]) async {
+        guard let chat else { return }
+        let participants = await chat.sessionRunner.sharedChatParticipants(rootSessionID: chat.sessionID)
+        let events = tracker.sharedChatDidGrow(
+            messages,
+            participants: Dictionary(uniqueKeysWithValues: participants.map { ($0.id, $0) }),
+            title: snapshot?.summary.title
+        )
+        for event in events {
             send(event)
         }
     }
@@ -196,7 +203,9 @@ final class TerminalSessionNews {
 
     private func send(_ event: SessionToolEvent?) {
         guard let event else { return }
-        // The texts are cut to be read: none is too long for a message.
+        // The texts the model reads are cut, and a message of the shared chat,
+        // whole, has at most 48,000 bytes: none is too long for a frame of the
+        // link, which holds 1 MiB.
         try? client.send(event)
     }
 }

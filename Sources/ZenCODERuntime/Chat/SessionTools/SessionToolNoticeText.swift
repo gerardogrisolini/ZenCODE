@@ -93,14 +93,27 @@ public enum SessionToolNoticeText {
             + "in its shared chat:\n\(SessionToolQuote.block(excerpt(of: message.text)))"
     }
 
+    /// A message of the shared chat that is not to the operator; `route` says
+    /// who wrote it, when, and to whom.
+    public static func chat(_ message: AgentSharedChat.Message, route: String) -> String {
+        "In its shared chat, \(SessionToolQuote.line(route, limit: 160)):\n"
+            + SessionToolQuote.block(excerpt(of: message.text))
+    }
+
     // MARK: - Screen
+
+    /// The name of a session as the user reads it, `[project · title]`, on one
+    /// line and without control characters.
+    public static func screenName(project: String, title: String?) -> String {
+        let name = plain(project, limit: 40)
+        let title = title.map { " · \(plain($0, limit: 40))" } ?? ""
+        return "[\(name)\(title)]"
+    }
 
     /// The line the user reads of what happened in a session,
     /// `[project · title] label.`, on one line and without control characters.
     public static func screenLine(project: String, title: String?, label: String) -> String {
-        let name = plain(project, limit: 40)
-        let title = title.map { " · \(plain($0, limit: 40))" } ?? ""
-        return "[\(name)\(title)] \(plain(label, limit: 120))."
+        "\(screenName(project: project, title: title)) \(plain(label, limit: 120))."
     }
 
     /// `text` on one line, with nothing that a terminal would obey.

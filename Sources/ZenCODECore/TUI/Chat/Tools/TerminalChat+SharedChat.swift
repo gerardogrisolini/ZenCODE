@@ -123,16 +123,6 @@ extension TerminalChat {
         return failure
     }
 
-    /// Builds the reader's author label from the sender, original send time and
-    /// resolved recipients. Participant identities and delivery stay unchanged
-    /// (see ``SharedChatMessageLabel/route(for:participantMap:timeZone:)``).
-    nonisolated static func sharedChatIncomingCardRoute(
-        for message: AgentSharedChat.Message,
-        participantMap: [String: AgentSharedChat.Participant] = [:]
-    ) -> String {
-        SharedChatMessageLabel.route(for: message, participantMap: participantMap)
-    }
-
     /// Replaces controls with visible inert text, preserving LF as the sole
     /// multiline separator. C0, C1, DEL, bidi/format controls and Unicode line
     /// separators are never emitted verbatim, so a payload cannot create an

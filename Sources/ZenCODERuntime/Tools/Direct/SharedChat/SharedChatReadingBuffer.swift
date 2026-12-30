@@ -23,6 +23,9 @@ import Foundation
 /// selects the first unread message, else the newest, and reads it; selecting
 /// an unread message reads every message up to it; moving back never makes a
 /// message unread again.
+///
+/// A session that guides others also keeps here the messages of their rooms,
+/// each with the label it came with (``append(_:guidedRoute:isReaderVisible:)``).
 public struct SharedChatReadingBuffer: Sendable, Equatable {
     /// The messages kept at most, the room's own bound.
     package static let capacity = AgentSharedChat.maximumRetainedMessagesPerRoom
@@ -50,12 +53,30 @@ public struct SharedChatReadingBuffer: Sendable, Equatable {
 
     private var messageIDs: Set<UUID> = []
     private var unreadMessageIDs: Set<UUID> = []
+    /// The labels of the messages of the guided sessions.
+    private var guidedRoutes: [UUID: String] = [:]
 
     public init() {}
 
     /// The messages of the coordinator and the agents not read yet.
     public var unreadCount: Int {
         unreadMessageIDs.count
+    }
+
+    /// The messages of the session's own room: not those of guided sessions.
+    public var roomMessages: [AgentSharedChat.Message] {
+        messages.filter { guidedRoutes[$0.id] == nil }
+    }
+
+    /// The label of `message`: the one it came with from a guided session, else
+    /// ``SharedChatMessageLabel/route(for:participantMap:timeZone:)``.
+    public func route(
+        for message: AgentSharedChat.Message,
+        participantMap: [String: AgentSharedChat.Participant] = [:],
+        timeZone: TimeZone = .current
+    ) -> String {
+        guidedRoutes[message.id]
+            ?? SharedChatMessageLabel.route(for: message, participantMap: participantMap, timeZone: timeZone)
     }
 
     /// The position of ``selectedMessageID`` in ``messages``.
@@ -103,6 +124,9 @@ public struct SharedChatReadingBuffer: Sendable, Equatable {
             messages.removeFirst(evicted.count)
             messageIDs.subtract(evicted)
             unreadMessageIDs.subtract(evicted)
+            for id in evicted {
+                guidedRoutes[id] = nil
+            }
         }
         let retained = appended.filter { messageIDs.contains($0.id) }
         unreadMessageIDs.formUnion(retained.filter { $0.sender.kind != .operator }.map(\.id))
@@ -113,6 +137,31 @@ public struct SharedChatReadingBuffer: Sendable, Equatable {
             }
         }
         return retained
+    }
+
+    /// Keeps a message of the shared chat of a guided session, to be shown with
+    /// `guidedRoute`, as ``append(_:isReaderVisible:)`` keeps those of the own
+    /// room; `false` when it was kept already.
+    @discardableResult
+    public mutating func append(
+        _ message: AgentSharedChat.Message,
+        guidedRoute: String,
+        isReaderVisible: Bool = true
+    ) -> Bool {
+        guard !append([message], isReaderVisible: isReaderVisible).isEmpty else { return false }
+        guidedRoutes[message.id] = guidedRoute
+        return true
+    }
+
+    /// Keeps only the messages of the guided sessions, with what was read of
+    /// them, and closes the reader: for a room that is observed again, which
+    /// sends its own messages once more, while those of the guided sessions do
+    /// not come back.
+    public mutating func keepOnlyGuidedMessages() {
+        messages.removeAll { guidedRoutes[$0.id] == nil }
+        messageIDs = Set(messages.map(\.id))
+        unreadMessageIDs.formIntersection(messageIDs)
+        closeReader()
     }
 
     /// Opens the reader on the first unread message, else on the newest, and

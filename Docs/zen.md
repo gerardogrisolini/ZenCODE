@@ -2464,6 +2464,21 @@ The agent can send a session plain text, and only these slash commands:
 
   A row can also say that the work failed or was stopped, that the session asks
   a question, waits for you, or has a message, or that it was closed.
+- In your tab, the chat reader (`Ctrl+Y`) also shows every new message of the
+  [shared chat](#chat-reader-states) of those sessions, whole, as you would read
+  it there: between agents, to the coordinator, to you, and from you, whether
+  the agent sent it or you typed it in that tab. The session follows the sender
+  and the recipient in brackets:
+
+  ```text
+  Worker [18:05:09] → Operator [website · Fix the broken links]
+  ```
+
+  They count in the `Chat N` badge like the others; yours never do. They come
+  only while **Sessions** is selected, and `/sessions new` and `/sessions load`
+  in your tab drop those already received. A `@mention` you type in your tab
+  stays in your own session: to write in another one, ask the agent or go to its
+  tab.
 
 Work you do by yourself in the other tabs gets no row. Ask the agent to show a
 session to bring its tab to the front.
@@ -2508,6 +2523,12 @@ turn.
 
 Permissions, folder access, attachments, closed tabs, and your own work in the
 other tabs do not start the agent.
+
+In the shared chats of those sessions the agent reads and writes for you. A
+message to you reaches it as a notice: it is told to answer only with what you
+already decided, and to ask you otherwise. The other messages of the work it
+sent start no turn and write no row: the agent is told of the latest ones, cut
+short, with its next notice.
 
 ### What goes to the provider
 

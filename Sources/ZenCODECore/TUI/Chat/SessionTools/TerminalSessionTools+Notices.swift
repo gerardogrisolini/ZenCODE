@@ -5,7 +5,8 @@
 //  Created by Gerardo Grisolini on 29/12/26.
 //
 //  What this session is told of those it opened: a row on screen at once, and a
-//  turn of its own, whose prompt does not show, once it is free.
+//  turn of its own, whose prompt does not show, once it is free. The messages
+//  of their shared chats go to the reader of this one.
 //
 
 import Foundation
@@ -25,8 +26,12 @@ extension TerminalSessionTools {
             if event.startsTurn {
                 gather()
             }
+            if let chatMessage = event.chat {
+                showInSharedChat(chatMessage, of: session)
+            }
         } else {
             notices = SessionToolNotices()
+            chatMessages = []
         }
         if event.isNotice {
             await show(event.label, of: session)
@@ -44,6 +49,43 @@ extension TerminalSessionTools {
     private func show(_ label: String, of session: Session) async {
         let line = SessionToolNoticeText.screenLine(project: session.projectName, title: session.title, label: label)
         await chat?.renderCoordinator.writeSessionNotice("ZenCODE: \(line)")
+    }
+
+    /// Holds `chatMessage`, of the shared chat of `session`, for the reader of
+    /// this session, and wakes the loop, which alone touches its buffer. The
+    /// wake is not waited for: a loop busy with a menu must not hold back the
+    /// events of the link.
+    private func showInSharedChat(_ chatMessage: SessionToolChatMessage, of session: Session) {
+        // The sender comes first: a long label is cut on the right.
+        let name = SessionToolNoticeText.screenName(project: session.projectName, title: session.title)
+        chatMessages.append(SessionToolChatMessage(
+            message: chatMessage.message,
+            route: "\(chatMessage.route) \(name)"
+        ))
+        // The reader keeps no more than these.
+        if chatMessages.count > SharedChatReadingBuffer.capacity {
+            chatMessages.removeFirst(chatMessages.count - SharedChatReadingBuffer.capacity)
+        }
+        wakeForChatMessages()
+    }
+
+    private func wakeForChatMessages() {
+        guard chatWake == nil, let queue = chat?.loopEventQueue else { return }
+        chatWake = Task(name: "ZenCODE.TUI.session-shared-chat") { [weak self] in
+            let isSent = await queue.sendWithBackpressure(.guidedSharedChatReady)
+            if !isSent {
+                self?.chatWake = nil
+            }
+        }
+    }
+
+    /// The messages waiting for the reader, which are the loop's from now on;
+    /// none once the model lost the tools.
+    func takeChatMessages() -> [SessionToolChatMessage] {
+        let taken = isGroupActive ? chatMessages : []
+        chatMessages = []
+        chatWake = nil
+        return taken
     }
 
     private func gather() {

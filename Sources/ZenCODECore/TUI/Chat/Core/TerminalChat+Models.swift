@@ -125,6 +125,11 @@ enum TerminalChatRuntimeEvent: Sendable {
     /// (``TerminalSessionTools``): it only wakes the loop, which looks for them
     /// after every event.
     case sessionNoticesReady
+    /// Messages of the shared chats of the sessions this one guides wait for
+    /// the reader (``TerminalSessionTools``): it only wakes the loop, which
+    /// takes them all. It belongs to no room of this session, so a new or
+    /// loaded one keeps the later ones coming.
+    case guidedSharedChatReady
 
     /// `nil` for ordinary terminal work. Shared-chat events must be compared
     /// against the currently observed room before rendering or starting work:
@@ -143,7 +148,8 @@ enum TerminalChatRuntimeEvent: Sendable {
              .startNextQueuedPrompt,
              .voiceSpeakingChanged,
              .sharedChatReaderCollapsed,
-             .sessionNoticesReady:
+             .sessionNoticesReady,
+             .guidedSharedChatReady:
             nil
         }
     }

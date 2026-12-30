@@ -60,6 +60,12 @@ final class TerminalSessionTools {
     /// The held notices wait for the loop to be free, and for live voice to be
     /// quiet.
     var areNoticesReady = false
+    /// The messages of the shared chats of those sessions that the loop has not
+    /// taken for its reader, oldest first, each with the label it shows.
+    var chatMessages: [SessionToolChatMessage] = []
+    /// Not `nil` from a wake of the loop for ``chatMessages`` until it takes
+    /// them: one is on its way at most.
+    var chatWake: Task<Void, Never>?
 
     nonisolated init(workingDirectory: URL) {
         self.workingDirectory = workingDirectory
@@ -112,6 +118,8 @@ final class TerminalSessionTools {
         let open = sessions
         sessions = []
         gathering?.cancel()
+        chatWake?.cancel()
+        chatMessages = []
         for session in open {
             session.peer.close()
         }

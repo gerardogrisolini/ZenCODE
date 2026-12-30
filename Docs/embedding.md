@@ -961,7 +961,13 @@ await runner.detachSharedChatObservation(observation)
 - `SharedChatReadingBuffer` is the state machine of the reader (unread messages,
   opening, and navigation) that the terminal and the app keep: a value, bounded
   at `SharedChatReadingBuffer.capacity`, reset with its session and absent from
-  every session snapshot.
+  every session snapshot. A session that guides others
+  ([Session Tools](#session-tools)) also keeps there the messages of their
+  rooms: `append(_:guidedRoute:isReaderVisible:)` keeps one with its label,
+  `route(for:participantMap:timeZone:)` gives the label of any message,
+  `roomMessages` leaves those of the guided sessions out, and
+  `keepOnlyGuidedMessages()` prepares it for a room observed again, whose own
+  messages are replayed.
 - `AgentSharedChat.Destination.isCurrent(participants:)` tells whether a live
   mention still reaches its recipient: a `.direct` destination with one
   identifier is current only while it names an active agent in the roster, and
@@ -1358,13 +1364,17 @@ Use the shared types where they fit:
 | `SessionToolAnswer` | What `sessions.answer` gives a request; it refuses the kinds only the user decides (`ChatPendingRequest.Kind.isUserOnly`) |
 | `SessionToolReply`, `SessionToolSubmission`, `SessionToolStop` | The line of `sessions.list`, and the answers of the calls that act on a session |
 | `SessionToolFacts`, `SessionToolText` | The text of `sessions.status` and `sessions.read` |
-| `SessionToolNews`, `SessionToolEvent` | What is news of a guided session, and whether the guiding one started it |
-| `SessionToolNotices` | Holds the notices for the model and writes the prompt of the turn that tells them |
-| `SessionToolNoticeText` | The words of a notice, and `screenLine(project:title:label:)` for the row the user reads |
+| `SessionToolNews`, `SessionToolEvent`, `SessionToolChatMessage` | What is news of a guided session, the messages of its shared chat included, and whether the guiding one started it |
+| `SessionToolNotices` | Holds what the model is told and writes the prompt of the turn that tells it |
+| `SessionToolNoticeText` | The words of a notice, and `screenLine(project:title:label:)` and `screenName(project:title:)` for what the user reads |
 
 To tell the guide, keep a `SessionToolNews` for each guided session, report to it
 what happens there, and give the events it returns to
-`SessionToolNotices.receive(_:from:headline:)`. After an event that
+`SessionToolNotices.receive(_:from:headline:)`. For the new messages of its
+shared chat call `sharedChatDidGrow(_:participants:title:)`, and show the `chat`
+of each event in the guide, for example with
+`SharedChatReadingBuffer.append(_:guidedRoute:isReaderVisible:)` and the route
+followed by `screenName`. After an event that
 `startsTurn`, wait until the guide is free: no line runs or waits,
 `ChatSessionController.awaitsReply()` is `false`, and its live voice is quiet.
 Then run the prompt of `beginTelling()` as a turn whose prompt does not show,

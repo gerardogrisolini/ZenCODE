@@ -210,6 +210,8 @@ extension TerminalInteractivePanelLoop {
             return await startNextQueuedPrompt()
         case let .sharedChatMessages(_, messages):
             await receiveSharedChatMessages(messages)
+        case .guidedSharedChatReady:
+            await receiveGuidedSharedChatMessages()
         case let .sharedChatObservationEnded(_, observationID):
             // Ignore a delayed completion from an observation we already
             // retired. A current stream ending is a lifecycle boundary even
@@ -434,9 +436,28 @@ extension TerminalInteractivePanelLoop {
             isReaderVisible: !chat.isDetailPanelOpen && !chat.isOpeningDetailPanel
         )
         guard !newMessages.isEmpty else { return }
-        chat.sessionLink?.news?.sharedChatDidGrow(newMessages)
+        await chat.sessionLink?.news?.sharedChatDidGrow(newMessages)
         await refreshSharedChatDock()
         await chat.refreshSharedChatPanelSuggestions()
+    }
+
+    /// The messages of the shared chats of the sessions this one guides that
+    /// wait for the reader: it takes them all as those of its own room, each
+    /// with the label it came with.
+    private func receiveGuidedSharedChatMessages() async {
+        let isReaderVisible = !chat.isDetailPanelOpen && !chat.isOpeningDetailPanel
+        var hasNew = false
+        for chatMessage in chat.sessionTools?.takeChatMessages() ?? [] {
+            if sharedChatReadingBuffer.append(
+                chatMessage.message,
+                guidedRoute: chatMessage.route,
+                isReaderVisible: isReaderVisible
+            ) {
+                hasNew = true
+            }
+        }
+        guard hasNew else { return }
+        await refreshSharedChatDock()
     }
 
     private func handleSharedChatAutoTrigger(_ trigger: AgentSharedChatAutoTrigger) async {

@@ -57,6 +57,42 @@ struct SessionToolNewsTests {
         #expect(news.lineDidEndWithoutTurn("/models", title: nil) == nil)
     }
 
+    @Test
+    func everyMessageOfTheSharedChatIsAnEventAndOnlyOneToTheUserIsANotice() {
+        var news = SessionToolNews(surface: .app)
+        news.turnWillStart(isWorkOfController: true)
+        let worker = AgentSharedChat.Participant(id: "a1", name: "Worker", kind: .agent)
+        let reviewer = AgentSharedChat.Participant(id: "a2", name: "Reviewer", kind: .agent)
+        let coordinatorID = AgentSharedChat.coordinatorID(for: "room")
+        let text = String(repeating: "All the text. ", count: 100)
+        let toAgent = AgentSharedChat.Message(
+            roomID: "room", sender: worker, recipientIDs: [reviewer.id], text: text
+        )
+        let toUser = AgentSharedChat.Message(
+            roomID: "room", sender: worker, recipientIDs: [AgentSharedChat.operatorID(for: "room")], text: "Done."
+        )
+        let ofController = AgentSharedChat.Message(
+            roomID: "room",
+            sender: AgentSharedChat.implicitOperator(roomID: "room"),
+            recipientIDs: [coordinatorID],
+            text: "Go on."
+        )
+        news.controllerWrites(ofController.id)
+        let messages = [toAgent, toUser, ofController]
+
+        let events = news.sharedChatDidGrow(messages, participants: [reviewer.id: reviewer], title: nil)
+        #expect(events.map(\.kind) == [.chat, .message, .chat])
+        #expect(events.compactMap(\.chat?.message) == messages)
+        #expect(events.first?.chat?.route.hasPrefix("Worker [") == true)
+        #expect(events.first?.chat?.route.hasSuffix("] → Reviewer") == true)
+        #expect(events.map(\.isNotice) == [false, true, false])
+        // The model knows what the controller wrote.
+        #expect(events.map(\.isToldToModel) == [true, true, false])
+
+        // A room that is observed again sends its messages again.
+        #expect(news.sharedChatDidGrow(messages, participants: [:], title: nil).isEmpty)
+    }
+
     private static func snapshot(turn: Int, isGenerating: Bool) -> ChatSessionSnapshot {
         var snapshot = ChatSessionSnapshot(
             sessionID: "session",

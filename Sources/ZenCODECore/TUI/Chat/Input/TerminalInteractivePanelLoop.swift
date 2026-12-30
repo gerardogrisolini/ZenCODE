@@ -176,7 +176,10 @@ final class TerminalInteractivePanelLoop {
         let participants = await chat.sessionRunner.sharedChatParticipants(rootSessionID: sharedChatRoomID)
         let participantMap = Dictionary(uniqueKeysWithValues: participants.map { ($0.id, $0) })
         return sharedChatReadingBuffer.messages.map {
-            TerminalSharedChatReaderEntry(message: $0, participantMap: participantMap)
+            TerminalSharedChatReaderEntry(
+                message: $0,
+                route: sharedChatReadingBuffer.route(for: $0, participantMap: participantMap)
+            )
         }
     }
 
@@ -223,12 +226,19 @@ final class TerminalInteractivePanelLoop {
         // the retired room is removed, and the replacement attachment
         // below opens nothing until the operator does.
         await chat.statusBar.removeSharedChatReader()
+        let isSameRoom = sharedChatRoomID == chat.sessionID
         sharedChatRoomID = chat.sessionID
         sharedChatObservation = await chat.startInteractiveSharedChatObservation(
             roomID: sharedChatRoomID,
             eventQueue: eventQueue
         )
-        sharedChatReadingBuffer = SharedChatReadingBuffer()
+        // A room observed again sends its own messages once more, but not those
+        // of the guided sessions. A new or loaded session starts empty.
+        if isSameRoom {
+            sharedChatReadingBuffer.keepOnlyGuidedMessages()
+        } else {
+            sharedChatReadingBuffer = SharedChatReadingBuffer()
+        }
         isSharedChatReaderOpen = false
         await chat.sharedChatUnreadCountDidChange()
         // The spoken answer about the retired session stops here.

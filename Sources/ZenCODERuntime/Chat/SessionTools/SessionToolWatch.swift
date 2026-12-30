@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 29/12/26.
 //
 //  What is news of a session that another one guides: the turns that end, the
-//  requests that open, and the messages to the user. What each one says is in
-//  `SessionToolNoticeText`.
+//  requests that open, and the messages of its shared chat. What each one says
+//  is in `SessionToolNoticeText`.
 //
 
 import Foundation
@@ -40,7 +40,7 @@ public struct SessionToolWatch: Sendable {
     public enum News: Sendable {
         case turnEnded(SessionToolTurnEnd)
         case request(ChatPendingRequest)
-        /// A message to the operator in the shared chat.
+        /// A message of the shared chat.
         case message(AgentSharedChat.Message)
     }
 
@@ -96,13 +96,11 @@ public struct SessionToolWatch: Sendable {
         return news
     }
 
-    /// Those of `messages` that someone wrote to the operator since the watch
-    /// started, each once: a room that is observed again sends its old ones too.
+    /// Those of `messages` written since the watch started, each once: a room
+    /// that is observed again sends its old ones too.
     public mutating func news(in messages: [AgentSharedChat.Message]) -> [News] {
         messages.filter { message in
-            message.sentAt >= start && message.sender.kind != .operator
-                && message.recipientIDs.contains(where: AgentSharedChat.isOperatorIdentifier)
-                && messageIDs.insert(message.id).inserted
+            message.sentAt >= start && messageIDs.insert(message.id).inserted
         }.map(News.message)
     }
 }
