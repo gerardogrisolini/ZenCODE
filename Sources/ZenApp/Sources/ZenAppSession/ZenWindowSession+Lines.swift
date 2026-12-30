@@ -124,14 +124,19 @@ extension ZenWindowSession {
                 ))
                 return false
             }
-            queuedLines.append(ZenQueuedLine(text: line, origin: origin))
-            drainQueueIfIdle()
-            sharedChatConsumerStateDidChange()
+            enqueue(line, origin: origin)
         case let .refuse(message):
             appendLocalNow(.local(text: message, isFailure: true))
             return false
         }
         return true
+    }
+
+    /// Adds `line` to the queue, which has room for it.
+    func enqueue(_ line: String, origin: ZenLineOrigin) {
+        queuedLines.append(ZenQueuedLine(text: line, origin: origin))
+        drainQueueIfIdle()
+        sharedChatConsumerStateDidChange()
     }
 
     func startLine(_ line: String, origin: ZenLineOrigin = .user, menuAnchor: ZenMenuAnchor? = nil) {
@@ -174,11 +179,11 @@ extension ZenWindowSession {
 
     /// Starts the oldest queued line once nothing runs: not while Telegram
     /// drives the slot (the queue waits, whole, for `/telegram off`, as in the
-    /// terminal), while a turn adopted from Telegram runs, nor while `/exit`
-    /// asks its question.
+    /// terminal), while a turn adopted from Telegram runs, while `/exit` asks
+    /// its question, nor once the session is to close (``closeRequested``).
     func drainQueueIfIdle() {
         guard !isBusy, !isClosed, !isDrivenFromTelegram, adoptedTelegramPromptID == nil,
-              closeQuestion == nil, !queuedLines.isEmpty else { return }
+              closeQuestion == nil, !closeRequested, !queuedLines.isEmpty else { return }
         let next = queuedLines.removeFirst()
         startLine(next.text, origin: next.origin)
     }
@@ -239,7 +244,9 @@ extension ZenWindowSession {
         let reply = await perform(line, origin: origin, stop: stop)
         guard !isClosed else { return }
         if isStillOfGuide(origin) {
-            guidedBy?.lineDidEnd(line, reply: reply, in: self)
+            // A `/exit` that closes the session is no line without a turn: the
+            // guide is told that the session closed.
+            guidedBy?.lineDidEnd(line, reply: closeRequested ? nil : reply, in: self)
         }
         if ZenAppCommands.changesStatusFacts(line) {
             statusFactsAreStale = true
@@ -312,7 +319,7 @@ extension ZenWindowSession {
                 purpose = commandPurpose
                 typedByOperator = locksResponseLanguage
             case .channelCommand:
-                switch await runChannelCommand(line, controller: controller) {
+                switch await runChannelCommand(line, origin: origin, controller: controller) {
                 case .none:
                     return ZenLineReply()
                 case let .runPrompt(commandPrompt):
@@ -365,9 +372,11 @@ extension ZenWindowSession {
     /// drives the slot, `/voice` never gets here: the host refuses it, as
     /// every line but `/telegram`, `/telegram off`, `/exit`, `/artifacts`, and
     /// `/memory`, before it runs (``perform(_:stop:)``). The result is what the
-    /// line does next: only `/feature` builds a prompt.
+    /// line does next: only `/feature` builds a prompt. `origin`, who sent the
+    /// line, decides what `/exit` asks (``requestExit(from:)``).
     private func runChannelCommand(
         _ line: String,
+        origin: ZenLineOrigin,
         controller: ChatSessionController
     ) async -> ChannelCommandFollowUp {
         switch ZenAppCommands.registry.descriptor(forLine: line)?.command {
@@ -376,7 +385,7 @@ extension ZenWindowSession {
         case ZenAppCommands.cron.command:
             await runCronCommand(line, controller: controller)
         case ZenAppCommands.exit.command:
-            requestExit()
+            requestExit(from: origin)
         case ZenAppCommands.artifacts.command:
             let arguments = ChatCommandRegistry.arguments(from: line, commandPrefix: ZenAppCommands.artifacts.command)
             if arguments.isEmpty {

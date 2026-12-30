@@ -34,6 +34,17 @@ struct SessionToolNoticesTests {
         for text in ["s1:\nA consent.", "s2:\n", "s3:\nIts turn completed."] {
             #expect(prompt?.contains(text) == true)
         }
+
+        // Unless the host asks for a turn to tell it, as with voice on.
+        notices = SessionToolNotices()
+        notices.receive(
+            Self.event(.request, "A consent.", request: "a", needsUser: true),
+            from: "s1",
+            headline: "s1:",
+            startsTurnForUser: true
+        )
+        prompt = notices.beginTelling()
+        #expect(prompt?.contains("s1:\nA consent.") == true)
     }
 
     @Test

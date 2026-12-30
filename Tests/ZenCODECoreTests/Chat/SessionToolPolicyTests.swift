@@ -59,5 +59,12 @@ struct SessionToolPolicyTests {
                 try SessionToolPrompt.line(for: prompt)
             }
         }
+        // Only a host that lets a prompt end its session takes `/exit`.
+        #expect(try SessionToolPrompt.line(for: "/exit", acceptsExit: true) == "/exit")
+        for prompt in ["/exit now", "/plan delete"] {
+            #expect(throws: SessionToolError.self) {
+                try SessionToolPrompt.line(for: prompt, acceptsExit: true)
+            }
+        }
     }
 }

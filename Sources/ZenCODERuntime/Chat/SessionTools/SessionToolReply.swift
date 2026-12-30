@@ -118,6 +118,9 @@ public enum SessionToolReply {
             }
             return "The prompt is number \(position) in the queue of \(id). \(blocker)"
         }
+        if line == SessionToolPrompt.exitCommand {
+            return "\(id) is closing. Do not wait for it."
+        }
         guard SessionToolPrompt.menuCommands.contains(line) else {
             return "\(id) started on the prompt. Do not wait for it."
         }

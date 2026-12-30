@@ -165,15 +165,23 @@ extension ZenSessionGuide {
     }
 
     private func tell(_ events: [SessionToolEvent], of session: ZenWindowSession) {
+        // With voice on the user may not be at the screen: a turn says aloud
+        // also what only they can decide.
+        let isVoiceActive = self.session?.isVoiceActive == true
         for event in events {
-            notices.receive(event, from: id(of: session), headline: noticeHeadline(of: session))
+            notices.receive(
+                event,
+                from: id(of: session),
+                headline: noticeHeadline(of: session),
+                startsTurnForUser: isVoiceActive
+            )
             if let chatMessage = event.chat {
                 showInSharedChat(chatMessage, of: session)
             }
             if event.isNotice {
                 show(event.label, of: session)
             }
-            if event.startsTurn {
+            if event.startsTurn || (isVoiceActive && event.isNotice) {
                 startTurn()
             }
         }

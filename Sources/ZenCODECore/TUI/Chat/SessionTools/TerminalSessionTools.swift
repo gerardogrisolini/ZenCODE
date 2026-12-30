@@ -34,6 +34,8 @@ final class TerminalSessionTools {
         /// The name of its project, for the screen.
         let projectName: String
         var title: String?
+        /// It took a `/exit` sent from here: its tab closes once it ends.
+        var isExiting = false
 
         /// What the model reads of it before what it is told.
         var headline: String {
@@ -114,6 +116,9 @@ final class TerminalSessionTools {
         let session = sessions.remove(at: index)
         closedSessions.append(String(session.headline.dropLast()))
         await tellClosing(of: session)
+        if session.isExiting, let row = await Self.closeTab(of: session), !hasChatEnded {
+            await chat?.renderCoordinator.writeSessionNotice(row)
+        }
     }
 
     /// Closes the links: this `zen` ends, and the other tabs go on.
@@ -147,9 +152,34 @@ final class TerminalSessionTools {
             let session = try session(in: call.arguments)
             try await session.tab.show()
             return "The tab of \(session.id) is in front now."
-        case .send, .message, .status, .read, .answer, .stop:
+        case .send:
+            return try await send(call.arguments)
+        case .message, .status, .read, .answer, .stop:
             return try await ask(call.tool, of: session(in: call.arguments), call.arguments.jsonValue)
         }
+    }
+
+    /// Sends a prompt to a session, which is marked first when the prompt is
+    /// ``SessionToolPrompt/exitCommand`` (``Session/isExiting``).
+    private func send(_ arguments: SessionToolArguments) async throws -> String {
+        let session = try session(in: arguments)
+        guard try arguments.text("text") == SessionToolPrompt.exitCommand else {
+            return try await ask(.send, of: session, arguments.jsonValue)
+        }
+        // Before the call: the session may close right after its answer.
+        setExiting(true, of: session.id)
+        do {
+            return try await ask(.send, of: session, arguments.jsonValue)
+        } catch {
+            // As before this call: a `/exit` taken earlier still ends it.
+            setExiting(session.isExiting, of: session.id)
+            throw error
+        }
+    }
+
+    private func setExiting(_ isExiting: Bool, of id: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].isExiting = isExiting
     }
 
     /// Runs a call in `session` itself.

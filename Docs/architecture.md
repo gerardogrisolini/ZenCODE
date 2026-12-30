@@ -3214,13 +3214,14 @@ snapshot, a checkpoint, the ACP wire, or the public API.
 
 The `sessions.*` tools (`SessionTool`, in `Sources/ZenCODERuntime/Tools/Sessions`)
 let a session work on the other sessions of a host: list, open, prompt, message,
-inspect, read, answer, stop, and show them. None of them closes or deletes a
-session: only the user closes them, by hand or when asked as the session that
-opened them ends (**Closing** below, in the terminal and in the app). The
-runtime declares and dispatches them, and the host of the sessions
-runs them. The sessions of the macOS app and the interactive terminal chat are
-such hosts (see **App host** and **Terminal host** below). An embedder offers the
-tools as described in [Session Tools](embedding.md#session-tools).
+inspect, read, answer, stop, and show them. None of them deletes a session, and
+only `sessions.send` can close one, with `/exit` (**Closing** below). Otherwise
+the user closes them, by hand or when asked as the session that opened them ends
+(**Closing** below, in the terminal and in the app). The runtime declares and
+dispatches them, and the host of the sessions runs them. The sessions of the
+macOS app and the interactive terminal chat are such hosts (see **App host** and
+**Terminal host** below). An embedder offers the tools as described in
+[Session Tools](embedding.md#session-tools).
 
 **Host.** Only a runner built with a `SessionToolHost` has them
 (`ChatSessionRuntimeFactory.makeSessionRunner(…sessionToolHost:)`, `nil` by
@@ -3274,6 +3275,8 @@ host shares:
   `sessions.read`.
 - `SessionToolPrompt`: what `sessions.send` and `sessions.open` may send, which
   is text and a few slash commands, never one that removes plans.
+  `line(for:acceptsExit:)` also takes `/exit`, without arguments, which both
+  hosts ask for in `sessions.send` alone.
 - `SessionToolReply`, with `SessionToolSubmission` and `SessionToolStop`: the
   line of `sessions.list`, and what `sessions.send`, `sessions.message`,
   `sessions.answer`, and `sessions.stop` answer.
@@ -3301,8 +3304,10 @@ host shares:
 - `SessionToolNotices`: what the model is told. An event that `isNotice` (about
   work of the guiding session, not only the end of a request, nor a `chat`) is
   held, and one that `startsTurn` (a notice that does not need the user) makes
-  `beginTelling()` return the prompt of a turn. At most 20 notices are held: the
-  oldest are left out first, requests last, and the prompt says how many. Only
+  `beginTelling()` return the prompt of a turn. So does one that needs the user
+  when the host receives it with `startsTurnForUser`, as both hosts do while
+  voice is on. At most 20 notices are held: the oldest are left out first,
+  requests last, and the prompt says how many. Only
   the last turn end of each session is kept, and a prompt carries about 4,000
   characters. The latest 10 `chat` messages are held apart: they start no turn,
   take the place of no notice, and get the room that the notices leave in the
@@ -3339,8 +3344,11 @@ no other.
   (`offersSessionTools`), the events are also held in `SessionToolNotices`. A
   turn that ended, a line that ended without a turn, a question that a call can
   answer, and a message to the user start a turn; a request that only the user
-  can decide and a closed session wait for it. Without the tools nothing starts
-  and what was held is dropped.
+  can decide and a closed session wait for it. While voice is on and not paused
+  (`VoiceModeSession.state`, live voice or text-to-speech), such a request starts
+  a turn too, so that its answer says it aloud; the agent still cannot answer it,
+  and one resolved before the turn starts is dropped. Without the tools nothing
+  starts and what was held is dropped.
 - **Shared chats.** While the session offers the tools, `TerminalSessionTools`
   holds the message of each `message` or `chat` event, with its label followed
   by `[project · title]`, sender first as a long label is cut on the right: at
@@ -3374,6 +3382,10 @@ no other.
   which in Terminal.app waits up to 5 seconds for the tab to be no longer busy
   and leaves a busy one open. A session that does not end, and a tab that stays,
   are a row on standard output.
+  A `/exit` of `sessions.send` closes one session before that. The host marks it
+  before the call (`Session.isExiting`, taken back when the call fails), and
+  once its link closes it closes the tab in the same way; a tab that stays is a
+  row on screen, or none after the chat has ended.
 
 **App host.** Every session of the macOS app has a `ZenSessionGuide`
 (`Sources/ZenApp/Sources/ZenAppSession`), the `sessionToolHost` of its slot, with
@@ -3396,11 +3408,14 @@ surface `app` and its `instructions`. The tools show only while its selection ha
   the app and the folders of the open sessions, opens a slot without changing
   the selection, and waits up to 3 seconds: an opening that takes longer goes on,
   and its failure is a row and a notice. A prompt goes through the line routing
-  of the session, so a session at work queues it. `sessions.answer` takes the
-  requests of a turn or of a line the guide sent (`ZenRunningLines` keeps who
-  opened each one). `sessions.show` selects the session unless the user is
-  writing or the session on screen waits for an answer, and brings the window
-  forward unless the target waits for something only the user decides.
+  of the session, so a session at work queues it. `sessions.send` also takes
+  `/exit`, which `sessions.open` refuses as a first prompt: the routing refuses a
+  command while a line runs, but `submitFromGuide(_:)` queues this one, so it
+  interrupts nothing. `sessions.answer` takes the requests of a turn or of a
+  line the guide sent (`ZenRunningLines` keeps who opened each one).
+  `sessions.show` selects the session unless the user is writing or the session
+  on screen waits for an answer, and brings the window forward unless the target
+  waits for something only the user decides.
 - **Notices.** The guide keeps a `SessionToolNews` for each session it guides and
   holds its events in `SessionToolNotices`. A notice writes a row in the guide at
   once. One that starts a turn runs it with a hidden prompt, after 500 ms of
@@ -3408,15 +3423,18 @@ surface `app` and its `instructions`. The tools show only while its selection ha
   reply to a Goal or Planner question is awaited, Telegram does not drive it,
   and its live voice is quiet, plus a second. As in the terminal, a turn that
   fails before the model answers keeps its notices, and nothing limits how many
-  turns follow each other. No notice moves the window.
+  turns follow each other. No notice moves the window. While voice follows the
+  guide and is not paused (`ZenWindowSession.isVoiceActive`, live voice or
+  text-to-speech), a request that only the user can decide starts a turn too, as
+  in the terminal; `sessions.answer` still refuses it.
 - **Shared chats.** The message of a `message` or `chat` event goes to the
   guide's reader (`sharedChat`) with its label followed by `[project · title]`.
   `sessions.read` of a session gives the messages of its own room only
   (`SharedChatReadingBuffer.roomMessages`).
 - **Voice.** See *Live voice* under the Compatibility Contract.
-- **Closing.** `/exit` in a session that opened sessions which are still open
-  (`ZenSessionGuide.openedSessions`: those of `sessions.open`, kept when it
-  stops guiding them) or still opening (`pendingOpenings`) sets
+- **Closing.** The user's `/exit` in a session that opened sessions which are
+  still open (`ZenSessionGuide.openedSessions`: those of `sessions.open`, kept
+  when it stops guiding them) or still opening (`pendingOpenings`) sets
   `ZenWindowSession.closeQuestion` and selects the session; while it asks, no
   queued line and no notice turn starts there. `answerClose(_:with:)` closes
   them too, closes the session alone, or cancels. To close them it marks the
@@ -3424,6 +3442,11 @@ surface `app` and its `instructions`. The tools show only while its selection ha
   joining the window, and releases the guide first, so their closes are not
   told; then `ZenWorkspaceWindow.closeSession(_:)` closes each and last the
   session itself. Closing the window or quitting asks nothing.
+  An `/exit` that is not the user's, as one of `sessions.send`, closes its
+  session alone (`requestExit(from:)`): it asks nothing, does not select the
+  session, and leaves open those it opened; while the question is on screen it
+  does nothing. No queued line starts once the session is to close, and the
+  guide is told that it closed, not that the line ended without a turn.
 
 **Link.** `Sources/ZenCODERuntime/Runtime/SessionLink` is a local channel
 between two `zen` processes of the same user: the one that guides sends
@@ -3441,9 +3464,10 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
 - **Guided terminal.** `TerminalSessionLink`
   (`Sources/ZenCODECore/TUI/Chat/SessionLink`) serves the calls on
   `ChatSessionActor`, beside the panel loop and not through its FIFO, so a call
-  can read, answer, and stop while a menu is open. Only a prompt goes through the
-  queue of the loop (`TerminalPromptOrigin.link`); the terminal shows that it
-  comes from the other session, and the user's draft and staged attachments stay.
+  can read, answer, and stop while a menu is open. Only a prompt, `/exit`
+  included, goes through the queue of the loop (`TerminalPromptOrigin.link`); the
+  terminal shows that it comes from the other session, and the user's draft and
+  staged attachments stay.
   `sessions.stop` asks no confirmation: it stops the turn with its sub-agents and
   closes the card of `Esc`; without a turn it cancels only a waiting request that
   a call could answer. `sessions.open` and `sessions.show` are not served. During
@@ -3460,7 +3484,9 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
   closes, the turn stops with its sub-agents, and every waiting request is
   refused, also those only the user can decide. The loop then ends its normal
   way, and the link closes only once the chat has ended. One that comes during
-  the startup takes effect when the loop starts.
+  the startup takes effect when the loop starts. A `/exit` sent with
+  `sessions.send` waits in the queue like any prompt, so it interrupts nothing,
+  and once it runs ends the chat in the same way.
 - **News.** `TerminalSessionNews` reports what happens in the session to a
   `SessionToolNews`, and sends the guiding `zen` the `SessionToolEvent`s it
   returns. The work of the controller is what the link started.

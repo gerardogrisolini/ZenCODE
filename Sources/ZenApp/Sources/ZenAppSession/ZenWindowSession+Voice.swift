@@ -20,6 +20,12 @@ extension ZenWindowSession {
         isVoiceWindow && voiceState.isOn && !voiceState.isTextToSpeech
     }
 
+    /// Voice, live or text-to-speech, is on, not paused, and follows this
+    /// session: its user hears it, and may not be at the screen.
+    var isVoiceActive: Bool {
+        isVoiceWindow && voiceState.isOn && !voiceState.isPaused
+    }
+
     /// Live voice stays on this session while the window shows another one: it
     /// can guide the others.
     var keepsLiveVoice: Bool {

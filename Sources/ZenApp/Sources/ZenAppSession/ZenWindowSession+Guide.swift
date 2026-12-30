@@ -30,16 +30,21 @@ extension ZenWindowSession {
 
     /// Routes `line` as a submitted line (``ZenLineRoute``), without touching
     /// the draft, the history, or the selected tab. A line the session would
-    /// refuse now is refused here, so no row of the transcript tells it.
+    /// refuse now is refused here, so no row of the transcript tells it. But a
+    /// `/exit` waits in the queue while a line runs, as a prompt does: it ends
+    /// the session after the work ahead of it, and interrupts none of it.
     func submitFromGuide(_ line: String) -> SessionToolSubmission {
         guard !isDrivenFromTelegram else { return .refused(Self.dormantRefusalText) }
-        let route = currentRoute(for: line)
+        let isExitToQueue = line == SessionToolPrompt.exitCommand && isLineRunning
+        let route: ZenLineRoute = isExitToQueue ? .queue : currentRoute(for: line)
         switch route {
         case let .refuse(message):
             return .refused(message)
         case .queue where queuedLines.count >= Self.queueCapacity:
             return .refused(ChatSessionNoticeText.promptQueueFullText(isPromptRunning: isLineRunning))
-        case .run, .runBeside, .queue:
+        case .queue:
+            enqueue(line, origin: .guide)
+        case .run, .runBeside:
             self.route(line, origin: .guide)
         }
         return route == .queue && !queuedLines.isEmpty ? .queued(position: queuedLines.count) : .started

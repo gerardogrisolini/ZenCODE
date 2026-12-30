@@ -84,15 +84,18 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         isWorkOfController && kind != .requestEnded
     }
 
-    /// Whether the controller tells of it at once, on a row and, unless only the
-    /// user can decide it, in a turn. A ``Kind/chat`` message is not such news:
-    /// the model is told of it with the next one that is.
+    /// Whether the controller tells of it at once, on a row and in a turn. One
+    /// that only the user can decide gets the turn only when its host asks for
+    /// it (``SessionToolNotices/receive(_:from:headline:startsTurnForUser:)``).
+    /// A ``Kind/chat`` message is not such news: the model is told of it with
+    /// the next one that is.
     public var isNotice: Bool {
         isToldToModel && kind != .chat
     }
 
-    /// Whether it starts a turn of the controller. A request that only the user
-    /// can decide waits for a notice that does, as the user sees it on screen.
+    /// Whether it starts a turn of the controller by itself. A request that
+    /// only the user can decide waits for a notice that does, as the user sees
+    /// it on screen.
     public var startsTurn: Bool {
         isNotice && !needsUser
     }

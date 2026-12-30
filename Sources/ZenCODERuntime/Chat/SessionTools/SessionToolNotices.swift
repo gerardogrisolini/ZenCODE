@@ -71,7 +71,16 @@ public struct SessionToolNotices: Sendable {
     /// Holds what `event` of `session` tells, if the model is told of it
     /// (``SessionToolEvent/isToldToModel``), in place of what it makes
     /// superfluous. `headline` names the session.
-    public mutating func receive(_ event: SessionToolEvent, from session: String, headline: String) {
+    ///
+    /// - Parameter startsTurnForUser: Whether a notice that only the user can
+    ///   decide starts a turn too, as when the answer of that turn is how the
+    ///   user hears of it.
+    public mutating func receive(
+        _ event: SessionToolEvent,
+        from session: String,
+        headline: String,
+        startsTurnForUser: Bool = false
+    ) {
         headlines[session] = headline
         if event.kind == .requestEnded {
             remove { $0.session == session && $0.kind == .request(event.request) }
@@ -86,7 +95,8 @@ public struct SessionToolNotices: Sendable {
             holdChat(heldChat + [ChatMessage(session: session, text: event.text)])
             return
         }
-        hold(Notice(session: session, kind: kind, text: event.text, startsTurn: event.startsTurn))
+        let startsTurn = event.startsTurn || (startsTurnForUser && event.isNotice)
+        hold(Notice(session: session, kind: kind, text: event.text, startsTurn: startsTurn))
     }
 
     /// Holds `text`, news of `session` that no event carries and that starts a

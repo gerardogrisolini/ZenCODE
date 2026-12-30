@@ -61,11 +61,18 @@ extension ZenWindowSession {
 
     // MARK: - Exit
 
-    /// `/exit`: the session should close (``closeRequested``), after asking
-    /// about the sessions it opened that are still open or opening
-    /// (``closeQuestion``).
-    func requestExit() {
+    /// `/exit`: the session should close (``closeRequested``). The user's own
+    /// asks first about the sessions it opened that are still open or opening
+    /// (``closeQuestion``). Any other, such as one that the session that guides
+    /// this one sent, closes this session alone: it asks nothing, leaves the
+    /// screen as it is, and those it opened stay open. While the question is on
+    /// screen, no `/exit` does anything.
+    func requestExit(from origin: ZenLineOrigin) {
         guard closeQuestion == nil else { return }
+        guard origin == .user else {
+            closeRequested = true
+            return
+        }
         let opened = guide.openedSessions.map {
             SessionToolNoticeText.screenName(project: $0.workspace.lastPathComponent, title: $0.sessionTitle)
         }

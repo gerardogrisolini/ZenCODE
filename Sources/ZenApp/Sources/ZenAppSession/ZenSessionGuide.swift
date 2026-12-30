@@ -32,8 +32,8 @@ final class ZenSessionGuide {
     private var numbers: [UUID: Int] = [:]
     /// The sessions this one guides, by their ``ZenWindowSession/id``.
     var guided: [UUID: ZenGuidedSession] = [:]
-    /// The sessions this one opened, which `/exit` asks about; kept when it
-    /// stops guiding them.
+    /// The sessions this one opened, which the user's `/exit` asks about; kept
+    /// when it stops guiding them.
     private var openedIDs: Set<UUID> = []
     /// The openings that go on, and those that failed once their call was
     /// answered, until something tells it.
@@ -294,7 +294,8 @@ final class ZenSessionGuide {
 
     private func send(_ arguments: SessionToolArguments) throws -> String {
         let session = try target(in: arguments)
-        return try submit(SessionToolPrompt.line(for: arguments.requiredText("text")), to: session)
+        // Also `/exit`, which closes that session.
+        return try submit(SessionToolPrompt.line(for: arguments.requiredText("text"), acceptsExit: true), to: session)
     }
 
     /// Sends `line` to `session` and says what became of it. A session that

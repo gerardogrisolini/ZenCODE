@@ -6,7 +6,8 @@
 //
 //  The end of a chat that opened other sessions: the terminal asks whether to
 //  close them too or to leave them open, and closes them. Only the user decides
-//  it; no `sessions.*` tool closes a session.
+//  it. A single session ends before that with a `/exit` sent by
+//  `sessions.send`, whose tab closes the same way.
 //
 
 import Foundation
@@ -36,17 +37,26 @@ extension TerminalSessionTools {
     /// The row of what could not be done for `session`, `nil` when it is closed.
     private nonisolated static func close(_ session: Session, within timeout: Duration) async -> String? {
         defer { session.peer.close() }
-        let name = SessionToolNoticeText.screenName(project: session.projectName, title: session.title)
         session.peer.requestExit()
         guard await isClosed(session.peer, within: timeout) else {
-            return "ZenCODE: \(name) did not close in time: look at its tab."
+            return "ZenCODE: \(screenName(of: session)) did not close in time: look at its tab."
         }
+        return await closeTab(of: session)
+    }
+
+    /// Closes the tab of `session`, whose `zen` ended. Returns the row of why
+    /// it stays, `nil` when it is closed.
+    nonisolated static func closeTab(of session: Session) async -> String? {
         do {
             try await session.tab.closeAfterExit()
             return nil
         } catch {
-            return "ZenCODE: \(name) ended, but its tab was not closed. \(error.localizedDescription)"
+            return "ZenCODE: \(screenName(of: session)) ended, but its tab was not closed. \(error.localizedDescription)"
         }
+    }
+
+    private nonisolated static func screenName(of session: Session) -> String {
+        SessionToolNoticeText.screenName(project: session.projectName, title: session.title)
     }
 
     /// Whether the link of `peer` closed within `timeout`.

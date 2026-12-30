@@ -1360,7 +1360,7 @@ Use the shared types where they fit:
 | Type | What it does |
 | --- | --- |
 | `SessionToolTargets` | Resolves the project, agent, and model a call names |
-| `SessionToolPrompt` | Turns a prompt into the line to run, and refuses the slash commands a call must not send |
+| `SessionToolPrompt` | Turns a prompt into the line to run, and refuses the slash commands a call must not send. The description of `sessions.send` offers `/exit`, so read its prompt with `line(for:acceptsExit: true)` and close the session when the line is `exitCommand`; read the first prompt of `sessions.open` with `line(for:)`, which refuses it |
 | `SessionToolAnswer` | What `sessions.answer` gives a request; it refuses the kinds only the user decides (`ChatPendingRequest.Kind.isUserOnly`) |
 | `SessionToolReply`, `SessionToolSubmission`, `SessionToolStop` | The line of `sessions.list`, and the answers of the calls that act on a session |
 | `SessionToolFacts`, `SessionToolText` | The text of `sessions.status` and `sessions.read` |

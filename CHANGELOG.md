@@ -25,25 +25,29 @@ Release tags follow the strict `vX.Y.Z` contract described in
   **Sessions** tool group in `/tools` or in an agent profile; it is off by
   default. When the work it sent ends, or a session asks it something, the agent
   starts a turn by itself, which uses tokens also when you are away. Only you
-  approve permissions and folder access. What the agent reads in the other
+  approve permissions and folder access; with voice on, the agent also says
+  aloud when a session waits for you there. What the agent reads in the other
   sessions goes to the provider of its model. It works in Terminal.app, iTerm2,
   tmux, WezTerm, and kitty. Your chat reader (`Ctrl+Y`) also shows the shared
   chats of those sessions, whole, and in them the agent reads and writes for
-  you. When your chat ends while sessions it opened are still open, it asks
-  whether to close them too; nothing is saved then. See "Sessions in Other
-  Tabs" in `Docs/zen.md`.
+  you. It closes one of them, with its tab, when you ask for it, after the work
+  ahead of it, and when your chat ends while sessions it opened are still open,
+  it asks whether to close them too; nothing is saved either way. See "Sessions
+  in Other Tabs" in `Docs/zen.md`.
 - **macOS app:** a session with the **Sessions** tool group can open the other
   sessions of the window and guide them, as in the terminal, also those already
   open. When the work it sent ends, or a session asks it something, the agent
   starts a turn by itself, which uses tokens also when you are away. Only you
-  approve consents. With a live model you guide them by voice: live voice stays
-  on that session while you look at the others. The sidebar marks the guided
-  sessions and where live voice listens. What the agent reads in the other
-  sessions goes to the provider of its model. The guide's chat panel also shows
-  the shared chats of the sessions it guides, whole, and in them it reads and
-  writes for you. `/exit` in a session that opened sessions which are still open
-  asks whether to close them too; nothing is saved then. See "Sessions That
-  Guide Others" in `Docs/app.md`.
+  approve consents; with voice on, the agent also says aloud when a session waits
+  for you. With a live model you guide them by voice: live voice stays on that
+  session while you look at the others. The sidebar marks the guided sessions and
+  where live voice listens. What the agent reads in the other sessions goes to
+  the provider of its model. The guide's chat panel also shows the shared chats
+  of the sessions it guides, whole, and in them it reads and writes for you. It
+  closes one of them when you ask for it, after the work ahead of it. Your
+  `/exit` in a session that opened sessions which are still open asks whether to
+  close them too; nothing is saved either way. See "Sessions That Guide Others"
+  in `Docs/app.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
   and in the macOS app's card. Everywhere they are badges, one after each task

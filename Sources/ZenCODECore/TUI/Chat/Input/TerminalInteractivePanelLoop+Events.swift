@@ -64,6 +64,11 @@ extension TerminalInteractivePanelLoop {
             return true
         case .exitChat:
             generationTask?.cancel()
+            // A `/exit` of the other session: it learns that this one ended
+            // from the link, which then closes only with the chat.
+            if origin == .link {
+                await chat.sessionLink?.exitChat()
+            }
             return false
         case let .runPrompt(prompt):
             if shouldSuspendPanel {

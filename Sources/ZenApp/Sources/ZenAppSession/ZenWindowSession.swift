@@ -34,7 +34,8 @@ import ZenCODECore
 /// Lines run through one serial executor, as in the terminal: one line at a
 /// time (a turn, or a command that waits for an answer); a command that runs
 /// while a prompt is generating runs beside it, a prompt waits in
-/// ``queuedLines`` (at most ``queueCapacity``), any other command is refused.
+/// ``queuedLines`` (at most ``queueCapacity``), any other command is refused,
+/// but a `/exit` of the session that guides this one, which waits there too.
 ///
 /// The file artifacts of the transcript show in the artifacts sidebar
 /// (``fileArtifacts``), which only the operator shows and hides

@@ -60,10 +60,11 @@ extension TerminalInteractivePanelLoop {
         await chat.writeSystemMessage("\nZenCODE: stopped by the other session.\n")
     }
 
-    /// Ends the chat as `/exit` does, for the session that guides this one: the
-    /// queued prompts are dropped, the turn stops with its sub-agents, and what
-    /// waits for an answer is refused, also what only the user could give, as
-    /// they decided in the other session.
+    /// Ends the chat as `/exit` does, for the session that guides this one, at
+    /// its `exit` message or once its `/exit` ran: the queued prompts are
+    /// dropped, the turn stops with its sub-agents, and what waits for an
+    /// answer is refused, also what only the user could give, as they decided
+    /// in the other session.
     func exitFromLink() async {
         guard !isExitRequested else { return }
         isExitRequested = true

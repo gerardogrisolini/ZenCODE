@@ -23,8 +23,16 @@ extension TerminalSessionTools {
     func tell(_ event: SessionToolEvent, of session: Session) async {
         guard !hasChatEnded else { return }
         if isGroupActive {
-            notices.receive(event, from: session.id, headline: session.headline)
-            if event.startsTurn {
+            // With voice on the user may not be at the screen: a turn says
+            // aloud also what only they can decide.
+            let isVoiceActive = chat?.isVoiceActive == true
+            notices.receive(
+                event,
+                from: session.id,
+                headline: session.headline,
+                startsTurnForUser: isVoiceActive
+            )
+            if event.startsTurn || (isVoiceActive && event.isNotice) {
                 gather()
             }
             if let chatMessage = event.chat {
@@ -160,6 +168,12 @@ extension TerminalChat {
         chatSession.transcript.reversed().prefix { $0.role != .user }.contains {
             !$0.content.isEmpty || !$0.toolCalls.isEmpty
         }
+    }
+
+    /// Whether voice is on, live or text-to-speech, and not paused.
+    fileprivate var isVoiceActive: Bool {
+        let state = voiceSession.state
+        return state.isOn && !state.isPaused
     }
 
     /// Whether live voice is busy: a live voice turn is open, or its spoken answer

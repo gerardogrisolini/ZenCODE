@@ -10,7 +10,8 @@
 
 import ToolCore
 
-/// A tool on the sessions of the host. None of them closes or deletes a session.
+/// A tool on the sessions of the host. None of them deletes a session, and only
+/// an `/exit` that ``send`` takes closes one.
 public enum SessionTool: String, CaseIterable, Codable, Sendable {
     case list = "sessions.list"
     case open = "sessions.open"
@@ -65,8 +66,10 @@ extension SessionTool {
         case .send:
             "Sends a prompt to a session: new work, or the next request. If the session is working, the prompt "
                 + "waits in its queue until the turn ends; to reach the agents during the turn use sessions.message. "
-                + "The only slash commands accepted are /plan, /goal, /review, /models and /think, but not /plan delete "
-                + "and /plan clear, which only the user can run."
+                + "The only slash commands accepted are /plan, /goal, /review, /models, /think and /exit, but not "
+                + "/plan delete and /plan clear, which only the user can run. /exit closes the session, after the "
+                + "work ahead of it; what /sessions save did not keep is lost. Send it only when the user asks to "
+                + "close that session."
         case .message:
             "Writes in the shared chat of a session, to correct, add to or ask about the work in progress while its "
                 + "turn runs. For new work use sessions.send."

@@ -588,7 +588,7 @@ The composer is at the bottom of the window.
   `/memory` (with any argument), `/stats`, `/tasks` (alone, which shows or hides
   the tasks sidebar, or with `status`, `list`, or `ls`, which do the same),
   `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
-  once, beside the turn, and any other command, `/exit`
+  once, beside the turn, and any other command, your `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
   `/telegram on` (see [Telegram](#telegram)). A message to the chat is never
   queued either: it is sent at once.
@@ -939,14 +939,20 @@ Open a session in website and ask it to fix the broken links. Tell me when it is
 A new session opens in a [project](#projects) or in the folder of an open
 session, with the agent and model you name, else as any new session does, and
 what you see does not change. The agent sends plain text, or `/plan`, `/goal`,
-`/review`, `/models`, and `/think`; the last two open a menu, and `/plan delete`
-and `/plan clear` are yours alone. Your staged attachments are not sent.
+`/review`, `/models`, `/think`, and `/exit`; `/models` and `/think` open a menu,
+and `/plan delete` and `/plan clear` are yours alone. Your staged attachments
+are not sent.
+
+To close a session, ask for it, for example `Close the website session`. The
+agent sends `/exit`, which waits for the work ahead of it and then closes that
+session. It asks nothing, and it does not move the screen to that session.
+Nothing is saved: what `/sessions save` did not keep there is lost.
 
 | Tool | What it does |
 | --- | --- |
 | `sessions.list` | Lists the other open sessions, with their short id, project, title, agent, model, and state, and the known projects |
 | `sessions.open` | Opens a session in a known project, with an agent, a model, and a first prompt if asked |
-| `sessions.send` | Sends a prompt to a session; a session at work queues it |
+| `sessions.send` | Sends a prompt to a session, or `/exit` to close it; a session at work queues it |
 | `sessions.message` | Writes in the shared chat of a session, to its coordinator, to everyone, or to a sub-agent |
 | `sessions.status` | Summarizes a session: its turn, latest tools, changed files, tasks, sub-agents, queue, and waiting requests |
 | `sessions.read` | Reads the last answer or the shared chat of a session, one page at a time |
@@ -1007,7 +1013,7 @@ bringing the window forward. The guide never moves the screen otherwise.
 
 ### Closing a session that opened others
 
-`/exit` in a session that opened sessions which are still open asks first:
+Your `/exit` in a session that opened sessions which are still open asks first:
 **Close the sessions it opened too?** So do **File > Close Session** and the
 close button of the sidebar, which run it. The window selects that session and
 shows the question on it. A session still opening counts too, named by its
@@ -1023,7 +1029,9 @@ project alone.
 With one session the buttons say **It**. Only the sessions it opened with
 `sessions.open` count, also those it no longer guides, as after you untick
 **Sessions**, and never those of yours that it only guided. Closing the window
-or quitting the app closes every session without asking.
+or quitting the app closes every session without asking. An `/exit` that a guide
+sends closes only the session it is sent to and asks nothing: the sessions that
+one had opened stay open.
 
 ### What only you decide
 
@@ -1032,7 +1040,8 @@ the menus of the commands you run. So is the `Open tasks from previous sessions`
 offer that a new session can show first: answer it there, and the prompt of the
 guide waits. The guide answers the other menus and questions of a turn, also of
 a turn you started, and of what it sent. It is told to answer only with what you
-decided.
+decided. It cannot answer what is yours, but with voice on it can
+[say aloud](#notices-and-tokens) what waits and where.
 
 ### Notices and tokens
 
@@ -1049,9 +1058,15 @@ still start while you speak; with voice paused, the answer is only written.
 send more work, and nothing limits how many turns can follow. To stop this,
 untick **Sessions** in its `/tools`, or close it. Stop ends the running turn.
 
-Work you do yourself in the other sessions gets no notice. A request only you
-can decide shows its row and starts no turn: the next notice turn tells it, as
-it tells of a closed session. No notice moves the screen.
+Work you do yourself in the other sessions gets no notice. A closed session
+starts no turn: the next notice turn tells it. So does a request of the work the
+guide sent that only you can decide, which also shows its row, unless
+[voice](#voice) is on in the guide and not paused, with live voice or
+text-to-speech: then a turn starts to say aloud what waits and in which session,
+and it uses tokens too. The guide still cannot answer that request, and one you
+resolve before the turn starts is not told. Text-to-speech reads the session on
+screen, so there this holds only while the window shows the guide. No notice
+moves the screen.
 
 In the shared chats of the sessions it guides the guide reads and writes for
 you. A message to you reaches it as a notice: it is told to answer only with
@@ -1069,7 +1084,8 @@ your microphone (see [voice.md](voice.md#privacy-and-storage)).
 
 ### Limits
 
-- No tool closes or deletes a session: only you do, by hand or when you
+- No tool deletes a session, and only `sessions.send` closes one, with
+  [`/exit`](#ask-for-it). Otherwise only you close them, by hand or when you
   [close a session that opened others](#closing-a-session-that-opened-others).
 - A stop from the guide asks no confirmation. It stops the turn and its
   sub-agents but, like Esc, not the background commands.

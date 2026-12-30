@@ -34,8 +34,9 @@ final class TerminalSessionLink {
     /// The notices of the startup, which would not survive its screen; `nil`
     /// once they are written.
     private var heldNotices: [String]? = []
-    /// The other session asked this one to end: the panel loop leaves as with
-    /// `/exit`, or as soon as it starts.
+    /// The other session ended this one, with its `exit` message or a `/exit`
+    /// it sent: the panel loop leaves as with a typed one, or as soon as it
+    /// starts.
     private(set) var isExitRequested = false
 
     init(chat: TerminalChat) {
@@ -94,7 +95,9 @@ final class TerminalSessionLink {
         }
     }
 
-    private func exitChat() async {
+    /// Ends this chat for the other session, at its `exit` message or once its
+    /// `/exit` ran. The link stays open until the chat has ended.
+    func exitChat() async {
         isExitRequested = true
         waitingPrompts = []
         await loop?.exitFromLink()
@@ -184,7 +187,7 @@ final class TerminalSessionLink {
         chat: TerminalChat
     ) throws -> String {
         if tool == .send {
-            let line = try SessionToolPrompt.line(for: arguments.requiredText("text"))
+            let line = try SessionToolPrompt.line(for: arguments.requiredText("text"), acceptsExit: true)
             guard waitingPrompts.count < ChatPromptQueue<TerminalPromptOrigin>.defaultCapacity else {
                 throw SessionToolError(
                     "\(id) did not take the prompt. \(ChatSessionNoticeText.promptQueueFullText(isPromptRunning: false))"
@@ -216,7 +219,7 @@ final class TerminalSessionLink {
         chat: TerminalChat,
         loop: TerminalInteractivePanelLoop
     ) async throws -> String {
-        let line = try SessionToolPrompt.line(for: arguments.requiredText("text"))
+        let line = try SessionToolPrompt.line(for: arguments.requiredText("text"), acceptsExit: true)
         let submission = Self.isDrivenFromTelegram(chat)
             ? .refused(Self.dormantRefusalText)
             : await loop.enqueueFromLink(line)

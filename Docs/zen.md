@@ -2419,8 +2419,9 @@ You can move to the others at any time and work in them by hand.
 
 The agent uses the `sessions.*` tools for this: list, open, prompt, message,
 inspect, read, answer, stop, and show. It guides only the sessions it opened. A
-session opened this way does not open others. The agent cannot close a tab: you
-decide that, [when you exit](#when-you-exit).
+session opened this way does not open others. The agent closes a session only
+when you [ask for it](#ask-for-it); those still open
+[when you exit](#when-you-exit) are yours to decide.
 
 ### Turn it on
 
@@ -2447,8 +2448,13 @@ once the macOS app lists it (see [Projects](app.md#projects)). You can also name
 the agent and the model of the new session.
 
 The agent can send a session plain text, and only these slash commands:
-`/plan`, `/goal`, `/review`, `/models`, and `/think`. It cannot send
+`/plan`, `/goal`, `/review`, `/models`, `/think`, and `/exit`. It cannot send
 `/plan delete` or `/plan clear`.
+
+To close a session, ask for it, for example `Close the website session`. The
+agent sends `/exit`, which waits for the work ahead of it, then ends that
+session and closes its tab. Nothing is saved: what `/sessions save` did not
+keep there is lost.
 
 ### What you see
 
@@ -2527,9 +2533,10 @@ These are yours, in the tab that asks:
 - the menus of the commands you type there.
 
 The agent cannot answer them. When the work it sent waits for a permission, a row
-tells you, and the agent is not started. A new session can also ask you something
-at startup, such as access to its folder. Answer in its tab: the first prompt
-waits.
+tells you, and the agent is not started, unless [voice](voice.md#commands) is on
+and not paused: then it starts a turn to say aloud what waits and where. A new
+session can also ask you something at startup, such as access to its folder.
+Answer in its tab: the first prompt waits.
 
 The agent can answer other questions and menus of a running turn, also of a turn
 you started. It is told to answer only with what you already decided, and to ask
@@ -2552,8 +2559,11 @@ send more work, and nothing limits how many turns can follow. To stop this,
 untick **Sessions** in `/tools`, or exit your `zen`. `Esc` stops the running
 turn.
 
-Permissions, folder access, attachments, closed tabs, and your own work in the
-other tabs do not start the agent.
+Closed tabs and your own work in the other tabs do not start the agent.
+Permissions, folder access, and attachments that the work it sent waits for
+start it only while voice is on and not paused, with `/voice on`, in live voice
+or text-to-speech: it then says aloud what waits and in which session, and that
+turn uses tokens too.
 
 In the shared chats of those sessions the agent reads and writes for you. A
 message to you reaches it as a notice: it is told to answer only with what you
