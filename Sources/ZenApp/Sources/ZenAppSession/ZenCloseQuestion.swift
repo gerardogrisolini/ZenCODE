@@ -5,7 +5,7 @@
 //  Created by Gerardo Grisolini on 30/12/26.
 //
 //  The question `/exit` asks in a session that opened others which are still
-//  open: what it says, and what each button answers.
+//  open or opening: what it says, and what each button answers.
 //
 
 import Foundation
@@ -25,8 +25,8 @@ public struct ZenCloseQuestion: Identifiable, Equatable, Sendable {
     public static let title = "Close the sessions it opened too?"
 
     public let id = UUID()
-    /// The sessions it opened that were open when it was asked, as
-    /// `[project · title]`.
+    /// The sessions it opened that were open or opening when it was asked, as
+    /// `[project · title]`; one still opening has no title.
     public let names: [String]
 
     public var message: String {

@@ -14,18 +14,25 @@ import ZenCODECore
 extension ZenSessionGuide {
     /// A session that this one opens.
     final class Opening {
+        /// The folder it opens in.
+        let workspace: URL
+        /// Its ``projectLabel(_:)``.
         let project: String
         /// `nil` while it opens.
         var result: Result<String, any Error>?
         /// Its call was answered while it was opening.
         var outlastsCall = false
+        /// The user chose to close the sessions opened by this one: it closes
+        /// as soon as it opens.
+        var isUnwanted = false
 
         /// Why it failed; `nil` when it did not.
         var failure: String? {
             if case let .failure(error) = result { error.localizedDescription } else { nil }
         }
 
-        init(project: String) {
+        init(workspace: URL, project: String) {
+            self.workspace = workspace
             self.project = project
         }
     }
@@ -63,7 +70,7 @@ extension ZenSessionGuide {
         guard let window else { throw Self.windowClosed }
         // From here on it counts as guiding: no other session can guide it.
         try requireOwnLead()
-        let opening = Opening(project: projectLabel(workspace))
+        let opening = Opening(workspace: workspace, project: projectLabel(workspace))
         openings.append(opening)
         let (ended, end) = AsyncStream<Never>.makeStream()
         // On its own: neither the end of the call nor its cancellation stops it.
@@ -72,7 +79,8 @@ extension ZenSessionGuide {
                 let session = try await window.openSession(
                     in: workspace,
                     agent: selection.agent,
-                    modelID: selection.modelID
+                    modelID: selection.modelID,
+                    isUnwanted: { opening.isUnwanted }
                 )
                 opening.result = Result { try didOpen(session, line: line) }
             } catch {
@@ -103,8 +111,8 @@ extension ZenSessionGuide {
     }
 
     /// Guides the session that opened and sends it the first prompt; `nil` when
-    /// the window closed meanwhile. The session stays as it is once this one
-    /// closed or lost the tools.
+    /// the window closed meanwhile, or the session was not wanted any more. The
+    /// session stays as it is once this one closed or lost the tools.
     private func didOpen(_ session: ZenWindowSession?, line: String?) throws -> String {
         guard let session else { throw Self.windowClosed }
         guard let own = self.session, !own.isClosed else { throw Self.closed }
@@ -122,9 +130,11 @@ extension ZenSessionGuide {
     }
 
     /// `opening` ended after its call was answered: a failure shows, and is told
-    /// by a notice, unless `sessions.list` tells it first.
+    /// by a notice, unless `sessions.list` tells it first. One that was not
+    /// wanted any more says nothing: this session is leaving.
     private func didEnd(_ opening: Opening) {
-        guard let failure = opening.failure, let session, !session.isClosed, session.hasSessionTools else {
+        guard !opening.isUnwanted, let failure = opening.failure,
+              let session, !session.isClosed, session.hasSessionTools else {
             openings.removeAll { $0 === opening }
             return
         }
@@ -135,7 +145,7 @@ extension ZenSessionGuide {
     /// What `sessions.list` says of the openings: those that go on and, once,
     /// those that failed after their call.
     func takeOpeningNews() -> [String] {
-        openings.filter { $0.result == nil }.map { "Still opening: a session in \($0.project)." }
+        pendingOpenings.map { "Still opening: a session in \($0.project)." }
             + takeFailedOpenings().compactMap(\.failure)
     }
 

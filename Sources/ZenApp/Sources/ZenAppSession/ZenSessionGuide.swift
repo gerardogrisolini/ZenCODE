@@ -104,6 +104,19 @@ final class ZenSessionGuide {
         others.filter { openedIDs.contains($0.id) }
     }
 
+    /// The openings that go on: their sessions are not in the window yet.
+    var pendingOpenings: [Opening] {
+        openings.filter { $0.result == nil }
+    }
+
+    /// The user chose to close the sessions this one opened: those still
+    /// opening close as soon as they open.
+    func discardPendingOpenings() {
+        for opening in pendingOpenings {
+            opening.isUnwanted = true
+        }
+    }
+
     /// The short id of `session`, such as `s1`.
     func id(of session: ZenWindowSession) -> String {
         let number = numbers[session.id] ?? numbers.count + 1
@@ -157,7 +170,7 @@ final class ZenSessionGuide {
 
     /// Whether the session guides others, or is opening one that it will guide.
     var isGuiding: Bool {
-        !guided.isEmpty || openings.contains { $0.result == nil }
+        !guided.isEmpty || !pendingOpenings.isEmpty
     }
 
     /// Throws when another session guides this one, which then guides none.

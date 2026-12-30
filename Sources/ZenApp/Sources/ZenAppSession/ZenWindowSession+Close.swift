@@ -62,24 +62,31 @@ extension ZenWindowSession {
     // MARK: - Exit
 
     /// `/exit`: the session should close (``closeRequested``), after asking
-    /// about the sessions it opened that are still open (``closeQuestion``).
+    /// about the sessions it opened that are still open or opening
+    /// (``closeQuestion``).
     func requestExit() {
         guard closeQuestion == nil else { return }
-        let opened = guide.openedSessions
-        guard !opened.isEmpty else {
+        let opened = guide.openedSessions.map {
+            SessionToolNoticeText.screenName(project: $0.workspace.lastPathComponent, title: $0.sessionTitle)
+        }
+        // One still opening has no title yet.
+        let opening = guide.pendingOpenings.map {
+            SessionToolNoticeText.screenName(project: $0.workspace.lastPathComponent, title: nil)
+        }
+        let names = opened + opening
+        guard !names.isEmpty else {
             closeRequested = true
             return
         }
         // The question shows with the session on screen: the sidebar closes
         // the other sessions too.
         runtime?.workspaceWindow?.select(self)
-        closeQuestion = ZenCloseQuestion(names: opened.map {
-            SessionToolNoticeText.screenName(project: $0.workspace.lastPathComponent, title: $0.sessionTitle)
-        })
+        closeQuestion = ZenCloseQuestion(names: names)
     }
 
     /// Answers ``closeQuestion``; nothing happens when `id` is not the question
-    /// on screen. The answer is for the sessions still open now.
+    /// on screen. The answer is for the sessions still open or opening now:
+    /// one still opening that is to close too does so as soon as it opens.
     public func answerClose(_ id: UUID, with choice: ZenCloseChoice) {
         guard !isClosed, closeQuestion?.id == id else { return }
         guard choice != .cancel else {
@@ -94,6 +101,8 @@ extension ZenWindowSession {
             return
         }
         let opened = guide.openedSessions
+        // Before anything suspends: none of those still opening joins the window.
+        guide.discardPendingOpenings()
         // Released first, so their closes write it no row and tell it nothing.
         guide.release()
         let window = runtime?.workspaceWindow

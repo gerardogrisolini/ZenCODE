@@ -3416,12 +3416,14 @@ surface `app` and its `instructions`. The tools show only while its selection ha
 - **Voice.** See *Live voice* under the Compatibility Contract.
 - **Closing.** `/exit` in a session that opened sessions which are still open
   (`ZenSessionGuide.openedSessions`: those of `sessions.open`, kept when it
-  stops guiding them) sets `ZenWindowSession.closeQuestion` and selects the
-  session; while it asks, no queued line and no notice turn starts there.
-  `answerClose(_:with:)` closes them too, closes the session alone, or cancels.
-  To close them it releases the guide first, so their closes are not told, then
-  `ZenWorkspaceWindow.closeSession(_:)` closes each and last the session itself.
-  Closing the window or quitting asks nothing.
+  stops guiding them) or still opening (`pendingOpenings`) sets
+  `ZenWindowSession.closeQuestion` and selects the session; while it asks, no
+  queued line and no notice turn starts there. `answerClose(_:with:)` closes
+  them too, closes the session alone, or cancels. To close them it marks the
+  openings (`Opening.isUnwanted`), so each closes as soon as it opens without
+  joining the window, and releases the guide first, so their closes are not
+  told; then `ZenWorkspaceWindow.closeSession(_:)` closes each and last the
+  session itself. Closing the window or quitting asks nothing.
 
 **Link.** `Sources/ZenCODERuntime/Runtime/SessionLink` is a local channel
 between two `zen` processes of the same user: the one that guides sends

@@ -179,19 +179,21 @@ public final class ZenWorkspaceWindow {
     /// what is on screen stays: the session is selected only when none was. It
     /// throws the failure instead of showing it. The session starts with
     /// `agent` and the model `modelID`, by default those of the folder
-    /// (``ZenAppRuntime/openWindow(workspace:agent:modelID:)``).
+    /// (``ZenAppRuntime/openWindow(workspace:agent:modelID:)``). `isUnwanted`
+    /// is read once it opened, before it joins the window.
     ///
-    /// - Returns: The new session; `nil` when the window closed meanwhile (the
-    ///   session is closed then).
+    /// - Returns: The new session; `nil` when the window closed meanwhile, or
+    ///   `isUnwanted` holds (the session is closed then).
     func openSession(
         in workspace: URL,
         agent: AgentProfile? = nil,
-        modelID: String? = nil
+        modelID: String? = nil,
+        isUnwanted: @MainActor () -> Bool = { false }
     ) async throws -> ZenWindowSession? {
         beginOpening()
         defer { endOpening() }
         let session = try await runtime.openWindow(workspace: workspace, agent: agent, modelID: modelID)
-        guard !isClosed, !isClosingWindow else {
+        guard !isClosed, !isClosingWindow, !isUnwanted() else {
             await session.close()
             return nil
         }

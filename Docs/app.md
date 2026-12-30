@@ -1010,11 +1010,13 @@ bringing the window forward. The guide never moves the screen otherwise.
 `/exit` in a session that opened sessions which are still open asks first:
 **Close the sessions it opened too?** So do **File > Close Session** and the
 close button of the sidebar, which run it. The window selects that session and
-shows the question on it.
+shows the question on it. A session still opening counts too, named by its
+project alone.
 
 - **Close Them Too** closes them, then the session itself. Their turns and
   sub-agents stop, their queued prompts are dropped, and nothing is saved: what
-  `/sessions save` did not keep is lost.
+  `/sessions save` did not keep is lost. One still opening closes as soon as it
+  opens, without showing or getting its prompt.
 - **Keep Them Open** closes the session alone.
 - **Cancel**, or Esc, closes nothing.
 
