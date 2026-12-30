@@ -16,9 +16,9 @@ extension ZenAppRuntime {
     /// Ctrl+G does, for every session of the app, also while a turn runs.
     /// Returns at once; the toggles run in order, each after the one before
     /// it ended. Each one switches the host's runner, the source of the mode,
-    /// then gives the new mode to the runner of every open window and of the
-    /// Live session, and only then publishes it: ``localExecAccessMode``, the
-    /// status bar of each of those sessions, and its message
+    /// then gives the new mode to the runner of every open window, and only
+    /// then publishes it: ``localExecAccessMode``, the status bar of each of
+    /// those windows, and its message
     /// (``ChatSessionNoticeText/localExecAccessModeChangeText(_:)``) in each
     /// transcript. A window that opens meanwhile is aligned after it
     /// (``alignLocalExecAccessMode(of:)``). Does nothing after ``shutdown()``.
@@ -30,7 +30,7 @@ extension ZenAppRuntime {
             await previous?.value
             guard let self, !self.isShutDown else { return }
             let mode = await runner.toggleLocalExecAccessMode()
-            let windows = self.openSessions
+            let windows = self.windows
             for window in windows {
                 await window.runner.setLocalExecAccessMode(mode)
             }
@@ -74,9 +74,7 @@ extension ZenAppRuntime {
     /// controller, drops its reservation, and refuses its pending requests),
     /// and the task-graph observers of the sessions the slots ran are
     /// stopped; only then is each window's work cancelled, so a cancelled
-    /// turn never runs unfenced. The Live session ends in the same order, on
-    /// its own host, beside the windows: the quit is bounded, so they do not
-    /// wait for it. A second call does nothing.
+    /// turn never runs unfenced. A second call does nothing.
     public func shutdown() async {
         guard !isShutDown else { return }
         isShutDown = true
@@ -85,16 +83,12 @@ extension ZenAppRuntime {
         for window in closing {
             window.markClosed()
         }
-        live.session?.markClosed()
         // Voice mode stops with the app, after the voice work asked before.
         await voice.sink.perform(.shutdown)
         voiceSessionState = .off
         isVoiceSpeaking = false
         await voiceUpdateObservation?.value
         voiceUpdateObservation = nil
-        // Neither needs a window to end.
-        async let liveEnded: Void = live.shutdown()
-        async let modelCheckEnded: Void = liveModels.shutdown()
         await ZenWindowSteps.shutdown(sessionHost, slotIDs: closing.map(\.slotID))
         for window in closing {
             window.cancelWork()
@@ -104,7 +98,6 @@ extension ZenAppRuntime {
         // The shell stream ends with the host, after its last snapshot.
         await shellObservation?.value
         shellObservation = nil
-        _ = await (liveEnded, modelCheckEnded)
         if worktreePreparations != 0 || !workspaceOpenings.isEmpty || sessionsClosing != 0 {
             await withCheckedContinuation { worktreeOperationsDidEnd.append($0) }
         }

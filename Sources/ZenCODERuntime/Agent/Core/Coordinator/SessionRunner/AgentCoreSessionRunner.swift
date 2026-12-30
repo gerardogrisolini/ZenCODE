@@ -116,7 +116,7 @@ public actor AgentCoreSessionRunner {
     /// rebuilt for a model, agent, or working-directory change keeps
     /// recording in it (``AgentRuntimeConfiguration/toolCallHistory``), and so
     /// do the executors of the delegated agents. Never persisted; a sibling
-    /// runner (``makeSiblingRunner()``) of a recording runner has its own.
+    /// runner (``makeSiblingRunner(sessionToolHost:)``) of a recording runner has its own.
     nonisolated let toolCallHistoryStore: ToolCallHistory?
     /// The background jobs (`local.exec` with `background: true`) of this
     /// runner's sessions, their delegated agents' included: one session's can
@@ -126,7 +126,8 @@ public actor AgentCoreSessionRunner {
     /// Who runs the `sessions.*` tools of this runner's sessions, `nil` when
     /// nothing hosts them. It reaches every backend the runner builds
     /// (``AgentRuntimeConfiguration/sessionToolHost``); a sibling runner
-    /// (``makeSiblingRunner()``) has the same one.
+    /// (``makeSiblingRunner(sessionToolHost:)``) has the same one unless it is
+    /// given its own.
     nonisolated let sessionToolHost: SessionToolHost?
     /// The descriptors of the tools of ``sessionToolHost``, empty without one.
     public nonisolated var sessionToolDescriptors: [DirectToolDescriptor] {
@@ -230,10 +231,12 @@ public actor AgentCoreSessionRunner {
     /// records one), and task orchestrator (with this one's limits). A model,
     /// agent, or working-directory change on one runner never resets the
     /// backend or the sessions of the other.
+    /// The `sessions.*` tools of its sessions are run by `sessionToolHost`, or
+    /// by the host of this runner's when `nil`.
     ///
     /// Shut a sibling down with ``shutdown(keepingExternalTools:)`` and
     /// `true`: its owner still runs on the shared MCP runtime.
-    nonisolated func makeSiblingRunner() -> AgentCoreSessionRunner {
+    nonisolated func makeSiblingRunner(sessionToolHost: SessionToolHost? = nil) -> AgentCoreSessionRunner {
         AgentCoreSessionRunner(
             defaultToolAuthorizationHandler: defaultToolAuthorizationHandler,
             mcpRuntime: mcpRuntime,
@@ -248,7 +251,7 @@ public actor AgentCoreSessionRunner {
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
             ds4EngineRegistry: ds4EngineRegistry,
             toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory(),
-            sessionToolHost: sessionToolHost
+            sessionToolHost: sessionToolHost ?? self.sessionToolHost
         )
     }
 

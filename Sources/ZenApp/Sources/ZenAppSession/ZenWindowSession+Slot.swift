@@ -141,7 +141,7 @@ extension ZenWindowSession {
             currentSavedSessionName = snapshot.savedSession.savedSessionName
         }
         settleSavedSessionLoad()
-        runtime?.live.notices.sessionDidChange(self, to: snapshot)
+        guidedBy?.sessionDidChange(self, to: snapshot)
     }
 
     /// Publishes the block still streaming, each part on its own.

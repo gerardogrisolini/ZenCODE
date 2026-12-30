@@ -1,23 +1,22 @@
 //
-//  TerminalSessionNoticesTests.swift
+//  SessionToolNoticesTests.swift
 //  ZenCODE
 //
 //  Created by Gerardo Grisolini on 29/12/26.
 //
-//  What a session is told of those it opened: what starts a turn of its model,
+//  What a session is told of those it guides: what starts a turn of its model,
 //  and what is not told any more.
 //
 
 import Testing
-@testable import ZenCODECore
 @testable import ZenCODERuntime
 
 @Suite
-struct TerminalSessionNoticesTests {
+struct SessionToolNoticesTests {
     @Test
     func onlyWorkThatTheModelCanGoOnWithStartsATurn() {
-        for kind in [SessionLinkEvent.Kind.turnEnded, .lineEnded, .message, .request] {
-            var notices = TerminalSessionNotices()
+        for kind in [SessionToolEvent.Kind.turnEnded, .lineEnded, .message, .request] {
+            var notices = SessionToolNotices()
             notices.receive(Self.event(kind, "News."), from: "s1", headline: "s1:")
             let prompt = notices.beginTelling()
             #expect(prompt?.contains("s1:\nNews.") == true, "\(kind)")
@@ -25,7 +24,7 @@ struct TerminalSessionNoticesTests {
 
         // What only the user can do is told with the next notice, and alone
         // starts nothing.
-        var notices = TerminalSessionNotices()
+        var notices = SessionToolNotices()
         notices.receive(Self.event(.request, "A consent.", request: "a", needsUser: true), from: "s1", headline: "s1:")
         notices.sessionDidClose("s2", headline: "s2:")
         var prompt = notices.beginTelling()
@@ -39,7 +38,7 @@ struct TerminalSessionNoticesTests {
 
     @Test
     func aNoticeThatIsOverIsNotTold() {
-        var notices = TerminalSessionNotices()
+        var notices = SessionToolNotices()
         notices.receive(Self.event(.request, "First question.", request: "a"), from: "s1", headline: "s1:")
         notices.receive(Self.event(.request, "Second question.", request: "b"), from: "s1", headline: "s1:")
         notices.receive(Self.event(.requestEnded, "", request: "a"), from: "s1", headline: "s1:")
@@ -65,8 +64,8 @@ struct TerminalSessionNoticesTests {
 
     @Test
     func theWorkOfTheUserInTheOtherTabIsNoNotice() {
-        var notices = TerminalSessionNotices()
-        for kind in [SessionLinkEvent.Kind.turnEnded, .message, .request] {
+        var notices = SessionToolNotices()
+        for kind in [SessionToolEvent.Kind.turnEnded, .message, .request] {
             let event = Self.event(kind, "Of the user.", isWorkOfController: false)
             #expect(!event.isNotice && !event.startsTurn)
             notices.receive(event, from: "s1", headline: "s1:")
@@ -76,13 +75,13 @@ struct TerminalSessionNoticesTests {
     }
 
     private static func event(
-        _ kind: SessionLinkEvent.Kind,
+        _ kind: SessionToolEvent.Kind,
         _ text: String,
         request: String? = nil,
         needsUser: Bool = false,
         isWorkOfController: Bool = true
-    ) -> SessionLinkEvent {
-        SessionLinkEvent(
+    ) -> SessionToolEvent {
+        SessionToolEvent(
             kind: kind,
             label: "news",
             text: text,

@@ -2428,10 +2428,11 @@ The tools are the **Sessions** group. It is off until you select it:
 - for the current session: open `/tools`, tick **Sessions**, and confirm;
 - for an agent: add **Sessions** to its tools in `zen --setup` > **Agents**.
 
-No recommended profile selects it. `/tools all` selects it too. The group exists
-only in the interactive terminal chat: not with `-p`, `-f`, `--jsonl`, `--acp`,
-or `--telegram`, and not in a session that another one opened. The macOS app has
-[Live](app.md#live) instead.
+No recommended profile selects it. `/tools all` selects it too. In the terminal
+the group exists only in the interactive chat: not with `-p`, `-f`, `--jsonl`,
+`--acp`, or `--telegram`, and not in a session that another one opened. In the
+macOS app every session can select it (see
+[Sessions That Guide Others](app.md#sessions-that-guide-others)).
 
 ### Ask for it
 
@@ -2486,7 +2487,9 @@ waits.
 
 The agent can answer other questions and menus of a running turn, also of a turn
 you started. It is told to answer only with what you already decided, and to ask
-you otherwise.
+you otherwise. A plain prompt of the agent answers a Goal or a Planner question
+in a tab only when the last turn there was of the agent; otherwise it does not
+run, the tab says so, and the agent is told.
 
 ### Notices and tokens
 

@@ -50,7 +50,7 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         let id: String
         let cwd: URL
         let cacheKey: String?
-        let dynamicContext: String?
+        var dynamicContext: String?
         var systemPrompt: String?
         var history: [AgentRuntimeMessage]
         var allowedToolNames: Set<String>?
@@ -167,11 +167,33 @@ public actor RealtimeGenerationClient: LeasedSessionRuntimeBackend {
         thinkingSelection: AgentThinkingSelection?,
         preserveThinking: Bool
     ) {
+        updateSessionOptions(
+            id: id,
+            systemPrompt: systemPrompt,
+            dynamicContext: sessions[id]?.dynamicContext,
+            allowedToolNames: allowedToolNames,
+            thinkingSelection: thinkingSelection,
+            preserveThinking: preserveThinking
+        )
+    }
+
+    /// Also replaces the context that goes with the system prompt. Another
+    /// backend starts a new session for that, which here would close the voice.
+    func updateSessionOptions(
+        id: String,
+        systemPrompt: String?,
+        dynamicContext: String?,
+        allowedToolNames: Set<String>?,
+        thinkingSelection: AgentThinkingSelection?,
+        preserveThinking: Bool
+    ) {
         guard let lease = sessionLease(for: id), var session = sessions[id] else { return }
         let mayChangeFingerprint = session.systemPrompt?.nilIfBlank != systemPrompt?.nilIfBlank
+            || session.dynamicContext?.nilIfBlank != dynamicContext?.nilIfBlank
             || session.allowedToolNames != allowedToolNames
             || dialect.thinkingLevel(for: session.thinkingSelection) != dialect.thinkingLevel(for: thinkingSelection)
         session.systemPrompt = systemPrompt
+        session.dynamicContext = dynamicContext
         session.allowedToolNames = allowedToolNames
         session.thinkingSelection = thinkingSelection
         session.preserveThinking = preserveThinking

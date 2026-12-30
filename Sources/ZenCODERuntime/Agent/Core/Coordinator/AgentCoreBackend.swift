@@ -193,7 +193,16 @@ public actor AgentCoreBackend {
         sessions[id] = seed
 
         if let backend = activeBackend {
-            if dynamicContextChanged {
+            if let live = backend as? RealtimeGenerationClient {
+                await live.updateSessionOptions(
+                    id: id,
+                    systemPrompt: systemPrompt,
+                    dynamicContext: seed.dynamicContext,
+                    allowedToolNames: allowedToolNames,
+                    thinkingSelection: thinkingSelection,
+                    preserveThinking: preserveThinking
+                )
+            } else if dynamicContextChanged {
                 await createSession(id, from: seed, on: backend)
             } else {
                 await backend.updateSessionOptions(

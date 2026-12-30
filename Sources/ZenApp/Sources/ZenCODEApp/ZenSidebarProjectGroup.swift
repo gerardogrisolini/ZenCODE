@@ -21,9 +21,8 @@ import ZenCODECore
 /// saved sessions.
 struct ZenSidebarProjectGroup: View {
     let window: ZenWorkspaceWindow
-    let live: ZenLiveController
     let project: ZenSidebarProject
-    /// The session on screen; `nil` when there is none, or it is Live.
+    /// The selected session of the window.
     let session: ZenWindowSession?
     /// The filter is not blank.
     let isFiltering: Bool
@@ -46,7 +45,6 @@ struct ZenSidebarProjectGroup: View {
                 let title = openSession.sessionTitle ?? "New session"
                 ZenOpenSessionRow(
                     session: openSession,
-                    live: live,
                     title: title,
                     worktreeName: window.worktreeName(of: openSession),
                     showsIdentifier: openSession.sessionTitle == nil || (sessionsByTitle[title]?.count ?? 0) > 1,
@@ -274,11 +272,11 @@ struct ZenSidebarProjectGroup: View {
 
 /// One session of a system window, identified independently of its title.
 /// The current session shows a checkmark; every other one shows a button that
-/// closes it with `/exit`, disabled while the session would refuse the line. A
-/// session that Live guides says so, and one in a ZenCODE worktree names it.
+/// closes it with `/exit`, disabled while the session would refuse the line.
+/// A session that another one guides says which, one off screen where live
+/// voice listens says so, and one in a ZenCODE worktree names it.
 private struct ZenOpenSessionRow: View {
     let session: ZenWindowSession
-    let live: ZenLiveController
     let title: String
     /// The worktree the session works in; `nil` when it is in none.
     let worktreeName: String?
@@ -318,12 +316,16 @@ private struct ZenOpenSessionRow: View {
             }
             .buttonStyle(.plain)
             .help(title)
-            if live.guidedSessionIDs.contains(session.id) {
-                Image(systemName: "waveform")
+            if let guide = session.guidingSession {
+                let help = "Guided by \(Self.name(of: guide))"
+                Image(systemName: "link")
                     .font(ZenFonts.glyph)
                     .foregroundStyle(palette.textMuted)
-                    .accessibilityLabel("Guided by Live")
-                    .help("Guided by Live")
+                    .accessibilityLabel(help)
+                    .help(help)
+            }
+            if !isCurrent {
+                ZenSessionVoiceMark(session: session)
             }
             if isCurrent {
                 Image(systemName: "checkmark")
@@ -342,9 +344,22 @@ private struct ZenOpenSessionRow: View {
     private var detail: String? {
         let parts = [
             worktreeName.map { "Worktree \($0)" },
-            showsIdentifier ? "Session \(String(session.id.uuidString.prefix(8)))" : nil
+            showsIdentifier ? Self.identifier(of: session) : nil
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func identifier(of session: ZenWindowSession) -> String {
+        "Session \(String(session.id.uuidString.prefix(8)))"
+    }
+
+    /// `session` as a tooltip names it: its title, else what the row of an
+    /// untitled session reads.
+    private static func name(of session: ZenWindowSession) -> String {
+        if let title = session.sessionTitle {
+            return "“\(title)”"
+        }
+        return "“New session” (\(identifier(of: session)))"
     }
 
     /// Closes the session with `/exit`. The session is not the one on show, so
@@ -368,8 +383,32 @@ private struct ZenOpenSessionRow: View {
     }
 }
 
+/// In the row of a session live voice follows, paused or not: the symbol of
+/// the status bar. A view of its own, so the changes of the voice run its body
+/// alone, not the sidebar's.
+private struct ZenSessionVoiceMark: View {
+    let session: ZenWindowSession
+
+    @Environment(\.zenPalette) private var palette
+
+    var body: some View {
+        if session.hasLiveVoice,
+           let indicator = ZenStatusFormatting.fragments(for: ZenStatusBarState(voice: session.voiceState))
+               .lazy.compactMap(\.voiceIndicator).first {
+            let help = indicator == .paused
+                ? "Live voice is paused in this session"
+                : "Live voice listens in this session"
+            Image(systemName: indicator.symbolName)
+                .font(ZenFonts.glyph)
+                .foregroundStyle(indicator.style == .voiceActive ? palette.statusActive : palette.statusInactive)
+                .accessibilityLabel(help)
+                .help(help)
+        }
+    }
+}
+
 /// At the end of a session's row: it waits for the operator, or works.
-struct ZenSessionActivityMark: View {
+private struct ZenSessionActivityMark: View {
     let session: ZenWindowSession
 
     @Environment(\.zenPalette) private var palette

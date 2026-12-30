@@ -72,7 +72,7 @@ public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
     public let id: UUID = UUID()
     public let text: String
     /// Who sent it: it runs as theirs.
-    let origin: ZenLineOrigin
+    var origin: ZenLineOrigin
 
     init(text: String, origin: ZenLineOrigin) {
         self.text = text

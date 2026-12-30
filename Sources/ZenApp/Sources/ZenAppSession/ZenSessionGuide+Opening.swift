@@ -1,8 +1,8 @@
 //
-//  ZenLiveSessionTools+Opening.swift
+//  ZenSessionGuide+Opening.swift
 //  ZenApp
 //
-//  Created by Gerardo Grisolini on 27/12/26.
+//  Created by Gerardo Grisolini on 30/12/26.
 //
 //  `sessions.open`: the project, agent, and model a call names, checked
 //  before anything opens, and an opening that may outlast its call.
@@ -11,12 +11,10 @@
 import Foundation
 import ZenCODECore
 
-extension ZenLiveSessionTools {
-    /// A session that Live opens.
+extension ZenSessionGuide {
+    /// A session that this one opens.
     final class Opening {
         let project: String
-        /// The Live session that asked for it.
-        let liveSessionID: UUID?
         /// `nil` while it opens.
         var result: Result<String, any Error>?
         /// Its call was answered while it was opening.
@@ -27,9 +25,8 @@ extension ZenLiveSessionTools {
             if case let .failure(error) = result { error.localizedDescription } else { nil }
         }
 
-        init(project: String, liveSessionID: UUID?) {
+        init(project: String) {
             self.project = project
-            self.liveSessionID = liveSessionID
         }
     }
 
@@ -40,7 +37,7 @@ extension ZenLiveSessionTools {
 
     /// The folders a session can open in.
     var projects: [URL] {
-        window?.projectWorkspaces ?? runtime?.projects.projects ?? []
+        window?.projectWorkspaces ?? []
     }
 
     /// The name of `workspace`, with its path when another project has it too.
@@ -51,12 +48,11 @@ extension ZenLiveSessionTools {
     // MARK: - Opening
 
     private static let windowClosed = SessionToolError(
-        "The window of the app is closed, so no session can open until the user opens it."
+        "The window of the app is closing, so no session can open."
     )
 
     func open(_ arguments: SessionToolArguments) async throws -> String {
         guard let runtime, window != nil else { throw Self.windowClosed }
-        let liveSessionID = runtime.live.session?.id
         let workspace = try SessionToolTargets.project(named: arguments.requiredText("project"), among: projects)
         let line = try arguments.text("prompt").map(SessionToolPrompt.line(for:))
         let selection = try await SessionToolTargets.selection(
@@ -64,10 +60,10 @@ extension ZenLiveSessionTools {
             model: arguments.text("model"),
             in: runtime.sessionHost.environment
         )
-        guard runtime.live.session?.id == liveSessionID else { throw Self.notRunning }
         guard let window else { throw Self.windowClosed }
-
-        let opening = Opening(project: projectLabel(workspace), liveSessionID: liveSessionID)
+        // From here on it counts as guiding: no other session can guide it.
+        try requireOwnLead()
+        let opening = Opening(project: projectLabel(workspace))
         openings.append(opening)
         let (ended, end) = AsyncStream<Never>.makeStream()
         // On its own: neither the end of the call nor its cancellation stops it.
@@ -78,7 +74,7 @@ extension ZenLiveSessionTools {
                     agent: selection.agent,
                     modelID: selection.modelID
                 )
-                opening.result = Result { try didOpen(session, line: line, for: liveSessionID) }
+                opening.result = Result { try didOpen(session, line: line) }
             } catch {
                 let reason = SessionToolQuote.line(ZenWorkspaceWindow.describe(error), limit: 300)
                 opening.result = .failure(SessionToolError(
@@ -87,7 +83,7 @@ extension ZenLiveSessionTools {
             }
             end.finish()
             if opening.outlastsCall {
-                self.runtime?.live.notices.openingDidEnd(opening)
+                didEnd(opening)
             }
         }
         let limit = Task {
@@ -106,14 +102,15 @@ extension ZenLiveSessionTools {
         return try result.get()
     }
 
-    /// Sends the first prompt to the session that opened; `nil` when the window
-    /// closed meanwhile. A session that opens once the Live session
-    /// `liveSessionID` ended stays as it is.
-    private func didOpen(_ session: ZenWindowSession?, line: String?, for liveSessionID: UUID?) throws -> String {
+    /// Guides the session that opened and sends it the first prompt; `nil` when
+    /// the window closed meanwhile. The session stays as it is once this one
+    /// closed or lost the tools.
+    private func didOpen(_ session: ZenWindowSession?, line: String?) throws -> String {
         guard let session else { throw Self.windowClosed }
-        guard let live = runtime?.live, live.session?.id == liveSessionID else { throw Self.notRunning }
-        live.guide(session)
-        live.notices.sessionDidOpen(session)
+        guard let own = self.session, !own.isClosed else { throw Self.closed }
+        guard own.hasSessionTools else { throw Self.toolsOff }
+        try requireGuidable(session)
+        guide(session, isNew: true)
         // Submitted before the headline, which then says what it does.
         let prompt = Result { try line.map { try submit($0, to: session) } }
         let opened = "Opened \(headline(of: session))"
@@ -124,19 +121,29 @@ extension ZenLiveSessionTools {
         }
     }
 
-    /// What `sessions.list` says of the openings no call told the end of: those
-    /// that still go on and, once, those that failed. A notice tells the failure
-    /// too, unless the list does it first.
-    func takeOpeningNews() -> [String] {
-        openings.removeAll { $0.liveSessionID != runtime?.live.session?.id }
-        let news = openings.compactMap { opening in
-            switch opening.result {
-            case nil: "Still opening: a session in \(opening.project)."
-            case let .failure(error): error.localizedDescription
-            case .success: nil
-            }
+    /// `opening` ended after its call was answered: a failure shows, and is told
+    /// by a notice, unless `sessions.list` tells it first.
+    private func didEnd(_ opening: Opening) {
+        guard let failure = opening.failure, let session, !session.isClosed, session.hasSessionTools else {
+            openings.removeAll { $0 === opening }
+            return
         }
-        openings.removeAll { $0.result != nil }
-        return news
+        session.appendLocalNow(.local(text: failure, isFailure: true))
+        startTurn()
+    }
+
+    /// What `sessions.list` says of the openings: those that go on and, once,
+    /// those that failed after their call.
+    func takeOpeningNews() -> [String] {
+        openings.filter { $0.result == nil }.map { "Still opening: a session in \($0.project)." }
+            + takeFailedOpenings().compactMap(\.failure)
+    }
+
+    /// The openings that failed after their call and that nothing told yet:
+    /// whoever takes them tells them.
+    func takeFailedOpenings() -> [Opening] {
+        let failed = openings.filter { $0.outlastsCall && $0.failure != nil }
+        openings.removeAll { $0.outlastsCall && $0.failure != nil }
+        return failed
     }
 }

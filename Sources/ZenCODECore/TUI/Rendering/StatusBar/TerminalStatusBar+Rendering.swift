@@ -365,8 +365,8 @@ extension TerminalStatusBar {
         return texts.joined(separator: StatusLine.separator)
     }
 
-    /// The mark of a terminal that another session guides, the app's `waveform`
-    /// beside a session that Live guides.
+    /// The mark of a terminal that another session guides, the `link` symbol that
+    /// the app shows beside a guided session.
     static let guidedGlyph = "🔗"
 
     /// The microphone with U+20E0 COMBINING ENCLOSING CIRCLE BACKSLASH: the

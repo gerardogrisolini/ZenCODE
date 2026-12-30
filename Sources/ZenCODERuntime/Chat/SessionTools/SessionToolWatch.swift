@@ -50,8 +50,6 @@ public struct SessionToolWatch: Sendable {
     private var requestIDs: Set<UUID> = []
     private var messageIDs: Set<UUID> = []
     private let start = Date()
-    /// The turn the guiding session stops: its end is no news.
-    private var stoppedTurnID: Int?
     private var userStoppedTurnID: Int?
 
     /// Starts from `snapshot`: the end of the turn it runs is news.
@@ -62,13 +60,6 @@ public struct SessionToolWatch: Sendable {
             endedTurnID = snapshot.turn.isGenerating ? turnID - 1 : turnID
         }
         requestIDs = Set(snapshot.pendingRequests.map(\.id))
-    }
-
-    /// The guiding session is about to stop the turn that `snapshot` shows.
-    public mutating func controllerStopsTurn(of snapshot: ChatSessionSnapshot?) {
-        if let turn = snapshot?.turn, turn.isGenerating {
-            stoppedTurnID = turn.turnID
-        }
     }
 
     /// The user is about to stop the turn that `snapshot` shows.
@@ -85,7 +76,6 @@ public struct SessionToolWatch: Sendable {
             // A new session in the slot numbers its turns from 1.
             epoch = snapshot.epoch
             endedTurnID = 0
-            stoppedTurnID = nil
             userStoppedTurnID = nil
         }
         var news: [News] = []
@@ -94,8 +84,7 @@ public struct SessionToolWatch: Sendable {
             let ended = snapshot.turn.isGenerating ? turnID - 1 : turnID
             if ended > endedTurnID {
                 endedTurnID = ended
-                if let end = SessionToolTurnEnd(of: ended, in: snapshot, isStoppedByUser: ended == userStoppedTurnID),
-                   ended != stoppedTurnID || end.outcome?.status == .completed {
+                if let end = SessionToolTurnEnd(of: ended, in: snapshot, isStoppedByUser: ended == userStoppedTurnID) {
                     news.append(.turnEnded(end))
                 }
             }

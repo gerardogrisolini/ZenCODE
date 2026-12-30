@@ -20,12 +20,12 @@ package final class SessionLinkPeer: Sendable {
     /// The news of the peer, in order, for one reader only. Those that come
     /// before it reads wait for it, up to the latest ``eventCapacity``. It
     /// ends once the link is closed, by either side.
-    package let events: AsyncStream<SessionLinkEvent>
+    package let events: AsyncStream<SessionToolEvent>
 
     private let channel: any Channel
     private let calls: SessionLinkPendingCalls
 
-    init(channel: any Channel, calls: SessionLinkPendingCalls, events: AsyncStream<SessionLinkEvent>) {
+    init(channel: any Channel, calls: SessionLinkPendingCalls, events: AsyncStream<SessionToolEvent>) {
         self.channel = channel
         self.calls = calls
         self.events = events

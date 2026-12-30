@@ -25,7 +25,7 @@ import ZenCODECore
 ///
 /// `open` asks first whether there is anything to offer
 /// (``hasOfferableResumableTaskGraphs()``) and only then runs the offer as
-/// the window's line (``runResumableTaskGraphOffer()``), so the session
+/// the window's line (``startResumableTaskGraphOffer()``), so the session
 /// starts no turn meanwhile: as for a command waiting for an answer
 /// (`/models`), a typed prompt waits in ``queuedLines`` and
 /// runs once the offer ended, any other line runs beside it or is refused,
@@ -45,13 +45,25 @@ extension ZenWindowSession {
         return graphs.contains { $0.sessionID != sessionID }
     }
 
-    /// The offer, as the window's line: it asks until the operator resumes a
+    /// Starts the offer as the window's line. The session that opened this one
+    /// hears of its menus too, until it ends.
+    func startResumableTaskGraphOffer() {
+        isOfferingTaskGraphs = true
+        startExclusive(.app) { [weak self] _ in
+            await self?.runResumableTaskGraphOffer()
+            guard let self else { return }
+            isOfferingTaskGraphs = false
+            guidedBy?.startupDidEnd(of: self)
+        }
+    }
+
+    /// The offer, in that line: it asks until the operator resumes a
     /// graph, starts fresh, or cancels, or nothing is left to offer, then
     /// presents its notices (the deletions, the failed resumptions, the
     /// resumption) on the session, so they show in the transcript as every
     /// session notice, only while the window is open and still shows the
     /// incarnation that asked.
-    func runResumableTaskGraphOffer() async {
+    private func runResumableTaskGraphOffer() async {
         let incarnation = current
         let outcome = await incarnation.controller.offerResumableTaskGraphs()
         guard !isClosed, current.epoch == incarnation.epoch, !outcome.notices.isEmpty else { return }

@@ -148,7 +148,7 @@ private final class SessionLinkListener: Sendable {
         let calls = SessionLinkPendingCalls()
         // Of the connection, so no event is lost before the peer is taken.
         let (events, news) = AsyncStream.makeStream(
-            of: SessionLinkEvent.self,
+            of: SessionToolEvent.self,
             bufferingPolicy: .bufferingNewest(SessionLinkPeer.eventCapacity)
         )
         try SessionLinkChannel.configure(channel) { [weak self] message in
@@ -180,7 +180,7 @@ private final class SessionLinkListener: Sendable {
         _ channel: any Channel,
         version: Int,
         calls: SessionLinkPendingCalls,
-        events: AsyncStream<SessionLinkEvent>
+        events: AsyncStream<SessionToolEvent>
     ) {
         // Only the first greeting of a connection that is still open counts.
         guard state.withLock({ $0.candidates.removeValue(forKey: ObjectIdentifier(channel)) }) != nil else {

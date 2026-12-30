@@ -108,8 +108,17 @@ public struct ChatSlotDescriptor: Sendable {
     /// orchestrator, so a model, agent, or thinking change in the slot never
     /// interrupts the sessions of another slot. The host shuts it down, keeping
     /// the external tools, when the slot closes. See
-    /// ``ChatSessionHost/runner(in:)``. `false` by default.
-    public var usesDedicatedRunner: Bool
+    /// ``ChatSessionHost/runner(in:)``. `false` by default, and always `true`
+    /// with a ``sessionToolHost``.
+    public var usesDedicatedRunner: Bool {
+        get { asksDedicatedRunner || sessionToolHost != nil }
+        set { asksDedicatedRunner = newValue }
+    }
+    private var asksDedicatedRunner: Bool
+    /// Who runs the `sessions.*` tools of the sessions of the slot, whose
+    /// dedicated runner is built with it; `nil`, the default, leaves them the
+    /// host of ``ChatSessionHost/runner``, if it has one.
+    public var sessionToolHost: SessionToolHost?
     /// Whether what is asked on ``ChatSlotInteraction/host(_:)`` is also
     /// published in the snapshot, where a `sessions.*` call reads it and may
     /// answer: every incarnation gets a ``ChatPendingRequestHost`` that asks
@@ -134,7 +143,8 @@ public struct ChatSlotDescriptor: Sendable {
         publishesState: Bool = true,
         sessionIDPrefix: String = ChatSlotDescriptor.defaultSessionIDPrefix,
         keepsSelectionOnNewSession: Bool = false,
-        usesDedicatedRunner: Bool = false
+        usesDedicatedRunner: Bool = false,
+        sessionToolHost: SessionToolHost? = nil
     ) {
         self.identity = identity
         self.workingDirectory = workingDirectory
@@ -149,7 +159,8 @@ public struct ChatSlotDescriptor: Sendable {
         self.publishesState = publishesState
         self.sessionIDPrefix = sessionIDPrefix
         self.keepsSelectionOnNewSession = keepsSelectionOnNewSession
-        self.usesDedicatedRunner = usesDedicatedRunner
+        asksDedicatedRunner = usesDedicatedRunner
+        self.sessionToolHost = sessionToolHost
     }
 }
 

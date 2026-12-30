@@ -42,14 +42,13 @@ extension ZenWindowSession {
         }
     }
 
-    /// The stop of Live: ends the turn at once with
+    /// The stop of `sessions.stop`: ends the turn at once with
     /// ``ZenStopChoice/includingSubAgents``, without ``stopQuestion``, which goes
     /// if it is on screen, and returns once it did. The queue is kept. Without a
     /// turn it ends the line that runs, if any, and leaves the sub-agents and
     /// their requests alone.
     func stopWithoutAsking() async -> SessionToolStop {
         guard !isClosed else { return .nothing }
-        lines.exclusive?.isStoppedByLive = true
         guard let target = stopTarget else { return await stopLineAlone() }
         dismissStopQuestion()
         let request = ZenStopRequest(
@@ -226,7 +225,7 @@ extension ZenWindowSession {
             promptID = adoptedPromptID
         }
         if byUser, promptID != nil {
-            runtime?.live.notices.userStopsTurn(of: self)
+            guidedBy?.userStopsTurn(of: self)
         }
         if await ZenWindowSteps.stopTurn(promptID, choice: choice, in: sessionHost, slotID: slotID) {
             line?.cancel()

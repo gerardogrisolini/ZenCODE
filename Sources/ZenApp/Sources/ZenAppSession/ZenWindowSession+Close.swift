@@ -20,13 +20,8 @@ extension ZenWindowSession {
     /// and refuses the open requests before it suspends; the task-graph
     /// observer is stopped; then the window's tasks are cancelled and the
     /// runtime forgets the window, whose voice goes to another one.
-    /// Closing the Live session stops Live (``ZenLiveController/stop()``).
     public func close() async {
         guard !isClosed else { return }
-        guard !isLive else {
-            await runtime?.live.stop()
-            return
-        }
         runtime?.windowDidStartClosing()
         let detach = closeAtOnce()
         await ZenWindowSteps.close(sessionHost, slotID: slotID, voiceHost: voiceHost)
@@ -48,13 +43,15 @@ extension ZenWindowSession {
 
     /// The steps ``close()`` and ``markClosed()`` take at once, in this order
     /// and before anything suspends: the window is closed, so it writes
-    /// nothing from now on; Live no longer guides it; its queue is dropped; the
-    /// indicator of a sidebar load is cleared; and its shared-chat observation
-    /// is stopped. Returns the observation's detach.
+    /// nothing from now on; no session guides it any more, nor does it guide
+    /// others; its queue is dropped; the indicator of a sidebar load is
+    /// cleared; and its shared-chat observation is stopped. Returns the
+    /// observation's detach.
     @discardableResult
     private func closeAtOnce() -> Task<Void, Never>? {
         isClosed = true
-        runtime?.live.sessionDidClose(self)
+        guidedBy?.sessionDidClose(self)
+        guide.release()
         queuedLines = []
         dismissStopQuestion()
         clearSavedSessionLoad()

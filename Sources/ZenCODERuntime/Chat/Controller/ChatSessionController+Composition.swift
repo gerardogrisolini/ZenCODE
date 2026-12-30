@@ -156,6 +156,13 @@ extension ChatSessionController {
         )
     }
 
+    /// Whether the model of the session can call the `sessions.*` tools now:
+    /// its runner has a host for them and the selection includes their group.
+    public var offersSessionTools: Bool {
+        managementRuntime?.sessionToolDescriptors.isEmpty == false
+            && selection.toolKeys.contains(TerminalToolSelectionCatalog.sessionsKey)
+    }
+
     /// The instructions of the host of the `sessions.*` tools
     /// (``ChatSessionManagementRuntime/sessionToolInstructions``) when
     /// `allowedToolNames` allows one of those tools; `nil` otherwise.

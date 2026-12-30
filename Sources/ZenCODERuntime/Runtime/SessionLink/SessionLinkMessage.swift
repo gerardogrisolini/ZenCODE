@@ -19,7 +19,7 @@ enum SessionLinkMessage: Sendable, Equatable {
     case cancel(id: Int)
     case result(id: Int, text: String, isError: Bool)
     /// News of the peer, to the controller.
-    case event(SessionLinkEvent)
+    case event(SessionToolEvent)
 
     static let version = 1
     /// The most bytes of JSON in a frame, in each direction.
@@ -42,7 +42,7 @@ enum SessionLinkMessage: Sendable, Equatable {
         var arguments: JSONValue?
         var text: String?
         var isError: Bool?
-        var event: SessionLinkEvent?
+        var event: SessionToolEvent?
     }
 
     /// The message in the JSON of a frame; `nil` for a `type` this version does

@@ -57,7 +57,7 @@ and a profile can have any name in any role.
 | --- | --- |
 | `developer` | The default agent: used when no agent is chosen at launch (`--agent`), picked among the profiles associated with the project (see **Default developer** below). Setup always keeps a profile with this role |
 | `builder` | It can use `/feature` and receives the intrinsic feature-management tools. A coordinator with the `sub-agents` tool can also delegate the construction of a missing tool to it, and the generated feature it builds is exposed to the delegating session (see [Tool Authority](#tool-authority) and [builder.md](builder.md#autonomous-feature-development)) |
-| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Assistant` profile (see [Recommended Profiles](#recommended-profiles)), which [Live](app.md#live) in the macOS app finds as the system profile of this role, and the neutral role for custom agents that fit no other role |
+| `generic` | No runtime effect beyond the profile's own configuration. It is the role of the recommended `Assistant` profile (see [Recommended Profiles](#recommended-profiles)) and the neutral role for custom agents that fit no other role |
 | `planner` | `/plan` delegates to it; its catalog-owned core tools are forced read-only, whatever `readOnly` says |
 | `reviewer` | `/review` delegates to it |
 | `reporter` | No runtime effect beyond the profile's own configuration |
@@ -292,7 +292,8 @@ Sharing alone does not authorize an action.
   Tester has validated it. Its sub-agents work in its working directory or in a
   folder inside it, so work on another project needs a session started in that
   folder or in a folder that contains it. To work on several projects at once,
-  use [Live](app.md#live) in the macOS app.
+  select the **Sessions** tool group: the Assistant then opens sessions there and
+  guides them (see [Tool Groups](#tool-groups)).
 - **Live voice (recommended).** For the best experience with this profile, use
   a live voice model: ask it by speaking instead of typing, and hear the answer
   while it is produced. Live voice starts by itself when the session model is a
@@ -357,10 +358,11 @@ tools, with which the agent opens and guides other sessions. No recommended
 profile selects it: add it to a profile in `zen --setup` > **Agents**, or
 select it with `/tools`. It exists only where the sessions are hosted: in the
 interactive terminal chat (see
-[Sessions in Other Tabs](zen.md#sessions-in-other-tabs)), and in
-[Live](app.md#live) in the macOS app, which always has it. Elsewhere a profile
-that names it gets no tool from it. Delegated sub-agents never have these
-tools.
+[Sessions in Other Tabs](zen.md#sessions-in-other-tabs)) and in the sessions of
+the macOS app (see
+[Sessions That Guide Others](app.md#sessions-that-guide-others)). Elsewhere a
+profile that names it gets no tool from it. Delegated sub-agents never have
+these tools.
 
 The `search` group holds `search.glob`, `search.grep`, and `search.locate`. It
 is a core group, like `files` and `text`: the tools run inside `zen` on macOS

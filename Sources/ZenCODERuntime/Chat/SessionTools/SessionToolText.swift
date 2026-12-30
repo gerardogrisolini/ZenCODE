@@ -55,6 +55,29 @@ public struct SessionToolFacts: Sendable {
         self.messages = messages
         self.participants = participants
     }
+
+    /// The last two messages the session showed after its last turn, quoted, as
+    /// far as the log has them: a channel may write the closing notices of a
+    /// command by itself, so the log misses those.
+    package static func notes(in log: [ChatTurnEntry]) -> [String] {
+        var notes: [String] = []
+        for entry in log.reversed() {
+            guard notes.count < 2 else { break }
+            let text: String?
+            switch entry.kind {
+            case let .notice(notice): text = ChatSessionNoticeText.text(for: notice)
+            case let .workflowNotice(notice): text = ChatSessionNoticeText.text(for: notice)
+            case let .turnPhase(.ended(outcome)): text = outcome.status == .failed ? outcome.message : nil
+            case .turnPhase, .contextCompaction, .fileArtifacts: text = nil
+            case .userPrompt, .assistantText, .thought, .toolCallStarted, .toolCallCompleted:
+                return notes.reversed()
+            }
+            if let text {
+                notes.append(SessionToolQuote.line(text, limit: 240))
+            }
+        }
+        return notes.reversed()
+    }
 }
 
 /// The text the `sessions.*` tools write about a session.
@@ -117,16 +140,15 @@ public enum SessionToolText {
     }
 
     /// A request and its options, in about `length` characters; one that the
-    /// tools cannot answer has no id and no options, and ends with `userOnly`,
-    /// by default what `surface` says of it.
+    /// tools cannot answer has no id and no options, and ends with what
+    /// `surface` says of it.
     public static func description(
         of request: ChatPendingRequest,
         isUserOnly: Bool,
         length: Int,
-        surface: SessionToolSurface,
-        userOnly: String? = nil
+        surface: SessionToolSurface
     ) -> String {
-        let userOnly = userOnly ?? surface.userOnlyRequestText
+        let userOnly = surface.userOnlyRequestText
         let id = shortID(of: request)
         switch request.kind {
         case let .chooseOne(title, _, _) where isUserOnly, let .chooseMany(title, _, _) where isUserOnly,

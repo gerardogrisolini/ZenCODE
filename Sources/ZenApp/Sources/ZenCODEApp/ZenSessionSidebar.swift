@@ -4,9 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The sidebar of the window: Live, when the app has a live model, then one
-//  group per project, with its open and saved sessions, and Add Project and
-//  Save in the sidebar's part of the toolbar.
+//  The sidebar of the window: one group per project, with its open and saved
+//  sessions, and Add Project and Save in the sidebar's part of the toolbar.
 //
 
 import Foundation
@@ -15,7 +14,7 @@ import ZenAppSession
 import ZenAppTheme
 import ZenCODECore
 
-/// The projects of the window and their sessions, under the Live row.
+/// The projects of the window and their sessions.
 struct ZenSessionSidebar: View {
     let runtime: ZenAppRuntime
     let window: ZenWorkspaceWindow
@@ -45,16 +44,11 @@ struct ZenSessionSidebar: View {
             uniquingKeysWith: { $0.union($1) }
         )
         List {
-            // The filter is of the sessions: it never hides Live.
-            if !runtime.liveModels.models.isEmpty || runtime.live.isActive {
-                ZenLiveSidebarRow(window: window, live: runtime.live, liveModels: runtime.liveModels)
-            }
             ForEach(projects) { project in
                 ZenSidebarProjectGroup(
                     window: window,
-                    live: runtime.live,
                     project: project,
-                    session: window.isShowingLive ? nil : session,
+                    session: session,
                     isFiltering: isFiltering,
                     isExpanded: isExpanded(project, isFiltering: isFiltering),
                     selection: $selection,
@@ -180,8 +174,7 @@ struct ZenSessionSidebar: View {
 
     /// Add Project and Save, as icons in the sidebar's part of the toolbar:
     /// they hide with the sidebar, and the last one moves to the overflow menu
-    /// of a narrow one. New sessions open from the + of a project. Save is of
-    /// the session on screen, and Live is not saved.
+    /// of a narrow one. New sessions open from the + of a project.
     @ToolbarContentBuilder
     private var actions: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -198,7 +191,7 @@ struct ZenSessionSidebar: View {
                 Label("Save", systemImage: "square.and.arrow.down")
             }
             .help("Save the current session (/sessions save)")
-            .disabled(window.isShowingLive || session?.canManageSessions != true)
+            .disabled(session?.canManageSessions != true)
         }
     }
 

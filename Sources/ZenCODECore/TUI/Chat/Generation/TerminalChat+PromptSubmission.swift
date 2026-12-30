@@ -64,6 +64,16 @@ extension TerminalChat {
             break
         }
 
+        // A question that the user's own work asked is theirs to answer: a
+        // plain prompt of another session does not run then.
+        if origin == .link, Self.commandToken(from: prompt) == nil,
+           sessionLink?.news?.isTurnOfController != true,
+           await chatSession.awaitsReply() {
+            await writeFailureMessage(SessionToolReply.waitsForUserReplyText + "\n")
+            sessionLink?.news?.lineDidNotRun(SessionToolReply.waitsForUserReplyText)
+            return .continueChat
+        }
+
         // A plain message answers the conversation that explicitly waits for
         // the operator (the Goal of `/plan approve`, a Planner question, a
         // `/goal` workflow question). It sits after live mention routing and

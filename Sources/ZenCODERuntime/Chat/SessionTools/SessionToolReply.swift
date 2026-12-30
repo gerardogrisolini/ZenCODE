@@ -40,6 +40,8 @@ public enum SessionToolReply {
     /// - Parameters:
     ///   - project: The label of its project (``SessionToolTargets``).
     ///   - isShownOnScreen: Only for a host that shows one session at a time.
+    ///   - guidance: Who guides it, or that it guides others, in a few words;
+    ///     only for a host whose sessions can be guided by more than one.
     public static func headline(
         id: String,
         project: String,
@@ -51,7 +53,8 @@ public enum SessionToolReply {
         subAgentCount: Int,
         queuedCount: Int,
         isDrivenFromTelegram: Bool,
-        isShownOnScreen: Bool = false
+        isShownOnScreen: Bool = false,
+        guidance: String? = nil
     ) -> String {
         var parts = ["\(id): project \(project)"]
         parts.append(title.map { "title \(SessionToolQuote.line($0, limit: 80))" } ?? "no title yet")
@@ -76,10 +79,19 @@ public enum SessionToolReply {
         if isShownOnScreen {
             parts.append("shown on screen")
         }
+        if let guidance {
+            parts.append(guidance)
+        }
         return parts.joined(separator: ", ") + "."
     }
 
     // MARK: - Prompts
+
+    /// Why a plain prompt of another session does not run: it would answer a
+    /// question of the Goal or of the Planner that only the user may answer
+    /// (``SessionToolNews/isTurnOfController``).
+    public static let waitsForUserReplyText = "The session waits for the user's answer to its Goal or Planner, "
+        + "so a prompt from another session cannot run now. Ask the user to answer there."
 
     /// What became of the prompt `line` sent to the session `id`; throws when
     /// the session did not take it.

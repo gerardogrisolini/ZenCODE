@@ -51,16 +51,6 @@ public enum SessionToolNoticeText {
         return text
     }
 
-    /// The end of a turn in a few words.
-    public static func turnEndedLabel(_ end: SessionToolTurnEnd) -> String {
-        switch end.outcome?.status {
-        case .completed: "a turn completed"
-        case .cancelled: "a turn was stopped"
-        case .failed: "a turn failed"
-        case nil: "a turn ended early"
-        }
-    }
-
     // MARK: - Lines
 
     /// The `line` that the guiding session sent and that ended without a turn,
@@ -71,27 +61,29 @@ public enum SessionToolNoticeText {
         return "\(text) The session answered:\n\(SessionToolQuote.block(excerpt(of: answer)))"
     }
 
+    /// The `line` that the guiding session sent and that its user took out of
+    /// the queue.
+    public static func lineRemoved(_ line: String) -> String {
+        "The user removed from the queue the line \(SessionToolQuote.line(line, limit: 80)) that you sent, "
+            + "so it will not run."
+    }
+
     // MARK: - Requests
 
     /// A request that waits, and its options; see
-    /// ``SessionToolText/description(of:isUserOnly:length:surface:userOnly:)``.
+    /// ``SessionToolText/description(of:isUserOnly:length:surface:)``.
     public static func request(
         _ request: ChatPendingRequest,
         isUserOnly: Bool,
-        surface: SessionToolSurface,
-        userOnly: String? = nil
+        surface: SessionToolSurface
     ) -> String {
         "It waits for the user. " + SessionToolText.description(
             of: request,
             isUserOnly: isUserOnly,
             length: optionsLength,
-            surface: surface,
-            userOnly: userOnly
+            surface: surface
         )
     }
-
-    /// A request that waits in a few words.
-    public static let requestLabel = "it waits for the user"
 
     // MARK: - Messages
 
@@ -101,9 +93,19 @@ public enum SessionToolNoticeText {
             + "in its shared chat:\n\(SessionToolQuote.block(excerpt(of: message.text)))"
     }
 
-    /// A message in a few words.
-    public static func messageLabel(_ message: AgentSharedChat.Message) -> String {
-        "a message from \(SessionToolQuote.line(AgentSharedChat.displayName(for: message.sender), limit: 60))"
+    // MARK: - Screen
+
+    /// The line the user reads of what happened in a session,
+    /// `[project · title] label.`, on one line and without control characters.
+    public static func screenLine(project: String, title: String?, label: String) -> String {
+        let name = plain(project, limit: 40)
+        let title = title.map { " · \(plain($0, limit: 40))" } ?? ""
+        return "[\(name)\(title)] \(plain(label, limit: 120))."
+    }
+
+    /// `text` on one line, with nothing that a terminal would obey.
+    private static func plain(_ text: String, limit: Int) -> String {
+        String(SessionToolQuote.line(text, limit: limit).dropFirst().dropLast())
     }
 
     /// The start and the end of a long text: an answer says first what it did,

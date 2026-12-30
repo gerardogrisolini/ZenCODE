@@ -7,6 +7,7 @@
 //  How a turn step of a window ended.
 //
 
+import Foundation
 import ZenCODECore
 
 /// How a turn step ended.
@@ -20,4 +21,19 @@ enum ZenTurnOutcome: Sendable {
     case cancelledBeforeStart
     /// The turn failed or was cancelled while it ran.
     case failed(any Error)
+
+    /// The turn ran, to its end or not.
+    var didStart: Bool {
+        switch self {
+        case .finished, .failed: true
+        case .refused, .cancelledBeforeStart: false
+        }
+    }
+
+    /// Why a turn that ran did not complete; `nil` for any other.
+    var failure: (message: String, isCancellation: Bool)? {
+        guard case let .failed(error) = self else { return nil }
+        guard let failure = error as? ChatTurnFailure else { return (error.localizedDescription, false) }
+        return (failure.underlying.localizedDescription, failure.isCancellation)
+    }
 }

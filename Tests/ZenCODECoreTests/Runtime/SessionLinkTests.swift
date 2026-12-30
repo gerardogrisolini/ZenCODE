@@ -106,7 +106,7 @@ struct SessionLinkTests {
     func anEventWaitsForTheControllerToReadAndTheEventsEndWithTheLink() async throws {
         let (peer, client) = try await Self.link { _ in "" }
         defer { peer.close() }
-        let event = SessionLinkEvent(
+        let event = SessionToolEvent(
             kind: .request,
             title: "Fix the build",
             label: "it waits for the user",
@@ -119,7 +119,7 @@ struct SessionLinkTests {
         client.close()
         await peer.waitUntilClosed()
 
-        var events: [SessionLinkEvent] = []
+        var events: [SessionToolEvent] = []
         for await received in peer.events {
             events.append(received)
         }

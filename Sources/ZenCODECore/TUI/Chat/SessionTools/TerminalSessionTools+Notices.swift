@@ -12,27 +12,21 @@ import Foundation
 import ZenCODERuntime
 
 extension TerminalSessionTools {
-    /// What happens in this time goes in one turn.
-    private static let gatheringTime: Duration = .milliseconds(500)
-    /// After a spoken answer the user can start to speak again at once: the
-    /// notices wait this long more.
-    private static let voiceQuietTime: Duration = .seconds(1)
-
     /// Whether the model has the tools now: `/tools` and the agent decide.
     private var isGroupActive: Bool {
-        chat?.selectedToolKeys.contains(TerminalToolSelectionCatalog.sessionsKey) == true
+        chat?.chatSession.offersSessionTools == true
     }
 
     // MARK: - What happens
 
-    func tell(_ event: SessionLinkEvent, of session: Session) async {
+    func tell(_ event: SessionToolEvent, of session: Session) async {
         if isGroupActive {
             notices.receive(event, from: session.id, headline: session.headline)
             if event.startsTurn {
                 gather()
             }
         } else {
-            notices = TerminalSessionNotices()
+            notices = SessionToolNotices()
         }
         if event.isNotice {
             await show(event.label, of: session)
@@ -48,23 +42,15 @@ extension TerminalSessionTools {
 
     /// Writes `label`, what happened in `session`, on a row of its own.
     private func show(_ label: String, of session: Session) async {
-        let name = Self.plain(session.projectName, limit: 40)
-        let title = session.title.map { " · \(Self.plain($0, limit: 40))" } ?? ""
-        await chat?.renderCoordinator.writeSessionNotice(
-            "ZenCODE: [\(name)\(title)] \(Self.plain(label, limit: 120))."
-        )
-    }
-
-    /// `text` on one line, with nothing that a terminal would obey.
-    private static func plain(_ text: String, limit: Int) -> String {
-        String(SessionToolQuote.line(text, limit: limit).dropFirst().dropLast())
+        let line = SessionToolNoticeText.screenLine(project: session.projectName, title: session.title, label: label)
+        await chat?.renderCoordinator.writeSessionNotice("ZenCODE: \(line)")
     }
 
     private func gather() {
         guard gathering == nil else { return }
         gathering = Task(name: "ZenCODE.TUI.session-notices") { [weak self] in
             await self?.waitForLiveVoice()
-            try? await Task.sleep(for: Self.gatheringTime)
+            try? await Task.sleep(for: SessionToolNotices.gatheringTime)
             guard !Task.isCancelled, let self else { return }
             gathering = nil
             areNoticesReady = true
@@ -72,15 +58,15 @@ extension TerminalSessionTools {
         }
     }
 
-    /// Waits while live voice is busy, then ``voiceQuietTime`` more, and again
-    /// when it got busy in that time. Without a busy voice it returns at once.
+    /// Waits while live voice is busy, then ``SessionToolNotices/voiceQuietTime``
+    /// more, and again when it got busy in that time. Without a busy voice it returns at once.
     private func waitForLiveVoice() async {
         while chat?.isLiveVoiceBusy == true {
             repeat {
-                try? await Task.sleep(for: Self.gatheringTime)
+                try? await Task.sleep(for: SessionToolNotices.gatheringTime)
                 guard !Task.isCancelled else { return }
             } while chat?.isLiveVoiceBusy == true
-            try? await Task.sleep(for: Self.voiceQuietTime)
+            try? await Task.sleep(for: SessionToolNotices.voiceQuietTime)
         }
     }
 
@@ -92,7 +78,7 @@ extension TerminalSessionTools {
         guard areNoticesReady else { return nil }
         areNoticesReady = false
         guard isGroupActive else {
-            notices = TerminalSessionNotices()
+            notices = SessionToolNotices()
             return nil
         }
         return notices.beginTelling()

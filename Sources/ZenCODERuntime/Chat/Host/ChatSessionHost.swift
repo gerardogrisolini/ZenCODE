@@ -145,7 +145,7 @@ public final class ChatSessionHost {
         let id = ChatSlotID()
         let slotRunner: AgentCoreSessionRunner
         if descriptor.usesDedicatedRunner {
-            slotRunner = runner.makeSiblingRunner()
+            slotRunner = runner.makeSiblingRunner(sessionToolHost: descriptor.sessionToolHost)
             dedicatedRunners[id] = slotRunner
         } else {
             slotRunner = runner

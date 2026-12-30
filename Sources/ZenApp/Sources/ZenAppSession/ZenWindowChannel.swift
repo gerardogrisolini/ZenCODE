@@ -22,8 +22,7 @@ import ZenCODECore
 /// the operator types in an incarnation (configured language, else the system
 /// one), and decided again after a new or loaded session and an agent switch.
 /// The lock belongs to the incarnation it was taken in: a later incarnation
-/// starts unlocked. The Live session locks it before its runtime session is
-/// created (``locksLanguageOnCreation``).
+/// starts unlocked.
 ///
 /// The task-graph observer follows the session as in the terminal: the first
 /// step of `/sessions new` and of a load (`.newSessionWillStart`,
@@ -77,16 +76,10 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     /// The restored task graphs, for the window's count of changes.
     nonisolated let restoredTaskGraphs = ZenRestoredTaskGraphMailbox()
 
-    /// For Live: a lock taken on the first typed prompt changes the system
-    /// prompt, so the Core replaces the runtime session, which ends the live
-    /// voice attached to it.
-    private let locksLanguageOnCreation: Bool
     private var lockedEpoch: UInt64?
     private var languageName: String?
 
-    nonisolated init(locksLanguageOnCreation: Bool) {
-        self.locksLanguageOnCreation = locksLanguageOnCreation
-    }
+    nonisolated init() {}
 
     /// The epoch of the incarnation the slot runs now.
     private var currentEpoch: UInt64? {
@@ -137,12 +130,6 @@ final class ZenWindowHooks: ChatSessionChannelHooks {
     func agentDidChange(_ agent: AgentProfile) async {
         resetResponseLanguageLock()
         statusFactsHandler?()
-    }
-
-    func sessionWillCreate(reason: ChatSessionRecreationReason) async {
-        if locksLanguageOnCreation {
-            lockResponseLanguageIfNeeded()
-        }
     }
 
     func sessionDidCreate(reason: ChatSessionRecreationReason) async {
@@ -365,6 +352,10 @@ struct ZenControllerFacts: Sendable {
     let agentName: String?
     let commandContext: ChatCommandContext
     let startupSummary: ZenStartupSummary
+    /// The model can call the `sessions.*` tools
+    /// (`ChatSessionController.offersSessionTools`). Read last, so that it is as
+    /// recent as the read itself.
+    let hasSessionTools: Bool
 
     /// The facts of the next turn of the incarnation `slotID` runs now; `nil`
     /// when it runs none.
@@ -402,7 +393,8 @@ struct ZenControllerFacts: Sendable {
                 agentName: selection.agent?.displayName,
                 activeTools: activeTools,
                 activeSkills: controller.selectedPromptSkills()
-            )
+            ),
+            hasSessionTools: controller.offersSessionTools
         )
     }
 }

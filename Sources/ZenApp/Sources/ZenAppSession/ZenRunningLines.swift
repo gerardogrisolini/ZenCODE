@@ -5,7 +5,7 @@
 //  Created by Gerardo Grisolini on 27/12/26.
 //
 //  Who sent the lines that run in a session, and so who opened the requests
-//  that wait: what Live may answer depends on it.
+//  that wait: what the session that guides it may answer depends on it.
 //
 
 import Foundation
@@ -14,7 +14,8 @@ import ZenCODECore
 /// Who sent a line.
 enum ZenLineOrigin: Sendable {
     case user
-    case live
+    /// The session that guides this one (``ZenWindowSession/guidedBy``).
+    case guide
     /// The app itself, such as the startup offer of the open tasks.
     case app
 }
@@ -27,17 +28,17 @@ enum ZenLineOrigin: Sendable {
 struct ZenRunningLines {
     struct Line {
         let id = UUID()
-        let origin: ZenLineOrigin
+        var origin: ZenLineOrigin
         /// `nil` for work that is no submitted line.
         let text: String?
-        var isAnsweredByLive = false
-        var isStoppedByLive = false
     }
 
     private struct Source {
-        let origin: ZenLineOrigin
+        var origin: ZenLineOrigin
         /// The line that asked, when only one can have; `nil` during a turn.
         let lineID: UUID?
+        /// A consent of a turn or of a sub-agent, which any guide may answer.
+        var isOfTurn = false
     }
 
     /// The line of the executor; `nil` when none runs.
@@ -59,34 +60,35 @@ struct ZenRunningLines {
 
     private func source(of request: ChatPendingRequest, runsTurn: Bool) -> Source {
         if case let .toolConsent(consent) = request.kind, runsTurn || consent.delegatedIdentity != nil {
-            return Source(origin: .live, lineID: nil)
+            return Source(origin: .guide, lineID: nil, isOfTurn: true)
         }
         // A command asks one thing at a time: one that waits asked no other.
         let waiting = Set(sources.values.compactMap(\.lineID))
         let commands = (runsTurn ? beside : beside + [exclusive].compactMap(\.self)).filter { !waiting.contains($0.id) }
-        let origins = Set(commands.map(\.origin) + (runsTurn ? [.live] : []))
+        let origins = Set(commands.map(\.origin) + (runsTurn ? [.guide] : []))
         // In doubt it is the user's.
         let origin = origins.count == 1 ? origins.first : origins.contains(.user) ? .user : .app
         return Source(origin: origin ?? .app, lineID: runsTurn || commands.count != 1 ? nil : commands[0].id)
     }
 
-    /// Who opened the request `id`: Live also when a turn did, whoever started
-    /// it, or a sub-agent.
+    /// The guide left: the lines it sent are nobody's from now on, and what
+    /// they ask, or may have asked, is the user's to answer.
+    mutating func guideDidLeave() {
+        if exclusive?.origin == .guide {
+            exclusive?.origin = .app
+        }
+        for index in beside.indices where beside[index].origin == .guide {
+            beside[index].origin = .app
+        }
+        for (id, source) in sources where source.origin == .guide && !source.isOfTurn {
+            sources[id]?.origin = .app
+        }
+    }
+
+    /// Who opened the request `id`: the guide also when a turn did, whoever
+    /// started it, or a sub-agent.
     func origin(ofRequest id: UUID) -> ZenLineOrigin? {
         sources[id]?.origin
-    }
-
-    /// The line that asked the request `id`; `nil` when a turn did, or when more
-    /// than one can have.
-    func lineID(ofRequest id: UUID) -> UUID? {
-        sources[id]?.lineID
-    }
-
-    /// Says whether Live answered a request of the line `id`. Nothing happens
-    /// once that line ended; one beside the executor is never Live's.
-    mutating func setAnsweredByLive(_ isAnswered: Bool, line id: UUID?) {
-        guard let id, exclusive?.id == id else { return }
-        exclusive?.isAnsweredByLive = isAnswered
     }
 
     /// The requests that the line of the executor, and no other, waits for.

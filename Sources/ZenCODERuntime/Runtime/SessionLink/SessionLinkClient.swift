@@ -66,7 +66,7 @@ package final class SessionLinkClient: Sendable {
     /// is closed, it goes nowhere.
     ///
     /// - Throws: ``SessionLinkError`` when the event is too long for a message.
-    package func send(_ event: SessionLinkEvent) throws {
+    package func send(_ event: SessionToolEvent) throws {
         try SessionLinkChannel.send(.event(event), on: channel)
     }
 

@@ -335,7 +335,7 @@ final class TerminalSessionLink {
             queue: loop.queuedPrompts.texts,
             snapshot: snapshot,
             userOnlyRequestIDs: chat.currentIncarnation.pendingRequestHost?.userOnlyRequestIDs ?? [],
-            notes: Self.notes(in: snapshot?.log ?? []),
+            notes: SessionToolFacts.notes(in: snapshot?.log ?? []),
             messages: messages,
             participants: Dictionary(uniqueKeysWithValues: participants.map { ($0.id, $0) })
         )
@@ -345,28 +345,5 @@ final class TerminalSessionLink {
     /// the live voice, or of Telegram.
     private static func isWorking(_ loop: TerminalInteractivePanelLoop, snapshot: ChatSessionSnapshot?) -> Bool {
         loop.isGenerating || loop.lineInProgress != nil || snapshot?.turn.isGenerating == true
-    }
-
-    /// The last two messages the session showed after its last turn, quoted, as
-    /// far as the log has them: the terminal writes the closing notices of a
-    /// command by itself, so the log misses those.
-    static func notes(in log: [ChatTurnEntry]) -> [String] {
-        var notes: [String] = []
-        for entry in log.reversed() {
-            guard notes.count < 2 else { break }
-            let text: String?
-            switch entry.kind {
-            case let .notice(notice): text = ChatSessionNoticeText.text(for: notice)
-            case let .workflowNotice(notice): text = ChatSessionNoticeText.text(for: notice)
-            case let .turnPhase(.ended(outcome)): text = outcome.status == .failed ? outcome.message : nil
-            case .turnPhase, .contextCompaction, .fileArtifacts: text = nil
-            case .userPrompt, .assistantText, .thought, .toolCallStarted, .toolCallCompleted:
-                return notes.reversed()
-            }
-            if let text {
-                notes.append(SessionToolQuote.line(text, limit: 240))
-            }
-        }
-        return notes.reversed()
     }
 }

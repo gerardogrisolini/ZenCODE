@@ -295,7 +295,7 @@ extension AgentCoreSessionRunner {
 
     /// ``shutdown()``, which also shuts the MCP runtime down unless
     /// `keepingExternalTools` is `true`: for a runner that shares the MCP
-    /// runtime with another one still running (see ``makeSiblingRunner()``).
+    /// runtime with another one still running (see ``makeSiblingRunner(sessionToolHost:)``).
     func shutdown(keepingExternalTools: Bool) async {
         // Latch before the first suspension: an `ensureBackend` caller that is
         // already parked in the single-flight preparation observes this and

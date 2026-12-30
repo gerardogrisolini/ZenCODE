@@ -20,13 +20,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
   does not exist now, or when its `project.json` cannot be read. Otherwise they
   are forgotten, also in the terminal and for any other folder of that name that
   the app does not list. See "Projects" in `Docs/app.md`.
-- **macOS app:** **Live** is a voice session that drives the other sessions of
-  the app: the `Assistant`, on a live model, opens sessions in your projects,
-  sends them prompts, reads their answers, answers as you say the menus and
-  questions of their turns and of what it sends, and tells you when they finish
-  or need you. Only you approve consents. Its row is in the sidebar when a live
-  model is configured. What it reads in your sessions goes to the provider of
-  its model. See "Live" in `Docs/app.md`.
 - **Terminal:** the agent can open other sessions, each in a new tab of your
   terminal, and guide them while you keep using any of them. Select the
   **Sessions** tool group in `/tools` or in an agent profile; it is off by
@@ -35,6 +28,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   approve permissions and folder access. What the agent reads in the other
   sessions goes to the provider of its model. It works in Terminal.app, iTerm2,
   tmux, WezTerm, and kitty. See "Sessions in Other Tabs" in `Docs/zen.md`.
+- **macOS app:** a session with the **Sessions** tool group can open the other
+  sessions of the window and guide them, as in the terminal, also those already
+  open. When the work it sent ends, or a session asks it something, the agent
+  starts a turn by itself, which uses tokens also when you are away. Only you
+  approve consents. With a live model you guide them by voice: live voice stays
+  on that session while you look at the others. The sidebar marks the guided
+  sessions and where live voice listens. What the agent reads in the other
+  sessions goes to the provider of its model. See "Sessions That Guide Others"
+  in `Docs/app.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
   and in the macOS app's card. Everywhere they are badges, one after each task
@@ -52,16 +54,19 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and `thinkingCode`.
   `ProjectAgentSelectionStore.withExclusiveLock(supportDirectoryURL:operation:)`
   runs a change of a project's files under the lock its `save` takes.
-  `ChatSessionRuntimeFactory.makeSessionRunner` takes a `sessionToolHost`: with
-  a `SessionToolHost`, the app runs the `sessions.*` tools of the `sessions`
-  tool group (`TerminalToolSelectionCatalog.sessionsKey`), which ask no consent
-  and which delegated agents do not have. `SessionToolAnswer`,
-  `SessionToolText`, `SessionToolPrompt`, `SessionToolReply`,
-  `SessionToolSurface`, and `SessionToolTargets` hold what such a host shares,
-  and `SessionToolWatch` and `SessionToolNoticeText` tell what is news of a
-  session it guides. `SessionToolHost` also takes a `surface` and the
-  `instructions` for the system prompt.
-  See "Session Tools" in `Docs/embedding.md`.
+  `ChatSessionRuntimeFactory.makeSessionRunner` and `ChatSlotDescriptor` take a
+  `sessionToolHost`; a slot with one runs on a dedicated runner built with it.
+  With a `SessionToolHost`, the app runs the `sessions.*` tools of the
+  `sessions` tool group (`TerminalToolSelectionCatalog.sessionsKey`), which ask
+  no consent and which delegated agents do not have. `SessionToolHost` also
+  takes a `surface` and the `instructions` for the system prompt.
+  `SessionToolAnswer`, `SessionToolPrompt`, `SessionToolReply`,
+  `SessionToolSurface`, `SessionToolTargets`, `SessionToolFacts`, and
+  `SessionToolText` hold what such a host shares, and `SessionToolWatch`,
+  `SessionToolNews`, `SessionToolEvent`, `SessionToolNotices`, and
+  `SessionToolNoticeText` tell what is news of a session it guides.
+  `ChatSessionController` has `offersSessionTools`, and its `awaitsReply()` is
+  public. See "Session Tools" in `Docs/embedding.md`.
 
 ### Changed
 
@@ -71,9 +76,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
   roster of its project and the task graph and collaboration policies, sees the
   `tasks.*` tools, uses `/goal`, `/plan`, and `/review`, appears in the rosters,
   and can be delegated to like any profile associated with the project. The
-  `generic` role has no runtime effect; only Live in the macOS app looks for the
-  Assistant as the system profile of that role. Every sub-agent is a child of
-  the root session, which always owns its task graph.
+  `generic` role has no runtime effect. Every sub-agent is a child of the root
+  session, which always owns its task graph.
 - **Breaking:** the memory of the `Assistant` is the memory of its working
   directory, no longer one global graph, with the same author rule, automatic
   learning, verification, and annotations as for every profile. A
@@ -186,6 +190,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   provider keeps the conversation. The same holds for a prompt stopped while a
   tool runs, and for one that fails because a voice answer is still running.
 - **Live voice:** the first typed prompt of a session no longer stops live voice.
+- **Live voice:** `/tools` no longer switches live voice off, in the terminal and
+  in the macOS app, so you no longer need `/voice on` after it. The live session
+  takes the new tools, and only its connection to the provider opens again.
 - **macOS app:** closing the active session while live voice runs moves live voice
   to the next session also when that one uses the same live model. It stayed off
   until `/voice on`.

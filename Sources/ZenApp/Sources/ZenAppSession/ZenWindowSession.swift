@@ -128,9 +128,10 @@ import ZenCODECore
 /// Stop (``stop()``) during a turn asks first (``stopQuestion``), and what to
 /// stop while sub-agents of the session work, as the terminal's Esc.
 ///
-/// The Live session (``isLive``, ``ZenLiveController``) is a session too, with
-/// a host, an authorizer, and commands of its own: it is not one of the
-/// window's and is never saved.
+/// With the Sessions group of `/tools`, off by default, the session guides
+/// other sessions of the window with the `sessions.*` tools
+/// (``hasSessionTools``, ``ZenSessionGuide``). A guided session knows which one
+/// guides it (``guidingSession``); the user goes on working in both.
 ///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.
@@ -156,10 +157,6 @@ public final class ZenWindowSession: Identifiable {
     /// the host's runner. The host owns it and shuts it down when the slot
     /// closes or the host shuts down.
     public nonisolated let runner: AgentCoreSessionRunner
-    /// The Live session of the app (``ZenLiveController/session``).
-    public nonisolated let isLive: Bool
-    /// The slash commands of the session.
-    nonisolated let commands: ZenAppCommands
     /// Runs once when ``closeRequested`` becomes `true`: the window that
     /// hosts the session closes it (``ZenWorkspaceWindow/closeSession(_:)``).
     @ObservationIgnored var closeRequestHandler: (@MainActor (ZenWindowSession) -> Void)?
@@ -249,7 +246,17 @@ public final class ZenWindowSession: Identifiable {
     /// The facts that decide which commands the operator sees.
     public internal(set) var commandContext: ChatCommandContext = []
     /// The commands the operator sees now, in display order.
-    public internal(set) var commandDescriptors: [ChatCommandDescriptor]
+    public internal(set) var commandDescriptors: [ChatCommandDescriptor] = ZenAppCommands.visibleDescriptors(in: [])
+    /// The model of the session can call the `sessions.*` tools, so the session
+    /// can guide the others (``sessionToolsDidChange(to:)``).
+    public internal(set) var hasSessionTools = false
+    /// What guides this session; `nil` when none does. Set by the guide itself.
+    weak var guidedBy: ZenSessionGuide?
+    /// The session that guides this one with the `sessions.*` tools; `nil` when
+    /// none does.
+    public var guidingSession: ZenWindowSession? {
+        guidedBy?.session
+    }
     /// The text of the input field.
     public var draft = ""
     /// The file artifacts of the transcript's `.fileArtifacts` rows, grouped
@@ -346,10 +353,9 @@ public final class ZenWindowSession: Identifiable {
     /// observed: a view observes the properties derived from it.
     @ObservationIgnored public internal(set) var snapshot: ChatSessionSnapshot?
 
-    /// Whether the sidebar's session operations are currently admitted; never
-    /// in the Live session, which is not saved.
+    /// Whether the sidebar's session operations are currently admitted.
     public var canManageSessions: Bool {
-        !isLive && !isClosed && !isLineRunningOrWaiting && !isDrivenFromTelegram
+        !isClosed && !isLineRunningOrWaiting && !isDrivenFromTelegram
     }
 
     /// Whether the composer can pick or drop attachments. Prompts still queue
@@ -381,6 +387,8 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored weak var runtime: ZenAppRuntime?
     @ObservationIgnored let hooks: ZenWindowHooks
     @ObservationIgnored let presenter: ZenWindowPresenter
+    /// The other sessions as this one guides them.
+    @ObservationIgnored let guide: ZenSessionGuide
     /// The prompts the turn step hides, for the projection.
     @ObservationIgnored let hiddenPrompts = ZenHiddenPromptMailbox()
     /// The incarnation the window follows.
@@ -416,6 +424,9 @@ public final class ZenWindowSession: Identifiable {
     /// The stop of the exclusive line that runs, `nil` between lines; a new
     /// one for every line.
     @ObservationIgnored var lineStop: ZenLineStop?
+    /// The startup offer of the open tasks runs
+    /// (``startResumableTaskGraphOffer()``).
+    @ObservationIgnored var isOfferingTaskGraphs = false
     /// The lines that run, and who opened the requests that wait.
     @ObservationIgnored var lines = ZenRunningLines()
     /// The stop asked during a turn while it is being decided or its question
@@ -482,11 +493,9 @@ public final class ZenWindowSession: Identifiable {
         id: UUID,
         workspace: URL,
         runtime: ZenAppRuntime,
-        sessionHost: ChatSessionHost,
-        commands: ZenAppCommands,
-        isLive: Bool,
         hooks: ZenWindowHooks,
         presenter: ZenWindowPresenter,
+        guide: ZenSessionGuide,
         incarnation: ChatSessionIncarnation,
         runner: AgentCoreSessionRunner,
         localExecAccessMode: AgentLocalExecAccessMode
@@ -495,13 +504,11 @@ public final class ZenWindowSession: Identifiable {
         self.workspace = workspace
         self.slotID = incarnation.slotID
         self.runner = runner
-        self.sessionHost = sessionHost
-        self.commands = commands
-        self.commandDescriptors = commands.visibleDescriptors(in: [])
-        self.isLive = isLive
+        self.sessionHost = runtime.sessionHost
         self.runtime = runtime
         self.hooks = hooks
         self.presenter = presenter
+        self.guide = guide
         self.current = incarnation
         self.status = ZenWindowStatus(
             workspace: workspace,
@@ -509,10 +516,12 @@ public final class ZenWindowSession: Identifiable {
         )
         self.sharedChatObservation = ZenSharedChatObservation(environment: .runner(runner))
         self.voiceHost = ZenWindowVoiceHost(windowID: id, voice: runtime.voice)
+        let sessionHost = runtime.sessionHost
         let slotID = incarnation.slotID
         self.memorySidebar = ZenMemorySidebarModel(browser: {
             await sessionHost.incarnation(in: slotID)?.controller.memoryBrowser()
         })
         voiceHost.window.set(self)
+        guide.session = self
     }
 }

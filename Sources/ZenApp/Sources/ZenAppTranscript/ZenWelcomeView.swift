@@ -47,8 +47,7 @@ public struct ZenWelcomeView: View {
     @Environment(\.zenPalette) private var palette
 
     /// - Parameters:
-    ///   - workspace: The working directory of the session; `nil` leaves the
-    ///     line out.
+    ///   - workspace: The working directory of the session.
     ///   - agentName: The selected agent's display name, or `nil` when none
     ///     is selected.
     ///   - activeTools: The tool groups the session exposes, or `nil` until
@@ -59,7 +58,7 @@ public struct ZenWelcomeView: View {
     ///     leaves the line out.
     ///   - version: The version, the terminal's by default.
     public init(
-        workspace: URL?,
+        workspace: URL,
         agentName: String? = nil,
         activeTools: ChatActiveToolsSummary? = nil,
         activeSkills: [PromptSkill]? = nil,
@@ -80,13 +79,13 @@ public struct ZenWelcomeView: View {
     /// (`TerminalChat.printStartupSummary()`), with its texts: `Version:`,
     /// `Agent:` only when an agent is selected, `Active tools:` and
     /// `Active skills:` once they are read, and `Working directory:`, whose
-    /// path is abbreviated with `~`, with a `workspace`.
+    /// path is abbreviated with `~`.
     static func summaryLines(
         version: String,
         agentName: String?,
         activeTools: ChatActiveToolsSummary?,
         activeSkills: [PromptSkill]?,
-        workspace: URL?
+        workspace: URL
     ) -> [SummaryLine] {
         var lines = [SummaryLine(systemImage: "info.circle", text: "Version: \(version)")]
         if let agentName {
@@ -106,12 +105,10 @@ public struct ZenWelcomeView: View {
                 text: ZenTranscriptText.trimmingTrailingNewlines(TerminalChat.renderActiveSkills(activeSkills))
             ))
         }
-        if let workspace {
-            lines.append(SummaryLine(
-                systemImage: "folder",
-                text: "Working directory: \(ZenTranscriptText.abbreviatedPath(workspace.standardizedFileURL.path))"
-            ))
-        }
+        lines.append(SummaryLine(
+            systemImage: "folder",
+            text: "Working directory: \(ZenTranscriptText.abbreviatedPath(workspace.standardizedFileURL.path))"
+        ))
         return lines
     }
 

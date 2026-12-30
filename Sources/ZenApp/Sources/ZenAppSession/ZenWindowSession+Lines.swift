@@ -102,7 +102,7 @@ extension ZenWindowSession {
             // every line runs, and `perform` refuses all but the lines that
             // take the slot back, `/artifacts`, and `/memory`.
             hasQueuedLines: !isDrivenFromTelegram && !queuedLines.isEmpty,
-            registry: commands.registry,
+            registry: ZenAppCommands.registry,
             context: commandContext
         )
     }
@@ -198,10 +198,15 @@ extension ZenWindowSession {
         }
     }
 
-    /// Removes a prompt from the queue before it runs.
+    /// Removes a prompt from the queue before it runs. The session that sent
+    /// it is told: it would wait for its end.
     public func removeQueuedLine(_ id: UUID) {
-        queuedLines.removeAll { $0.id == id }
+        guard let index = queuedLines.firstIndex(where: { $0.id == id }) else { return }
+        let line = queuedLines.remove(at: index)
         sharedChatConsumerStateDidChange()
+        if line.origin == .guide {
+            guidedBy?.userRemovedLine(line.text, in: self)
+        }
     }
 
     /// The flow of one line (Docs/embedding.md, "Running a Line"), then the
@@ -227,12 +232,15 @@ extension ZenWindowSession {
             }
         }
         guard !isClosed else { return }
+        if isStillOfGuide(origin) {
+            guidedBy?.lineWillStart(in: self)
+        }
         let reply = await perform(line, origin: origin, stop: stop)
         guard !isClosed else { return }
-        if origin == .live, let reply {
-            lineOfLiveDidEnd(line, reply: reply, stop: stop)
+        if isStillOfGuide(origin) {
+            guidedBy?.lineDidEnd(line, reply: reply, in: self)
         }
-        if commands.changesStatusFacts(line) {
+        if ZenAppCommands.changesStatusFacts(line) {
             statusFactsAreStale = true
         }
         if statusFactsAreStale {
@@ -282,6 +290,10 @@ extension ZenWindowSession {
         if isCommand {
             await appendLocal(.commandLine(line))
             outcome = await controller.handleCommandLine(line, context: commandContext)
+        } else if await awaitsReplyOfUser(to: origin, controller: controller) {
+            let text = SessionToolReply.waitsForUserReplyText
+            await appendLocal(.local(text: text, isFailure: true))
+            return ZenLineReply(text, isFailure: true)
         } else {
             // Read before the reply runs, so its echo precedes what it shows.
             let anchor = await ZenWindowSteps.anchor(in: sessionHost, slotID: slotID)
@@ -320,6 +332,7 @@ extension ZenWindowSession {
             purpose: purpose,
             typedByOperator: typedByOperator,
             takesAttachments: typedByOperator && origin == .user,
+            isWorkOfGuide: isStillOfGuide(origin),
             stop: stop,
             controller: controller
         ) {
@@ -356,7 +369,7 @@ extension ZenWindowSession {
         _ line: String,
         controller: ChatSessionController
     ) async -> ChannelCommandFollowUp {
-        switch commands.registry.descriptor(forLine: line)?.command {
+        switch ZenAppCommands.registry.descriptor(forLine: line)?.command {
         case ZenAppCommands.feature.command:
             return await runFeatureCommand(line, controller: controller)
         case ZenAppCommands.cron.command:
@@ -466,19 +479,20 @@ extension ZenWindowSession {
 
     /// Runs one turn in one chat-actor step (see
     /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:)``),
-    /// then shows how it ended, and returns it. Without `showsFailure` it shows
-    /// only that the user stopped it.
+    /// then shows how it ended, tells it to the session that guides this one,
+    /// and returns it. `isWorkOfGuide` says whether that session started it.
     @discardableResult
     func runTurn(
         prompt: String,
         purpose: ChatTurnPurpose,
         typedByOperator: Bool,
         takesAttachments: Bool = false,
+        isWorkOfGuide: Bool = false,
         stop: ZenLineStop,
-        controller: ChatSessionController,
-        showsFailure: Bool = true
+        controller: ChatSessionController
     ) async -> ZenTurnOutcome {
         stop.beginTurn()
+        await guidedBy?.turnWillStart(in: self, isWorkOfGuide: isWorkOfGuide)
         let outcome = await ZenWindowSteps.runTurn(
             ZenTurnStart(
                 prompt: prompt,
@@ -495,10 +509,15 @@ extension ZenWindowSession {
         )
         stop.endTurn()
         reviewStopQuestion()
+        await showEnd(of: outcome)
+        // Once its rows are written, and before the next line can start.
+        await guidedBy?.turnDidEnd(outcome, in: self)
+        return outcome
+    }
+
+    private func showEnd(of outcome: ZenTurnOutcome) async {
         switch outcome {
         case .finished:
-            break
-        case _ where !showsFailure && !stop.isRequested:
             break
         case let .refused(error):
             await appendLocal(.local(text: Self.text(for: error), isFailure: true))
@@ -518,6 +537,5 @@ extension ZenWindowSession {
                 await appendLocal(.local(text: error.localizedDescription, isFailure: true))
             }
         }
-        return outcome
     }
 }

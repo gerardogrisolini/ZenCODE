@@ -15,8 +15,8 @@ extension ZenWindowSession {
     // MARK: - Status
 
     /// Reads the model, its configured context window, thinking level, agent,
-    /// command context, and startup summary of the next turn from the
-    /// controller the slot runs now.
+    /// command context, and startup summary of the next turn, and whether the
+    /// session has the `sessions.*` tools, from the controller the slot runs now.
     func refreshStatus() async {
         statusFactsAreStale = false
         statusFactsGeneration &+= 1
@@ -40,8 +40,9 @@ extension ZenWindowSession {
         }
         if commandContext != facts.commandContext {
             commandContext = facts.commandContext
-            commandDescriptors = commands.visibleDescriptors(in: facts.commandContext)
+            commandDescriptors = ZenAppCommands.visibleDescriptors(in: facts.commandContext)
         }
+        sessionToolsDidChange(to: facts.hasSessionTools)
     }
 
     /// The context window the status bar shows: the one the runtime reported

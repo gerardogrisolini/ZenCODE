@@ -157,8 +157,8 @@ func makeSession(
 unless the app passes another `backendFactory`. That property is the one place
 of the runtime (`ZenCODERuntime`) that chooses a backend; the app, like `zen`,
 is a composition root that injects it. Its `sessionToolHost` (`nil` by default)
-adds the [session tools](#session-tools). A `ChatSessionController` can still be
-built by hand with
+adds the [session tools](#session-tools); a slot can bring its own. A
+`ChatSessionController` can still be built by hand with
 `ChatSessionController(sessionID:managementRuntime:environment:workingDirectory:presenter:host:authorizer:)`
 over the same runner, as the headless runner does: such a controller runs on
 its own, outside any slot, and switches session in place.
@@ -198,20 +198,20 @@ By default every slot runs on the host's `runner`, which has one model backend,
 so a model or agent change in one slot can interrupt the turns of the others. A
 slot that changes its model, agent, thinking level, tools, or skills while the
 other slots work sets `ChatSlotDescriptor.usesDedicatedRunner` to `true`
-(`false` by default): `openSlot(_:)` then creates a runner of its own for the
-slot, a sibling of the host's. The sibling shares the tool authorization
-handler, the MCP runtime with its connected servers, the feature runtime, the
-backend factory, the task-graph store, and the memory and DS4 registries, and
-has its own backend, sessions, authorization router, shared chat, and task
-orchestrator. `runner(in:)` returns the runner a slot runs on (`nil` for a slot
-that is not open): use it instead of `runner` for the runner-level calls of the
-slot's sessions, such as `subAgentSnapshotEvents(rootSessionID:)`. A dedicated
-runner starts in the standard access mode, so an app with an app-wide mode sets
-it on each runner with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the
-dedicated runner down without disconnecting the shared MCP servers, and
-`shutdown()` shuts every dedicated runner down before the host's. The local DS4
-engine stays one per process (see
-[Process boundary](architecture.md#process-boundary)).
+(`false` by default, always `true` with a `sessionToolHost`): `openSlot(_:)`
+then creates a runner of its own for the slot, a sibling of the host's. The
+sibling shares the tool authorization handler, the MCP runtime with its
+connected servers, the feature runtime, the backend factory, the task-graph
+store, and the memory and DS4 registries, and has its own backend, sessions,
+authorization router, shared chat, and task orchestrator. `runner(in:)` returns
+the runner a slot runs on (`nil` for a slot that is not open): use it instead
+of `runner` for the runner-level calls of the slot's sessions, such as
+`subAgentSnapshotEvents(rootSessionID:)`. A dedicated runner starts in the
+standard access mode, so an app with an app-wide mode sets it on each runner
+with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the dedicated runner
+down without disconnecting the shared MCP servers, and `shutdown()` shuts every
+dedicated runner down before the host's. The local DS4 engine stays one per
+process (see [Process boundary](architecture.md#process-boundary)).
 
 With the user's configured models, `/models` and `/think` save the choice as
 the default of the settings. A host whose sessions keep their own choices side
@@ -1289,54 +1289,86 @@ the turns of the link as chat turns, as [the presenter](#presenter) describes.
 
 The `sessions.*` tools let a session work on the other sessions of the app: list,
 open, prompt, message, inspect, read, answer, stop, and show them. The runtime
-declares them and the app runs them; without a host they do not exist. Live in
-the macOS app and the terminal chat of `zen` are built on them (see
+declares them and the app runs them; without a host they do not exist. The
+macOS app and the terminal chat of `zen` are built on them (see
 [Session Tools](architecture.md#session-tools) for the whole contract).
 
-Pass a `SessionToolHost` to `makeSessionRunner`. Its closure gets each call and
-returns what the model reads:
+The host is a `SessionToolHost`: its closure gets each call and returns what the
+model reads. When the app must know which session calls, give each slot a host
+of its own with `ChatSlotDescriptor.sessionToolHost`, as the macOS app does.
+Such a slot always runs on a [dedicated runner](#composition), built with it:
 
 ```swift
-func makeRunnerWithSessionTools(
+@ChatSessionActor
+func openGuidingSlot(
+    on sessionHost: ChatSessionHost,
+    workspaceURL: URL,
+    presenter: any ChatSessionPresenter,
+    interactionHost: any ChatInteractionHost,
     authorizer: ChatToolConsentAuthorizer
-) -> AgentCoreSessionRunner {
-    ChatSessionRuntimeFactory.makeSessionRunner(
-        toolAuthorizationHandler: { await authorizer.authorize($0) },
-        sessionToolHost: SessionToolHost { call in
-            guard call.tool == .list else {
-                throw SessionToolError("\(call.tool.rawValue) is not available in this app.")
-            }
-            return "No other session is open."
+) throws -> ChatSlotID {
+    let tools = SessionToolHost(instructions: SessionToolSurface.app.instructions) { call in
+        guard call.tool == .list else {
+            throw SessionToolError("\(call.tool.rawValue) is not available in this app.")
         }
-    )
+        return "No other session is open."
+    }
+    return try sessionHost.openSlot(ChatSlotDescriptor(
+        identity: .window("guide"),
+        workingDirectory: workspaceURL,
+        presenter: presenter,
+        interaction: .host(interactionHost),
+        authorizer: authorizer,
+        sessionToolHost: tools
+    ))
 }
 ```
+
+A `sessionToolHost` passed to `makeSessionRunner` instead answers for every slot
+that brings none, whichever session calls.
 
 - The tools are in the `sessions` tool group
   (`TerminalToolSelectionCatalog.sessionsKey`): put it in the tools of the
   session's agent profile or in `selectTools(keys:)`.
-- `SessionToolHost.init(surface:instructions:run:)` also takes a `surface`,
-  `.app` by default, which words the tool descriptions, and `instructions`,
-  `nil` by default, a section of the system prompt for a session that may call
-  one of the tools.
-- Every session of that runner, and of its sibling runners, can select the
-  group. When only one session should have it, run that session on a runner and
-  a `ChatSessionHost` of its own, as Live does.
+  `ChatSessionController.offersSessionTools` says whether the model of the
+  session can call them now.
+- `SessionToolHost.init(surface:instructions:run:)`: `surface`, `.app` by
+  default, words the tool descriptions; `instructions`, `nil` by default, is a
+  section of the system prompt for a session that may call one of the tools.
+  `SessionToolSurface.instructions` is the text of the macOS app or of the
+  terminal, and states their rules.
+- The core enforces no rule between sessions. Which session a call may write to,
+  and whether a guided one may guide, is up to the app. The macOS app gives a
+  session one guide, and a guided session guides none.
 - The calls ask no consent, so the app is responsible for what each one does.
   Tool consent, access to a folder, and attachments stay the user's: never give
-  them from a call.
+  them from a call. So do the menus of the commands the user runs, which the app
+  tells apart by who opened the request.
 - Delegated agents do not have the tools.
 - `call.arguments` is not checked against the schema of the tool: read it with
   `SessionToolArguments`. Throw `SessionToolError` to tell the model why a call
   did nothing.
-- Use the shared logic where it fits: `SessionToolAnswer` refuses the kinds of
-  request that only the user decides, `SessionToolPrompt` refuses the slash
-  commands a call must not send, `SessionToolTargets` resolves a project, agent,
-  or model, and `SessionToolText` writes a session's status, answer, and shared
-  chat.
-- To tell a model what happens in a session it guides, `SessionToolWatch` finds
-  the news in the session's snapshots and `SessionToolNoticeText` words it. When
-  to start a turn for it is the app's choice.
+
+Use the shared types where they fit:
+
+| Type | What it does |
+| --- | --- |
+| `SessionToolTargets` | Resolves the project, agent, and model a call names |
+| `SessionToolPrompt` | Turns a prompt into the line to run, and refuses the slash commands a call must not send |
+| `SessionToolAnswer` | What `sessions.answer` gives a request; it refuses the kinds only the user decides (`ChatPendingRequest.Kind.isUserOnly`) |
+| `SessionToolReply`, `SessionToolSubmission`, `SessionToolStop` | The line of `sessions.list`, and the answers of the calls that act on a session |
+| `SessionToolFacts`, `SessionToolText` | The text of `sessions.status` and `sessions.read` |
+| `SessionToolNews`, `SessionToolEvent` | What is news of a guided session, and whether the guiding one started it |
+| `SessionToolNotices` | Holds the notices for the model and writes the prompt of the turn that tells them |
+| `SessionToolNoticeText` | The words of a notice, and `screenLine(project:title:label:)` for the row the user reads |
+
+To tell the guide, keep a `SessionToolNews` for each guided session, report to it
+what happens there, and give the events it returns to
+`SessionToolNotices.receive(_:from:headline:)`. After an event that
+`startsTurn`, wait until the guide is free: no line runs or waits,
+`ChatSessionController.awaitsReply()` is `false`, and its live voice is quiet.
+Then run the prompt of `beginTelling()` as a turn whose prompt does not show,
+and call `endTelling(isTold:)`.
 
 ## Full Access
 
