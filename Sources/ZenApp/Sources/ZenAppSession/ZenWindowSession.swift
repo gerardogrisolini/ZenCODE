@@ -232,6 +232,9 @@ public final class ZenWindowSession: Identifiable {
     /// `nil` whenever ``loadingSavedSessionName`` is. Transient state of the
     /// window: never saved.
     public internal(set) var loadingSavedSessionStep: ZenSavedSessionLoadStep?
+    /// What `/exit` asks while sessions this one opened are still open
+    /// (``answerClose(_:with:)``); `nil` otherwise. Meanwhile no line starts.
+    public internal(set) var closeQuestion: ZenCloseQuestion?
     /// `/exit` ran: the session should close (call ``close()``). When it
     /// becomes `true`, ``closeRequestHandler`` runs.
     public internal(set) var closeRequested = false {

@@ -23,16 +23,27 @@ extension TerminalInteractivePanelLoop {
             }
         }
 
-        // What a command of the user asks is the user's to answer.
-        let action = await ChatRequestOrigin.$allowsSessionTools.withValue(origin == .link) {
-            await chat.submittedLineAction(line, origin: origin)
+        // What a command of the user asks is the user's to answer. It runs in a
+        // task of its own, which ``exitFromLink()`` cancels.
+        let command = Task(name: "ZenCODE.TUI.command") {
+            await ChatRequestOrigin.$allowsSessionTools.withValue(origin == .link) {
+                await chat.submittedLineAction(line, origin: origin)
+            }
         }
+        runningCommand = command
+        let action = await withTaskCancellationHandler {
+            await command.value
+        } onCancel: {
+            command.cancel()
+        }
+        runningCommand = nil
         // A panel the command left open (`/subagent`, `/artifacts`) keeps
         // the overviews suspended: its external-writer phase releases them
         // when it closes (`closeDetailPanel`).
         if shouldSuspendPanel, !chat.isDetailPanelOpen {
             await chat.renderCoordinator.setOverviewPublishingSuspended(false)
         }
+        guard !isExitRequested else { return false }
         // `/telegram off` while a turn from Telegram runs: the loop takes
         // the turn over before it handles anything else.
         await adoptRunningTurnIfNeeded()
@@ -177,6 +188,8 @@ extension TerminalInteractivePanelLoop {
 
     /// Applies one event; `false` ends the loop.
     func handle(_ event: TerminalChatRuntimeEvent) async -> Bool {
+        // Asked to end by the session that guides this one (``exitFromLink()``).
+        guard !isExitRequested else { return false }
         // A slash command may have swapped the session between two events.
         await rebindSharedChatObservationIfNeeded()
         // Cancelling an AsyncStream observation cannot remove work it

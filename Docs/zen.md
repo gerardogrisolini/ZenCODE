@@ -1308,7 +1308,7 @@ Commands start with `/`:
 - `/agents [list|<name>|<number>]` — open the agent menu: `Enter` switches the active agent, `Space`/`X` associates profiles with the current project (the only ones the sub-agents tool can delegate to); `list`, `<name>`, and `<number>` select directly. See [Agent Profiles](#agent-profiles).
 - `/tools [all|none|tool-name|package-name|number]` — select exposed tool groups; `/tools logs` opens a viewer of the recent tool calls of the current session, kept in memory by the running process (see **Tool execution logs** below). A generated feature that a Builder sub-agent built for the session is shown ticked: see [builder.md](builder.md#autonomous-feature-development). The **Sessions** group lets the agent open and guide other sessions: see [Sessions in Other Tabs](#sessions-in-other-tabs).
 - `/skills` — select or install prompt skills; `/skills uninstall` opens a multi-selection menu for removing app-installed skills.
-- `/exit` — close the session.
+- `/exit` — close the session. When it opened sessions that are still open, it asks whether to close them too (see [When you exit](#when-you-exit)).
 
 **Sessions and memory:**
 - `/sessions` — list and select saved sessions.
@@ -2419,7 +2419,8 @@ You can move to the others at any time and work in them by hand.
 
 The agent uses the `sessions.*` tools for this: list, open, prompt, message,
 inspect, read, answer, stop, and show. It guides only the sessions it opened. A
-session opened this way does not open others. The agent cannot close a tab.
+session opened this way does not open others. The agent cannot close a tab: you
+decide that, [when you exit](#when-you-exit).
 
 ### Turn it on
 
@@ -2484,7 +2485,37 @@ Work you do by yourself in the other tabs gets no row. Ask the agent to show a
 session to bring its tab to the front.
 
 The other sessions stay open after `/sessions new` and `/sessions load`. When you
-exit your `zen`, their tabs go on by themselves.
+exit your `zen`, it asks whether to close them too.
+
+### When you exit
+
+When your chat ends normally, with `/exit` or the end of input, while sessions it
+opened are still open, your `zen` asks:
+
+```text
+2 sessions you opened are still open: [website · Fix the broken links], [tools]
+
+> Keep them open
+  Close them - Work stops; chats not saved with /sessions save are lost
+```
+
+- **Keep them open** is the default, and what `Esc` answers. Their tabs go on by
+  themselves.
+- **Close them** ends each one as `/exit` does there, also while it works: its
+  turn and sub-agents stop, its queued prompts are dropped, and what it asks you
+  is refused, permissions and your menus included. Its tab closes. Nothing is
+  saved: what `/sessions save` did not keep is lost.
+
+The question comes before the one of a Git worktree. Without an interactive
+terminal, after an error or a signal, and when you close your tab, nothing is
+asked and the sessions stay open.
+
+Your `zen` waits up to 10 seconds for them. One that did not end stays open, and
+a row says so: it may be still starting, waiting for you, and then it ends once
+you answer it in its tab. In tmux, WezTerm, and kitty a tab closes with its
+`zen`. In Terminal.app and iTerm2, where `zen` is typed into your shell, a script
+closes the tab once its `zen` left; in Terminal.app a tab where a program still
+runs stays open, and a row says so.
 
 ### What only you decide
 

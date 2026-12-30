@@ -35,6 +35,12 @@ final class TerminalInteractivePanelLoop {
     var lineInProgress: ChatQueuedPrompt<TerminalPromptOrigin>?
     /// The question of `Esc`, while its card is open or waits for another one.
     var stopQuestion: Task<Void, Never>?
+    /// The command of the line being handled, cancelled by ``exitFromLink()``
+    /// so that a menu it opened closes.
+    var runningCommand: Task<TerminalSubmittedLineAction, Never>?
+    /// The session that guides this one asked it to end: no turn starts and the
+    /// loop ends at its next event.
+    var isExitRequested = false
     var isQueuedPromptStartScheduled = false
     /// Terminal-local and bounded, deliberately not routed through the session
     /// store: opening the reader can never affect transcripts or snapshots.
@@ -132,8 +138,12 @@ final class TerminalInteractivePanelLoop {
             guard await handle(event) else { break }
             await startSessionNoticeTurnIfIdle()
         }
-        // Nothing takes a prompt of another session any more.
-        chat.sessionLink?.close()
+        // Nothing takes a prompt of another session any more. One that asked for
+        // this end keeps the link until the chat has ended: it learns from the
+        // close that this `zen` is done.
+        if !isExitRequested {
+            chat.sessionLink?.close()
+        }
 
         // Every way out of the loop passes here (end of input, `/exit`, the
         // queue finishing): an open `/subagent` or
@@ -290,8 +300,8 @@ final class TerminalInteractivePanelLoop {
 
     func startGeneration(attempt: TerminalPromptAttempt) async {
         // Every turn the terminal starts passes here: none starts while
-        // Telegram drives the slot.
-        guard await chat.admitTerminalInput() else { return }
+        // Telegram drives the slot, nor once the session was asked to end.
+        guard await chat.admitTerminalInput(), !isExitRequested else { return }
         // The turn is reserved in the session host, so the slot's Telegram
         // channel sees the session busy and never runs a turn alongside.
         // A reservation that fails (the channel's own turn still runs
@@ -347,7 +357,7 @@ final class TerminalInteractivePanelLoop {
             }
             _ = await completionDelivery.value
         }
-        if cancelsStartingTurn {
+        if cancelsStartingTurn || isExitRequested {
             generationTask?.cancel()
         }
     }

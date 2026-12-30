@@ -54,8 +54,63 @@ extension ZenWindowSession {
         guide.release()
         queuedLines = []
         dismissStopQuestion()
+        closeQuestion = nil
         clearSavedSessionLoad()
         return sharedChatObservation.stop()
+    }
+
+    // MARK: - Exit
+
+    /// `/exit`: the session should close (``closeRequested``), after asking
+    /// about the sessions it opened that are still open (``closeQuestion``).
+    func requestExit() {
+        guard closeQuestion == nil else { return }
+        let opened = guide.openedSessions
+        guard !opened.isEmpty else {
+            closeRequested = true
+            return
+        }
+        // The question shows with the session on screen: the sidebar closes
+        // the other sessions too.
+        runtime?.workspaceWindow?.select(self)
+        closeQuestion = ZenCloseQuestion(names: opened.map {
+            SessionToolNoticeText.screenName(project: $0.workspace.lastPathComponent, title: $0.sessionTitle)
+        })
+    }
+
+    /// Answers ``closeQuestion``; nothing happens when `id` is not the question
+    /// on screen. The answer is for the sessions still open now.
+    public func answerClose(_ id: UUID, with choice: ZenCloseChoice) {
+        guard !isClosed, closeQuestion?.id == id else { return }
+        guard choice != .cancel else {
+            dismissCloseQuestion()
+            return
+        }
+        closeQuestion = nil
+        // The session leaves: its queued lines do not run.
+        queuedLines = []
+        guard choice == .openedToo else {
+            closeRequested = true
+            return
+        }
+        let opened = guide.openedSessions
+        // Released first, so their closes write it no row and tell it nothing.
+        guide.release()
+        let window = runtime?.workspaceWindow
+        Task { [weak self] in
+            for session in opened {
+                await window?.closeSession(session)
+            }
+            self?.closeRequested = true
+        }
+    }
+
+    /// Drops the question of `/exit`, which closes nothing: it was cancelled,
+    /// or the window shows another session.
+    func dismissCloseQuestion() {
+        guard closeQuestion != nil else { return }
+        closeQuestion = nil
+        drainQueueIfIdle()
     }
 
     /// Cancels the window's tasks and leaves it idle. Called once its slot

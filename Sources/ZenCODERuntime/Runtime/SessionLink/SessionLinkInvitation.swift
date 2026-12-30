@@ -159,7 +159,7 @@ private final class SessionLinkListener: Sendable {
                 calls.receive(id: id, text: text, isError: isError)
             case let .event(event):
                 news.yield(event)
-            case .call, .cancel:
+            case .call, .cancel, .exit:
                 break
             }
         }

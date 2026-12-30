@@ -437,8 +437,9 @@ public final class TerminalChat {
             // controller stays readable through `chatSession`.
             await sessionHost.closeSession(in: terminalSlotID, runtimeSession: .close)
             await stopTerminalServices()
-            // Only once the chat ended normally: a failed chat keeps its
-            // worktree untouched.
+            // Only once the chat ended normally: a failed chat keeps the
+            // sessions it opened and its worktree untouched.
+            await offerOpenedSessionsClosureIfNeeded()
             await offerWorktreeClosureIfNeeded()
         } catch {
             await stopTerminalServices()

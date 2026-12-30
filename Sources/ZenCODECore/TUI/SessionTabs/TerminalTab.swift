@@ -53,4 +53,27 @@ struct TerminalTab: Sendable {
             throw TerminalTabError.closed
         }
     }
+
+    /// Closes the tab of a `zen` that ended. tmux, WezTerm, and kitty ran it
+    /// as the process of the tab, which closes with it; iTerm2 and Terminal.app
+    /// typed it into a shell, whose tab a script closes.
+    ///
+    /// - Parameter environment: The environment of this `zen`.
+    /// - Throws: ``TerminalTabError``, ``TerminalTabError/busy`` when a program
+    ///   still runs in the tab, which then stays open.
+    func closeAfterExit(environment: [String: String] = ProcessInfo.processInfo.environment) async throws {
+        let terminal = TerminalTabProcess(environment: environment)
+        let outcome: String
+        switch host {
+        case .tmux, .wezTerm, .kitty:
+            return
+        case .iTerm2:
+            outcome = try await terminal.iTerm2(TerminalTabScripts.iTerm2Close, [id])
+        case .terminalApp:
+            outcome = try await terminal.terminalApp(TerminalTabScripts.terminalClose, [id])
+        }
+        guard outcome != TerminalTabScripts.busy else {
+            throw TerminalTabError.busy
+        }
+    }
 }

@@ -10,8 +10,10 @@
 
 /// The scripts `osascript` runs for the terminals of macOS.
 enum TerminalTabScripts {
-    /// What the `show` scripts return when the tab is gone.
+    /// What the `show` and `close` scripts return when the tab is gone.
     static let closed = "closed"
+    /// What ``terminalClose`` returns when a program still runs in the tab.
+    static let busy = "busy"
 
     /// AppleScript. Arguments: the line to type. Opens a tab with the default
     /// profile in the current window, types the line into it, selects the tab
@@ -122,6 +124,50 @@ enum TerminalTabScripts {
         }
         terminal.activate();
         return 'shown';
+    }
+    """
+
+    /// AppleScript. Arguments: the ID of the session. Closes it, after a moment
+    /// that gives the `zen` that ran there the time to leave.
+    static let iTerm2Close = """
+    on run argv
+        set wanted to item 1 of argv
+        delay 1
+        tell application id "com.googlecode.iterm2"
+            repeat with aWindow in windows
+                repeat with aTab in tabs of aWindow
+                    repeat with aSession in sessions of aTab
+                        if id of aSession is wanted then
+                            tell aSession to close
+                            return "closed"
+                        end if
+                    end repeat
+                end repeat
+            end repeat
+        end tell
+        return "closed"
+    end run
+    """
+
+    /// JavaScript. Arguments: the ID of the window. Closes it, and only it, not
+    /// the other tabs of its group, once its tab is back at the prompt. Returns
+    /// "busy" and leaves it open when a program still runs there after 5
+    /// seconds.
+    static let terminalClose = """
+    function run(argv) {
+        const terminal = Application('Terminal'), id = Number(argv[0]);
+        if (!terminal.windows.id().includes(id)) return 'closed';
+        try {
+            const window = terminal.windows.byId(id);
+            for (let attempt = 0; window.tabs[0].busy(); attempt++) {
+                if (attempt === 50) return 'busy';
+                delay(0.1);
+            }
+            window.close();
+        } catch (error) {
+            if (error.errorNumber !== -1728) throw error;
+        }
+        return 'closed';
     }
     """
 }

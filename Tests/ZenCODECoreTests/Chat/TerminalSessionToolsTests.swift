@@ -57,6 +57,44 @@ struct TerminalSessionToolsTests {
         }
     }
 
+    @Test
+    func closingAsksEverySessionToExitAndGivesUpOnOneThatStays() async throws {
+        try await ChatFixture.run { fixture in
+            let tools = TerminalSessionTools(workingDirectory: fixture.workspace)
+            let (exits, exit) = AsyncStream<String>.makeStream()
+            let (leavingPeer, leaving) = try await Self.link(onExit: { exit.yield("leaving") }) { _ in "" }
+            let (stayingPeer, staying) = try await Self.link(onExit: { exit.yield("staying") }) { _ in "" }
+            defer {
+                leaving.close()
+                staying.close()
+            }
+            for (peer, project) in [(leavingPeer, "gone"), (stayingPeer, "kept")] {
+                _ = await tools.add(
+                    peer: peer,
+                    tab: TerminalTab(host: .tmux, id: "@1"),
+                    project: fixture.workspace.appending(path: project),
+                    among: []
+                )
+            }
+            let asked = Task {
+                var asked: Set<String> = []
+                for await name in exits {
+                    asked.insert(name)
+                    if name == "leaving" {
+                        leaving.close()
+                    }
+                    if asked.count == 2 { break }
+                }
+                return asked
+            }
+
+            let rows = await tools.closeSessions(within: .seconds(2))
+            #expect(rows == ["ZenCODE: [kept] did not close in time: look at its tab."])
+            #expect(await tools.sessions.isEmpty)
+            #expect(await asked.value == ["leaving", "staying"])
+        }
+    }
+
     private static func expectNoSession(_ id: String, in tools: TerminalSessionTools) async {
         let error = await #expect(throws: SessionToolError.self) {
             try await run(.status, ["session": .string(id)], in: tools)
@@ -75,11 +113,12 @@ struct TerminalSessionToolsTests {
     }
 
     private static func link(
+        onExit: @escaping @Sendable () -> Void = {},
         _ handler: @escaping SessionLinkClient.Handler
     ) async throws -> (SessionLinkPeer, SessionLinkClient) {
         let invitation = try await SessionLinkInvitation()
         async let peer = invitation.accept(timeout: .seconds(30))
-        let client = try await SessionLinkClient.connect(path: invitation.path, handler: handler)
+        let client = try await SessionLinkClient.connect(path: invitation.path, handler: handler, onExit: onExit)
         return (try await peer, client)
     }
 }

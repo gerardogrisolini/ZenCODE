@@ -141,6 +141,25 @@ struct SessionLinkTests {
         #expect(events == [event, chat])
     }
 
+    @Test
+    func theRequestToExitReachesThePeer() async throws {
+        let (exits, exit) = AsyncStream<Void>.makeStream()
+        let invitation = try await SessionLinkInvitation()
+        async let accepted = invitation.accept(timeout: .seconds(30))
+        let client = try await SessionLinkClient.connect(path: invitation.path, handler: { _ in "" }) {
+            exit.yield()
+        }
+        let peer = try await accepted
+        defer {
+            client.close()
+            peer.close()
+        }
+
+        peer.requestExit()
+        // The time limit of the suite fails a request that never arrives.
+        for await _ in exits { break }
+    }
+
     private static func folder(of path: String) -> String {
         (path as NSString).deletingLastPathComponent
     }

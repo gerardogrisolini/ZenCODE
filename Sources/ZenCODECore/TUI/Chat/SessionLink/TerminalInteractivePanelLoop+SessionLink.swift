@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 29/12/26.
 //
 //  What a linked session (``TerminalSessionLink``) does in the panel loop: its
-//  prompts wait in the queue of the user's, and its stop does not. Nothing here
-//  goes through the FIFO, which may be waiting for the user.
+//  prompts wait in the queue of the user's, and its stop and exit do not.
+//  Neither waits in the FIFO, which may be waiting for the user.
 //
 
 import Foundation
@@ -58,5 +58,25 @@ extension TerminalInteractivePanelLoop {
     private func writeStoppedFromLink() async {
         // Below what the turn was writing.
         await chat.writeSystemMessage("\nZenCODE: stopped by the other session.\n")
+    }
+
+    /// Ends the chat as `/exit` does, for the session that guides this one: the
+    /// queued prompts are dropped, the turn stops with its sub-agents, and what
+    /// waits for an answer is refused, also what only the user could give, as
+    /// they decided in the other session.
+    func exitFromLink() async {
+        guard !isExitRequested else { return }
+        isExitRequested = true
+        queuedPrompts = ChatPromptQueue<TerminalPromptOrigin>()
+        // A menu of a command, and the card of `Esc`, hold the loop.
+        runningCommand?.cancel()
+        stopQuestion?.cancel()
+        await stop(currentTurn, as: .includingSubAgents)
+        chat.currentIncarnation.pendingRequestHost?.cancelPendingRequests()
+        // Wakes the loop, which ends. Not waited for, as this may run before the
+        // loop consumes its events.
+        Task(name: "ZenCODE.TUI.session-link-exit-wake") { [eventQueue] in
+            _ = await eventQueue.sendWithBackpressure(.input(.endOfInput))
+        }
     }
 }

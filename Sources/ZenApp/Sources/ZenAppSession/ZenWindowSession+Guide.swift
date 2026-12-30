@@ -128,10 +128,10 @@ extension ZenWindowSession {
         runtime?.sessionToolsDidEnd()
     }
 
-    /// Nothing runs or waits here, a turn of the voice included, and the app
-    /// drives the session.
+    /// Nothing runs or waits here, a turn of the voice included, the app
+    /// drives the session, and `/exit` asks nothing.
     var isIdle: Bool {
-        !isClosed && !isLineRunningOrWaiting && !isGenerating && !isDrivenFromTelegram
+        !isClosed && closeQuestion == nil && !isLineRunningOrWaiting && !isGenerating && !isDrivenFromTelegram
     }
 
     /// The live voice of this session is in a turn, or speaks its answer.

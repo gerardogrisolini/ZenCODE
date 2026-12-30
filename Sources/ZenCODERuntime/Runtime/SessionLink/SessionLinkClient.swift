@@ -34,13 +34,18 @@ package final class SessionLinkClient: Sendable {
 
     /// Connects to the invitation at `path` and greets. `handler` then runs each
     /// call in a task of its own, which is cancelled when the controller gives
-    /// the call up or the link closes.
+    /// the call up or the link closes. `onExit` is called when the controller
+    /// asks this `zen` to end; it must not block.
     ///
     /// - Throws: ``SessionLinkError`` when the folder of the socket is not one
     ///   that only the user can open, or the invitation cannot be reached.
-    package static func connect(path: String, handler: @escaping Handler) async throws -> SessionLinkClient {
+    package static func connect(
+        path: String,
+        handler: @escaping Handler,
+        onExit: @escaping @Sendable () -> Void = {}
+    ) async throws -> SessionLinkClient {
         try SessionLinkFolder.requirePrivate(socketPath: path)
-        let calls = SessionLinkRunningCalls(handler: handler)
+        let calls = SessionLinkRunningCalls(handler: handler, onExit: onExit)
         let channel: any Channel
         do {
             channel = try await ClientBootstrap(group: SessionLinkChannel.group)
@@ -91,10 +96,12 @@ private final class SessionLinkRunningCalls: Sendable {
     }
 
     private let handler: SessionLinkClient.Handler
+    private let onExit: @Sendable () -> Void
     private let state = Mutex(State())
 
-    init(handler: @escaping SessionLinkClient.Handler) {
+    init(handler: @escaping SessionLinkClient.Handler, onExit: @escaping @Sendable () -> Void) {
         self.handler = handler
+        self.onExit = onExit
     }
 
     func receive(_ message: SessionLinkMessage, from channel: any Channel) {
@@ -107,6 +114,8 @@ private final class SessionLinkRunningCalls: Sendable {
             run(id, SessionLinkCall(tool: tool, session: session, arguments: arguments), on: channel)
         case let .cancel(id):
             state.withLock { $0.tasks.removeValue(forKey: id) }?.cancel()
+        case .exit:
+            onExit()
         case .hello, .result, .event:
             break
         }

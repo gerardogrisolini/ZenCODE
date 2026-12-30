@@ -174,10 +174,11 @@ extension ZenWindowSession {
 
     /// Starts the oldest queued line once nothing runs: not while Telegram
     /// drives the slot (the queue waits, whole, for `/telegram off`, as in the
-    /// terminal) nor while a turn adopted from Telegram runs.
+    /// terminal), while a turn adopted from Telegram runs, nor while `/exit`
+    /// asks its question.
     func drainQueueIfIdle() {
         guard !isBusy, !isClosed, !isDrivenFromTelegram, adoptedTelegramPromptID == nil,
-              !queuedLines.isEmpty else { return }
+              closeQuestion == nil, !queuedLines.isEmpty else { return }
         let next = queuedLines.removeFirst()
         startLine(next.text, origin: next.origin)
     }
@@ -375,7 +376,7 @@ extension ZenWindowSession {
         case ZenAppCommands.cron.command:
             await runCronCommand(line, controller: controller)
         case ZenAppCommands.exit.command:
-            closeRequested = true
+            requestExit()
         case ZenAppCommands.artifacts.command:
             let arguments = ChatCommandRegistry.arguments(from: line, commandPrefix: ZenAppCommands.artifacts.command)
             if arguments.isEmpty {

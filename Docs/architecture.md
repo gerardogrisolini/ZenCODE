@@ -3215,7 +3215,9 @@ snapshot, a checkpoint, the ACP wire, or the public API.
 The `sessions.*` tools (`SessionTool`, in `Sources/ZenCODERuntime/Tools/Sessions`)
 let a session work on the other sessions of a host: list, open, prompt, message,
 inspect, read, answer, stop, and show them. None of them closes or deletes a
-session. The runtime declares and dispatches them, and the host of the sessions
+session: only the user closes them, by hand or when asked as the session that
+opened them ends (**Closing** below, in the terminal and in the app). The
+runtime declares and dispatches them, and the host of the sessions
 runs them. The sessions of the macOS app and the interactive terminal chat are
 such hosts (see **App host** and **Terminal host** below). An embedder offers the
 tools as described in [Session Tools](embedding.md#session-tools).
@@ -3321,7 +3323,7 @@ no other.
 - **Sessions.** It guides only the sessions it opened, with ids `s1`, `s2`, …
   that are never reused. They belong to the terminal: `/sessions new` and
   `/sessions load` keep them, and when `zen` ends their links close and their
-  tabs go on.
+  tabs go on, unless the user closes them (**Closing** below).
 - **Calls.** `sessions.open` checks the project, agent, model, and prompt before
   a tab opens (see **Tabs**). `sessions.show` brings the tab forward,
   `sessions.list` asks each session for its own line, and the other calls go over
@@ -3359,6 +3361,19 @@ no other.
   a second more. A turn that fails before the model answers keeps its notices for
   the next one; those of a turn that the user stops are not told again. Nothing
   limits how many such turns follow each other.
+- **Closing.** Once a chat ended normally, with its status bar stopped and
+  before the menu of a Git worktree, `TerminalChat`
+  (`offerOpenedSessionsClosureIfNeeded()`) asks, on an interactive terminal,
+  whether to close the sessions still open: keep them, the default and the
+  answer of `Esc`, or close them. A chat that fails, or that a signal ends, asks
+  nothing, and they stay open. From the question on nothing is told of them.
+  `TerminalSessionTools.closeSessions(within:)` sends each an `exit` of the link
+  (see **Link**), all together, waits up to 10 seconds for each link to close,
+  and then closes its tab. tmux, WezTerm, and kitty close it with its process;
+  in Terminal.app and iTerm2 a script does (`TerminalTab.closeAfterExit()`),
+  which in Terminal.app waits up to 5 seconds for the tab to be no longer busy
+  and leaves a busy one open. A session that does not end, and a tab that stays,
+  are a row on standard output.
 
 **App host.** Every session of the macOS app has a `ZenSessionGuide`
 (`Sources/ZenApp/Sources/ZenAppSession`), the `sessionToolHost` of its slot, with
@@ -3399,6 +3414,14 @@ surface `app` and its `instructions`. The tools show only while its selection ha
   `sessions.read` of a session gives the messages of its own room only
   (`SharedChatReadingBuffer.roomMessages`).
 - **Voice.** See *Live voice* under the Compatibility Contract.
+- **Closing.** `/exit` in a session that opened sessions which are still open
+  (`ZenSessionGuide.openedSessions`: those of `sessions.open`, kept when it
+  stops guiding them) sets `ZenWindowSession.closeQuestion` and selects the
+  session; while it asks, no queued line and no notice turn starts there.
+  `answerClose(_:with:)` closes them too, closes the session alone, or cancels.
+  To close them it releases the guide first, so their closes are not told, then
+  `ZenWorkspaceWindow.closeSession(_:)` closes each and last the session itself.
+  Closing the window or quitting asks nothing.
 
 **Link.** `Sources/ZenCODERuntime/Runtime/SessionLink` is a local channel
 between two `zen` processes of the same user: the one that guides sends
@@ -3429,6 +3452,13 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
   or that ends, is only a notice, and a terminal without the panel closes it. While
   the link is open the status bar shows `🔗` (`TerminalStatusBar.guidedGlyph`),
   after the full-access dot and the voice.
+- **Exit.** An `exit` of the link ends the chat as `/exit` does
+  (`TerminalInteractivePanelLoop.exitFromLink()`): the queued prompts are
+  dropped, the running command is cancelled with its menu, the card of `Esc`
+  closes, the turn stops with its sub-agents, and every waiting request is
+  refused, also those only the user can decide. The loop then ends its normal
+  way, and the link closes only once the chat has ended. One that comes during
+  the startup takes effect when the loop starts.
 - **News.** `TerminalSessionNews` reports what happens in the session to a
   `SessionToolNews`, and sends the guiding `zen` the `SessionToolEvent`s it
   returns. The work of the controller is what the link started.
@@ -3452,18 +3482,21 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
 - **Format.** A frame is a 4-byte big-endian length and that many bytes of JSON,
   at most 1 MiB in each direction. `type` names the message: `hello` (`version`;
   the first one, from the invited `zen`), `call` (`id`, `tool`, `session`,
-  `arguments`), `cancel` (`id`), `result` (`id`, `text`, `isError`), and `event`
+  `arguments`), `cancel` (`id`), `result` (`id`, `text`, `isError`), `event`
   (`event`: `kind`, `title`, `label`, `text`, `request`, `needsUser`,
   `isWorkOfController`, `chat`), which the invited `zen` sends and nothing
-  answers. Its `kind` is `turnEnded`, `lineEnded`, `request`, `requestEnded`,
+  answers, and `exit` (no fields), by which the guiding `zen` asks the other one
+  to end: nothing answers it, and the close of the link says that it is done.
+  The `kind` of an event is `turnEnded`, `lineEnded`, `request`, `requestEnded`,
   `message`, or `chat`; `chat`, of the last two, holds the shared-chat `message`
   whole and its `route`. The guiding `zen` keeps at most 64 events that it has
   not read. The version is 1, and another one ends the invitation. A message with
-  an unknown `type` is ignored, and data that is not a message closes the
-  connection. A result that does not fit in a frame comes back as an error.
-  Calls may run at the same time. A call waits at most 25 seconds; then, or when
-  its task is cancelled, the guiding `zen` sends `cancel`. After a call that
-  timed out or lost the connection, the action may have been performed.
+  an unknown `type` is ignored (so a `zen` without `exit` goes on), and data that
+  is not a message closes the connection. A result that does not fit in a frame
+  comes back as an error. Calls may run at the same time. A call waits at most
+  25 seconds; then, or when its task is cancelled, the guiding `zen` sends
+  `cancel`. After a call that timed out or lost the connection, the action may
+  have been performed.
 - **Limits.** `sessions.status` misses the closing notices of commands that the
   terminal writes by itself. The questions of `/feature` and the closing menu of
   a Git worktree are not published, so a call sees neither. As `Esc` does,

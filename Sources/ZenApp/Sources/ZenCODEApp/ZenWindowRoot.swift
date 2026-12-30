@@ -124,8 +124,8 @@ struct ZenWindowOpenFailureView: View {
 /// With a session it presents the pending requests over any tab as sheets of
 /// the window, except the menus, which are a popover over the composer
 /// (``ZenBottomChrome``), or over the toolbar button that launched their
-/// command (``ZenWindowToolbar``), and the stop question as an alert
-/// (``ZenStopQuestionAlert``).
+/// command (``ZenWindowToolbar``), and the stop and close questions as alerts
+/// (``ZenStopQuestionAlert``, ``ZenCloseQuestionAlert``).
 struct ZenSessionWindow: View {
     let runtime: ZenAppRuntime
     let window: ZenWorkspaceWindow
@@ -151,6 +151,7 @@ struct ZenSessionWindow: View {
                     session.answer(requestID, with: answer)
                 }
                 .modifier(ZenStopQuestionAlert(session: session))
+                .modifier(ZenCloseQuestionAlert(session: session))
         } else if let openFailure = window.openFailure {
             ZenWindowOpenFailureView(workspace: window.openFailureWorkspace, message: openFailure)
         } else if window.isAwaitingFirstSession || window.isOpeningSession || window.isClosingLastSession {

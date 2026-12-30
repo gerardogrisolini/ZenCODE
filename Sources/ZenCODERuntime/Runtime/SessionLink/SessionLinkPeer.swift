@@ -48,6 +48,13 @@ package final class SessionLinkPeer: Sendable {
         try await calls.run(call, on: channel)
     }
 
+    /// Asks the peer to end. Nothing answers: ``waitUntilClosed()`` returns once
+    /// the peer is done. Once the link is closed, it goes nowhere.
+    package func requestExit() {
+        // A message without fields always fits in a frame.
+        try? SessionLinkChannel.send(.exit, on: channel)
+    }
+
     /// Closes the link and fails the calls in progress. May be called again.
     package func close() {
         calls.close()

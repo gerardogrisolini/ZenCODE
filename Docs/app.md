@@ -172,6 +172,8 @@ to the window, in the folder of the selected session (see
 [Parallel sessions](#parallel-sessions)).
 `/exit` closes its session (it is refused while a turn runs, as in the
 terminal), and **File > Close Session** runs `/exit` in the selected session.
+A session that opened others which are still open
+[asks first whether to close them too](#closing-a-session-that-opened-others).
 The window closes when its last session closes. Closing the window quits the
 app, and quitting waits for the sessions to shut down, for about 5 seconds at
 most. After a `--worktree` launch, closing the window or quitting first asks
@@ -1003,6 +1005,24 @@ bringing the window forward. The guide never moves the screen otherwise.
 - It is never saved: after the app quits, no session guides another.
 - A session that Telegram drives takes no prompt, message, answer, or stop.
 
+### Closing a session that opened others
+
+`/exit` in a session that opened sessions which are still open asks first:
+**Close the sessions it opened too?** So do **File > Close Session** and the
+close button of the sidebar, which run it. The window selects that session and
+shows the question on it.
+
+- **Close Them Too** closes them, then the session itself. Their turns and
+  sub-agents stop, their queued prompts are dropped, and nothing is saved: what
+  `/sessions save` did not keep is lost.
+- **Keep Them Open** closes the session alone.
+- **Cancel**, or Esc, closes nothing.
+
+With one session the buttons say **It**. Only the sessions it opened with
+`sessions.open` count, also those it no longer guides, as after you untick
+**Sessions**, and never those of yours that it only guided. Closing the window
+or quitting the app closes every session without asking.
+
 ### What only you decide
 
 These are yours, in the session that asks: tool consents, files to attach, and
@@ -1047,7 +1067,8 @@ your microphone (see [voice.md](voice.md#privacy-and-storage)).
 
 ### Limits
 
-- No tool closes or deletes a session.
+- No tool closes or deletes a session: only you do, by hand or when you
+  [close a session that opened others](#closing-a-session-that-opened-others).
 - A stop from the guide asks no confirmation. It stops the turn and its
   sub-agents but, like Esc, not the background commands.
 - At most 20 notices wait for a turn; of older ones the guide is told only how
@@ -1233,10 +1254,12 @@ model share it and take turns, and a session that selects another DS4 model
 replaces the loaded one after the round in progress. A session on another
 provider does not use the engine.
 
-Close and Stop act on their own session only: `/exit` closes that session, the
-window closes after its last session, and Stop ends the turn of the selected
-session, not the turns of the others. A saved session loads into one session at
-a time (for a click in the sidebar, see [Sessions](#sessions)). Any other load
+Close and Stop act on their own session only, except that `/exit` can also
+[close the sessions it opened](#closing-a-session-that-opened-others): `/exit`
+closes that session, the window closes after its last session, and Stop ends
+the turn of the selected session, not the turns of the others. A saved session
+loads into one session at a time (for a click in the sidebar, see
+[Sessions](#sessions)). Any other load
 of one that is open elsewhere, such as from a typed `/sessions`, is refused:
 the requesting session shows `This session is already open elsewhere. Close it
 there before loading it here.`, and it keeps its conversation and its draft.
@@ -1424,7 +1447,7 @@ terminal's `/feature` and `/cron`.
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
 | `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice or local text-to-speech; runs while a turn runs; see [Voice](#voice) |
-| `/exit` | Closes the session, and the window with its last session; refused while a turn runs |
+| `/exit` | Closes the session, and the window with its last session; [asks about the sessions it opened](#closing-a-session-that-opened-others); refused while a turn runs |
 
 ### Features
 

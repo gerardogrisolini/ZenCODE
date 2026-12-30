@@ -6,8 +6,9 @@
 //
 //  The host of the `sessions.*` tools in the terminal: the sessions this one
 //  opened, each a `zen` in a tab of its own, and what a call does with them.
-//  Opening one is in `TerminalSessionTools+Opening.swift`, and what this
-//  session is told of them in `TerminalSessionTools+Notices.swift`.
+//  Opening one is in `TerminalSessionTools+Opening.swift`, what this session
+//  is told of them in `TerminalSessionTools+Notices.swift`, and closing them
+//  once it ends in `TerminalSessionTools+Closing.swift`.
 //
 
 import Foundation
@@ -18,7 +19,7 @@ import ZenCODERuntime
 ///
 /// The sessions belong to the terminal, not to the session it runs: they stay
 /// after `/sessions new` and `/sessions load`. When this `zen` ends their links
-/// close, and their tabs go on.
+/// close, and their tabs go on, unless the user closes them too.
 @ChatSessionActor
 final class TerminalSessionTools {
     /// A session this one opened.
@@ -51,6 +52,8 @@ final class TerminalSessionTools {
     /// The open sessions, in the order they opened.
     private(set) var sessions: [Session] = []
     private var lastNumber = 0
+    /// The chat ended: what still happens in the sessions is not shown.
+    var hasChatEnded = false
     /// The sessions that closed since the last list, as it names them.
     private var closedSessions: [String] = []
 
@@ -115,14 +118,19 @@ final class TerminalSessionTools {
 
     /// Closes the links: this `zen` ends, and the other tabs go on.
     func close() {
+        for session in takeSessions() {
+            session.peer.close()
+        }
+    }
+
+    /// Stops guiding every session: the open ones are the caller's from now on.
+    func takeSessions() -> [Session] {
         let open = sessions
         sessions = []
         gathering?.cancel()
         chatWake?.cancel()
         chatMessages = []
-        for session in open {
-            session.peer.close()
-        }
+        return open
     }
 
     // MARK: - Calls

@@ -34,6 +34,9 @@ final class TerminalSessionLink {
     /// The notices of the startup, which would not survive its screen; `nil`
     /// once they are written.
     private var heldNotices: [String]? = []
+    /// The other session asked this one to end: the panel loop leaves as with
+    /// `/exit`, or as soon as it starts.
+    private(set) var isExitRequested = false
 
     init(chat: TerminalChat) {
         self.chat = chat
@@ -48,6 +51,10 @@ final class TerminalSessionLink {
             let client = try await SessionLinkClient.connect(path: path) { [weak self] call in
                 guard let self else { throw CancellationError() }
                 return try await serve(call)
+            } onExit: { [weak self] in
+                Task(name: "ZenCODE.TUI.session-link-exit") { @ChatSessionActor in
+                    await self?.exitChat()
+                }
             }
             self.client = client
             news = chat.map { TerminalSessionNews(chat: $0, client: client) }
@@ -74,7 +81,7 @@ final class TerminalSessionLink {
     }
 
     /// `loop` is about to consume its events: it takes the prompts that wait for
-    /// it, then those that come.
+    /// it, then those that come. A session asked to end ends at once.
     func loopWillConsumeEvents(_ loop: TerminalInteractivePanelLoop) async {
         news?.startupDidEnd()
         while !waitingPrompts.isEmpty {
@@ -82,6 +89,15 @@ final class TerminalSessionLink {
             _ = await loop.enqueueFromLink(waitingPrompts.removeFirst())
         }
         self.loop = loop
+        if isExitRequested {
+            await loop.exitFromLink()
+        }
+    }
+
+    private func exitChat() async {
+        isExitRequested = true
+        waitingPrompts = []
+        await loop?.exitFromLink()
     }
 
     /// Closes the link; nothing happens once it is closed.
@@ -109,6 +125,8 @@ final class TerminalSessionLink {
         news?.stop()
         news = nil
         await chat?.statusBar.update(isGuided: false)
+        // A session that asked this one to end may leave before it is done.
+        guard !isExitRequested else { return }
         let text = "ZenCODE: the session that opened this one is gone. This one goes on by itself."
         guard heldNotices == nil else {
             await notify(text + "\n")

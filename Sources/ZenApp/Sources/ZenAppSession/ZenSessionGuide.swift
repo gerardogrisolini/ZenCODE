@@ -32,6 +32,9 @@ final class ZenSessionGuide {
     private var numbers: [UUID: Int] = [:]
     /// The sessions this one guides, by their ``ZenWindowSession/id``.
     var guided: [UUID: ZenGuidedSession] = [:]
+    /// The sessions this one opened, which `/exit` asks about; kept when it
+    /// stops guiding them.
+    private var openedIDs: Set<UUID> = []
     /// The openings that go on, and those that failed once their call was
     /// answered, until something tells it.
     var openings: [Opening] = []
@@ -94,6 +97,11 @@ final class ZenSessionGuide {
     /// The open sessions of the window but this one.
     private var others: [ZenWindowSession] {
         window?.sessions.filter { !$0.isClosed && $0 !== session } ?? []
+    }
+
+    /// Those this one opened that are still open.
+    var openedSessions: [ZenWindowSession] {
+        others.filter { openedIDs.contains($0.id) }
     }
 
     /// The short id of `session`, such as `s1`.
@@ -180,6 +188,9 @@ final class ZenSessionGuide {
     /// This session guides `session` from now on; `isNew` for one it has just
     /// opened, of which what happened already is news too.
     func guide(_ session: ZenWindowSession, isNew: Bool = false) {
+        if isNew {
+            openedIDs.insert(session.id)
+        }
         guard guided[session.id] == nil else { return }
         guided[session.id] = ZenGuidedSession(session, isNew: isNew)
         session.guidedBy = self
@@ -259,7 +270,9 @@ final class ZenSessionGuide {
         guard window.isUserTyping?() != true, ZenWindowSession.nonBlank(shown?.draft) == nil else {
             return "the user is writing"
         }
-        guard shown?.pendingRequest == nil else { return "the session on it waits for an answer" }
+        guard shown?.pendingRequest == nil, shown?.closeQuestion == nil else {
+            return "the session on it waits for an answer"
+        }
         window.select(session)
         return nil
     }

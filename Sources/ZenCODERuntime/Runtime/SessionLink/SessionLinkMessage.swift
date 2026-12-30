@@ -20,13 +20,16 @@ enum SessionLinkMessage: Sendable, Equatable {
     case result(id: Int, text: String, isError: Bool)
     /// News of the peer, to the controller.
     case event(SessionToolEvent)
+    /// The controller asks the peer to end. Nothing answers it: the peer closes
+    /// the link once it is done.
+    case exit
 
     static let version = 1
     /// The most bytes of JSON in a frame, in each direction.
     static let maximumBytes = 1024 * 1024
 
     private enum Kind: String, Codable {
-        case hello, call, cancel, result, event
+        case hello, call, cancel, result, event, exit
     }
 
     private struct Header: Decodable {
@@ -83,6 +86,8 @@ enum SessionLinkMessage: Sendable, Equatable {
             )
         case .event:
             self = .event(try required(body.event))
+        case .exit:
+            self = .exit
         }
     }
 
@@ -99,6 +104,8 @@ enum SessionLinkMessage: Sendable, Equatable {
             Body(type: .result, id: id, text: text, isError: isError)
         case let .event(event):
             Body(type: .event, event: event)
+        case .exit:
+            Body(type: .exit)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes

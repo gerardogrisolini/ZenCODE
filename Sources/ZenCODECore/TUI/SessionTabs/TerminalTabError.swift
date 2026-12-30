@@ -17,6 +17,8 @@ enum TerminalTabError: LocalizedError {
     case timedOut(command: String)
     case automationDenied(application: String)
     case closed
+    /// A program still runs in the tab, which was to be closed.
+    case busy
     /// The tab is open, but its `zen` did not connect.
     case notLinked(tab: TerminalTab, reason: String)
 
@@ -46,6 +48,8 @@ enum TerminalTabError: LocalizedError {
                 + "System Settings > Privacy & Security > Automation."
         case .closed:
             return "The tab was closed."
+        case .busy:
+            return "A program still runs in it."
         case let .notLinked(_, reason):
             return "The tab is open, but the session in it did not connect: look at it. \(reason)"
         }

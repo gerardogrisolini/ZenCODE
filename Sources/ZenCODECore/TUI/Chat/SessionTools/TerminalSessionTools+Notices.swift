@@ -21,6 +21,7 @@ extension TerminalSessionTools {
     // MARK: - What happens
 
     func tell(_ event: SessionToolEvent, of session: Session) async {
+        guard !hasChatEnded else { return }
         if isGroupActive {
             notices.receive(event, from: session.id, headline: session.headline)
             if event.startsTurn {
@@ -39,6 +40,7 @@ extension TerminalSessionTools {
     }
 
     func tellClosing(of session: Session) async {
+        guard !hasChatEnded else { return }
         if isGroupActive {
             notices.sessionDidClose(session.id, headline: session.headline)
         }

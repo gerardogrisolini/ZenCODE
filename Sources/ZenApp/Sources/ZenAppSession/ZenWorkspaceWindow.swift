@@ -509,8 +509,9 @@ public final class ZenWorkspaceWindow {
 
     private func setSelection(_ session: ZenWindowSession?) {
         guard selectedSession !== session else { return }
-        // A stop question belongs to the session on screen: it goes with it.
+        // A question belongs to the session on screen: it goes with it.
         selectedSession?.dismissStopQuestion()
+        selectedSession?.dismissCloseQuestion()
         selectedSession = session
         selectionDidChange?(session)
     }
