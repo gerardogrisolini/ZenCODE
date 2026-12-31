@@ -10,6 +10,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [13.0.0] - 2026-12-31
+
 ### Breaking
 
 - **The local DS4 runtime is removed, with no migration.** `zen` no longer runs a
@@ -10217,7 +10219,8 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.1.0...HEAD
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v13.0.0...HEAD
+[13.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.1.0...v13.0.0
 [12.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.0.0...v12.1.0
 [12.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.1.0...v12.0.0
 [11.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.0.0...v11.1.0
