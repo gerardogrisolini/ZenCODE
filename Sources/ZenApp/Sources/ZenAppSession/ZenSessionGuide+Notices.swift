@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 30/12/26.
 //
 //  What a session is told of those it guides: a row on screen at once, and a
-//  turn of its own, whose prompt does not show, once it is free. The messages
-//  of their shared chats go to the reader of this one.
+//  turn of its own, whose prompt does not show, once it is free. While Telegram
+//  drives it, the channel runs that turn. The messages of their shared chats go
+//  to the reader of this one.
 //
 
 import Foundation
@@ -71,6 +72,13 @@ struct ZenGuidedSession {
 }
 
 extension ZenSessionGuide {
+    /// A turn that tells the notices.
+    enum Telling {
+        case current
+        /// The guide was released meanwhile: what it tells is not held any more.
+        case released
+    }
+
     // MARK: - What happens
 
     /// `session` shows `snapshot`; called for every streamed token too.
@@ -160,28 +168,36 @@ extension ZenSessionGuide {
     func sessionDidClose(_ session: ZenWindowSession) {
         guard guided.removeValue(forKey: session.id) != nil else { return }
         session.guideDidLeave()
-        notices.sessionDidClose(id(of: session), headline: noticeHeadline(of: session))
+        let key = id(of: session)
+        onSlot { $0.removeGuidedRequests(of: key, in: $1) }
+        notices.sessionDidClose(key, headline: noticeHeadline(of: session))
         show("was closed", of: session)
     }
 
     private func tell(_ events: [SessionToolEvent], of session: ZenWindowSession) {
-        // With voice on the user may not be at the screen: a turn says aloud
-        // also what only they can decide.
-        let isVoiceActive = self.session?.isVoiceActive == true
+        // With voice on the user may not be at the screen, and with Telegram on
+        // they are not: a turn says also what only they can decide.
+        let isDriven = self.session?.isDrivenFromTelegram == true
+        let startsTurnForUser = isDriven || self.session?.isVoiceActive == true
         for event in events {
-            notices.receive(
-                event,
-                from: id(of: session),
-                headline: noticeHeadline(of: session),
-                startsTurnForUser: isVoiceActive
-            )
+            forwardRequest(of: event, from: session)
+            // The chat asks it already: no turn tells it too.
+            let isAskedInChat = isDriven && event.userRequest != nil
+            if !isAskedInChat {
+                notices.receive(
+                    event,
+                    from: id(of: session),
+                    headline: noticeHeadline(of: session),
+                    startsTurnForUser: startsTurnForUser
+                )
+            }
             if let chatMessage = event.chat {
                 showInSharedChat(chatMessage, of: session)
             }
             if event.isNotice {
                 show(event.label, of: session)
             }
-            if event.startsTurn || (isVoiceActive && event.isNotice) {
+            if !isAskedInChat, event.startsTurn || (startsTurnForUser && event.isNotice) {
                 startTurn()
             }
         }
@@ -218,36 +234,76 @@ extension ZenSessionGuide {
 
     // MARK: - The turn that tells it
 
-    /// A turn of this session tells what is held once it is free; what comes
-    /// during that turn goes in the next one. A turn that did not start is
-    /// tried again once the session changed.
+    /// A turn of this session tells what is held: one of the window once the
+    /// session is free, or one of Telegram while it drives it
+    /// (``noticeSource``). What comes during that turn goes in the next one.
     func startTurn() {
         hasNews = true
+        announceNews()
+        deliverWhenFree()
+    }
+
+    private func deliverWhenFree() {
         guard delivery == nil else { return }
         delivery = Task { [weak self] in
             await self?.deliver()
         }
     }
 
+    /// The turns of the window: one that did not start is tried again once the
+    /// session changed.
     private func deliver() async {
         while hasNews {
             try? await Task.sleep(for: SessionToolNotices.gatheringTime)
             guard let session, await isFree(session) else { return }
-            // From here to the start of the turn nothing suspends.
-            hasNews = false
-            holdFailedOpenings()
-            guard let prompt = notices.beginTelling() else { continue }
+            // A turn of Telegram has not ended yet: its end delivers again.
+            guard telling == nil else { break }
+            // From here to the start of the turn nothing suspends. Telegram may
+            // have told it all meanwhile.
+            guard let prompt = beginTelling() else { continue }
             let turn = await session.tell(prompt)
-            // Released meanwhile: these are other notices.
+            endTelling(turn, isOfTelegram: false)
+            // Released meanwhile: another delivery may run.
             guard !Task.isCancelled else { return }
-            notices.endTelling(isTold: turn == .told)
             if turn == .notStarted {
-                hasNews = true
                 await waitForChange(of: session)
                 guard !Task.isCancelled else { return }
             }
         }
         delivery = nil
+    }
+
+    /// The prompt of the turn that tells what is held now, which is told from
+    /// now on; `nil` when no news came, or a turn tells already.
+    func beginTelling() -> String? {
+        guard hasNews, telling == nil else { return nil }
+        hasNews = false
+        holdFailedOpenings()
+        guard let prompt = notices.beginTelling() else { return nil }
+        telling = .current
+        return prompt
+    }
+
+    /// The turn that tells is over. Unless the model got its prompt, what still
+    /// is news is held again, and a turn that did not start tells it later; one
+    /// that failed leaves it to the next news. `isOfTelegram` when the channel
+    /// ran it, which asks again by itself for one that did not start.
+    func endTelling(_ outcome: SessionToolNoticeSource.Outcome, isOfTelegram: Bool) {
+        guard let ended = telling else { return }
+        telling = nil
+        // Released meanwhile: these are other notices.
+        if ended == .current {
+            notices.endTelling(isTold: outcome == .told)
+            if outcome == .notStarted {
+                hasNews = true
+            }
+        }
+        // What came meanwhile.
+        guard hasNews else { return }
+        deliverWhenFree()
+        if ended == .released || !isOfTelegram || outcome != .notStarted {
+            announceNews()
+        }
     }
 
     private func holdFailedOpenings() {

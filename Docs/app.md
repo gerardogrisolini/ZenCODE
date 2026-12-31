@@ -1029,7 +1029,9 @@ bringing the window forward. The guide never moves the screen otherwise.
   `/sessions new` and `/sessions load` otherwise keep it. What was already sent
   still runs.
 - It is never saved: after the app quits, no session guides another.
-- A session that Telegram drives takes no prompt, message, answer, or stop.
+- A session that Telegram drives takes no prompt, message, answer, or stop. A
+  guide that Telegram drives
+  [goes on guiding](#while-telegram-drives-the-guide).
 
 ### Closing a session that opened others
 
@@ -1061,7 +1063,9 @@ offer that a new session can show first: answer it there, and the prompt of the
 guide waits. The guide answers the other menus and questions of a turn, also of
 a turn you started, and of what it sent. It is told to answer only with what you
 decided. It cannot answer what is yours, but with voice on it can
-[say aloud](#notices-and-tokens) what waits and where.
+[say aloud](#notices-and-tokens) what waits and where. While
+[Telegram drives the guide](#while-telegram-drives-the-guide), tool consents and
+that offer are asked in the chat too.
 
 ### Notices and tokens
 
@@ -1069,10 +1073,11 @@ The guide starts a turn by itself when the work it sent ends, fails, or is
 stopped by you, when that work asks a question it can answer or writes you a
 message, and when a session it was opening fails to open. The prompt of that
 turn does not show. It starts as soon as the guide is free: not while it runs a
-turn or a command, has queued prompts, waits for your reply to a Goal or a
-Planner, or is driven from Telegram, and not before its live voice has finished
-answering, plus one second. Notices close together go in one turn. A notice can
-still start while you speak; with voice paused, the answer is only written.
+turn or a command, has queued prompts, or waits for your reply to a Goal or a
+Planner, and not before its live voice has finished answering, plus one second.
+Notices close together go in one turn. A notice can still start while you
+speak; with voice paused, the answer is only written. While Telegram drives the
+guide, the turn [runs from the chat](#while-telegram-drives-the-guide).
 
 **These turns use tokens, also when you are away.** After a notice the guide can
 send more work, and nothing limits how many turns can follow. To stop this,
@@ -1085,14 +1090,45 @@ guide sent that only you can decide, which also shows its row, unless
 text-to-speech: then a turn starts to say aloud what waits and in which session,
 and it uses tokens too. The guide still cannot answer that request, and one you
 resolve before the turn starts is not told. Text-to-speech reads the session on
-screen, so there this holds only while the window shows the guide. No notice
-moves the screen.
+screen, so there this holds only while the window shows the guide. While
+Telegram drives the guide,
+[the chat asks the request](#while-telegram-drives-the-guide) instead, and one
+that it cannot ask starts a turn. No notice moves the screen.
 
 In the shared chats of the sessions it guides the guide reads and writes for
 you. A message to you reaches it as a notice: it is told to answer only with
 what you already decided, and to ask you otherwise. The other messages of the
 work it sent start no turn and write no row: the guide is told of the latest
 ones, cut short, with its next notice.
+
+### While Telegram drives the guide
+
+A guide handed over with [`/telegram on`](#telegram) goes on guiding, and the
+chat gets what you would miss, as
+[in the terminal](zen.md#while-telegram-drives-your-tab):
+
+- The turns of the notices run from the chat, once it is free: no turn, queued
+  message, question or menu that waits, or Goal or Planner reply. A tool consent
+  that waits does not hold them back. The rows stay in the window. These turns
+  use tokens too: to stop them, send `/telegram off`, then untick **Sessions**
+  or close the guide.
+- For the work the guide sent, the chat also asks the tool consents and the
+  `Open tasks from previous sessions` offer of a new session, with
+  `[project · title]` before the title. The app asks no access to a folder. The
+  question stays in its session too: the first answer counts, and it closes
+  there when you answer in the chat.
+- Reply `/allow`, `/always`, or `/deny`, or tap the menu. The chat asks one
+  consent and one menu at a time. A consent without a reply within 10 minutes is
+  denied; a menu waits. An **Always** is kept by the session that asked, as if
+  given there.
+- Requests still open at `/telegram on` are asked then. After `/telegram off`
+  they wait in their sessions only.
+- What the chat cannot ask (a line of text, files to attach, a menu with focus,
+  or a request over 512 KiB) you decide only in its session: a turn says so in
+  the chat.
+- What you started yourself in the other sessions is not asked in the chat, and
+  their shared chats are not forwarded to it. The guide still cannot answer a
+  consent.
 
 ### What goes to the provider
 
@@ -1333,12 +1369,13 @@ pending questions, and `/allow`, `/always`, and `/deny`, as described for the
 terminal in [zen.md](zen.md). The app keeps showing the conversation live
 (the prompts from Telegram, the responses, the tool calls), but the session is
 dormant: it accepts only `/telegram`, `/telegram off`, `/exit`, `/artifacts`,
-and `/memory`; the other sessions work as usual. `/artifacts` and `/memory`
-still show and hide their sidebars, so the artifacts and the project memory can
-be read meanwhile; `/memory context` and `/artifacts` with an argument answer
-as usual. `/tasks` is refused like any other line, but the **Tasks** button and
-**Session > Tasks** still show and hide the tasks sidebar, which follows the
-graph meanwhile. The session refuses these with
+and `/memory`; the other sessions work as usual, and a session that guides
+others [goes on guiding](#while-telegram-drives-the-guide). `/artifacts` and
+`/memory` still show and hide their sidebars, so the artifacts and the project
+memory can be read meanwhile; `/memory context` and `/artifacts` with an
+argument answer as usual. `/tasks` is refused like any other line, but the
+**Tasks** button and **Session > Tasks** still show and hide the tasks sidebar,
+which follows the graph meanwhile. The session refuses these with
 `ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 

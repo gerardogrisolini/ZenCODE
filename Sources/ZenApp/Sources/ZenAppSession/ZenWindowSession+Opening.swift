@@ -58,6 +58,8 @@ extension ZenWindowSession {
         )
         let slotID = try await sessionHost.openSlot(descriptor)
         await ZenWindowSteps.bind(hooks: hooks, presenter: presenter, to: sessionHost, slotID: slotID)
+        // Where Telegram takes what the session is told of those it guides.
+        await sessionHost.setNoticeSource(guide.noticeSource, in: slotID)
         do {
             guard let runner = await sessionHost.runner(in: slotID) else {
                 throw ChatSessionHostError.unknownSlot

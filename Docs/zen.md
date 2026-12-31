@@ -1694,7 +1694,9 @@ what it did not see under `Catch-up from Telegram:`, with the response still in
 progress, before anything more of a turn still running from Telegram, which
 goes on in the terminal (Esc stops it); `Telegram remote control stopped.`
 follows the catch-up. An *Always* given in the chat is saved
-like one given in the terminal.
+like one given in the terminal. If the session guides others, the chat also
+gets their notices and what only you decide there: see
+[While Telegram drives your tab](#while-telegram-drives-your-tab).
 
 During a turn driven from Telegram the chat receives, in order and with no
 setting to turn on: each completed reasoning block, as one collapsed quotation
@@ -2666,7 +2668,9 @@ The agent cannot answer them. When the work it sent waits for a permission, a ro
 tells you, and the agent is not started, unless [voice](voice.md#commands) is on
 and not paused: then it starts a turn to say aloud what waits and where. A new
 session can also ask you something at startup, such as access to its folder.
-Answer in its tab: the first prompt waits.
+Answer in its tab: the first prompt waits. [While Telegram drives your
+tab](#while-telegram-drives-your-tab), permissions and these startup questions
+are asked in the chat too.
 
 The agent can answer other questions and menus of a running turn, also of a turn
 you started. It is told to answer only with what you already decided, and to ask
@@ -2679,10 +2683,11 @@ run, the tab says so, and the agent is told.
 The agent starts a new turn by itself when the work it sent ends, fails, or is
 stopped in its tab. It also does when that work asks a question it can answer,
 or writes you a message. It does so as soon as it is free: it waits while its
-own turn runs, prompts are queued, a Goal or a Planner waits for your reply,
-Telegram drives your tab, or a live voice answer has not ended yet, tool calls
-included. Notices that come close together go in one turn. A notice can still
-start while you speak; with voice paused, the answer is only written.
+own turn runs, prompts are queued, a Goal or a Planner waits for your reply, or
+a live voice answer has not ended yet, tool calls included. Notices that come
+close together go in one turn. A notice can still start while you speak; with
+voice paused, the answer is only written. While Telegram drives your tab, these
+turns [start in the chat](#while-telegram-drives-your-tab).
 
 **These turns use tokens, also when you are away.** After a notice the agent can
 send more work, and nothing limits how many turns can follow. To stop this,
@@ -2693,13 +2698,59 @@ Closed tabs and your own work in the other tabs do not start the agent.
 Permissions, folder access, and attachments that the work it sent waits for
 start it only while voice is on and not paused, with `/voice on`, in live voice
 or text-to-speech: it then says aloud what waits and in which session, and that
-turn uses tokens too.
+turn uses tokens too. While Telegram drives your tab,
+[the chat](#while-telegram-drives-your-tab) asks for them instead, and one that
+it cannot ask starts a turn that says what waits.
 
 In the shared chats of those sessions the agent reads and writes for you. A
 message to you reaches it as a notice: it is told to answer only with what you
 already decided, and to ask you otherwise. The other messages of the work it
 sent start no turn and write no row: the agent is told of the latest ones, cut
 short, with its next notice.
+
+### While Telegram drives your tab
+
+Send [`/telegram on`](#terminal-tui-commands) in the tab of the agent to follow
+the work from your phone. The chat then gets what you would miss at the
+computer.
+
+**Notices.** Their turns start in the chat as soon as it is free: no turn runs
+there, no message is queued, no question waits for your next message or a tap,
+and no Goal or Planner waits for your reply. A permission request does not hold
+them back; a menu does. The rows stay in the terminal. These turns use tokens
+too. To stop them, send `/telegram off` in the terminal and untick
+**Sessions**, or `/exit`.
+
+**What only you decide.** For the work that the agent sent, the chat also asks:
+
+- permissions for tools;
+- on macOS, the access to its folder that a new session asks for at startup;
+- the startup menu **Open tasks from previous sessions** of a new session.
+
+The question names the session, as `[website · Fix the broken links]`. Reply
+`/allow`, `/always`, or `/deny` to a permission or a folder access, and tap a
+button of a menu. The question stays in its tab too: the first answer counts,
+and the one in the tab closes by itself. When it ends there first, the chat
+says that the session no longer waits for your answer.
+
+- The chat asks one permission and one menu at a time, those of your own tab
+  included. A permission without a reply within 10 minutes is denied; a menu
+  waits. Until you answer, your other messages do not run.
+- An **Always** for a tool is saved by the session that asked, as if you had
+  given it there. One for a folder counts for the requests asked on Telegram: it
+  does not make the terminal trust the folder.
+- Requests still open at `/telegram on` are asked then. After `/telegram off`
+  they wait in their tabs only. They are asked also after you untick
+  **Sessions**.
+- What the chat cannot ask (a line of text, files to attach, a menu with focus,
+  or a request over 512 KiB) you decide only in its tab: a turn says so in the
+  chat.
+- What you started yourself in the other tabs is not asked in the chat. The
+  agent still cannot answer any of these: only you do.
+
+The shared chats of those sessions are not forwarded to Telegram. A message to
+you there is a notice, so you hear of it from the agent, in the turn that it
+starts.
 
 ### What goes to the provider
 

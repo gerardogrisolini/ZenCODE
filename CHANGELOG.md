@@ -102,6 +102,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `/exit` in a session that opened sessions which are still open asks whether to
   close them too; nothing is saved either way. See "Sessions That Guide Others"
   in `Docs/app.md`.
+- **Telegram:** while Telegram drives a session that guides others, in the
+  terminal or in the macOS app, the turns that tell of those sessions start in
+  the chat. For the work the agent sent, the chat also asks what only you decide
+  there: tool permissions, the folder access that a new session asks for, and
+  the **Open tasks from previous sessions** menu, each naming its session. Reply
+  `/allow`, `/always`, or `/deny`, or tap the menu: the first answer counts, in
+  the chat or in the session. A permission without a reply within 10 minutes is
+  denied. What the chat cannot ask, such as files to attach, you still decide in
+  its session. See "Sessions in Other Tabs" in `Docs/zen.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
   and in the macOS app's card. Everywhere they are badges, one after each task
@@ -145,6 +154,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   gains `append(_:guidedRoute:isReaderVisible:)`,
   `route(for:participantMap:timeZone:)`, `roomMessages`, and
   `keepOnlyGuidedMessages()`. See "Session Tools" in `Docs/embedding.md`.
+- **Embedders:** for a guide that Telegram drives, `ChatSessionHost` has
+  `addGuidedRequest(_:of:named:in:answer:)`, `removeGuidedRequest(_:in:)`,
+  `removeGuidedRequests(of:in:)`, `removeGuidedRequests(in:)`,
+  `setNoticeSource(_:in:)`, and `noticesAreReady(in:)`, with
+  `SessionToolNoticeSource`, `SessionToolUserRequest`
+  (`SessionToolEvent.userRequest`), and `SessionToolUserAnswer`.
+  `ChatChoiceItem` is `Codable`. The Telegram channel now asks a menu that comes
+  while another waits after it, instead of answering `nil`. See "Session Tools"
+  in `Docs/embedding.md`.
 - **Live voice:** two new settings of each live model, in `zen --setup` >
   Providers and models: the seconds of silence before the answer (0.2 to 10;
   not for xAI) and the minutes without speech after which live voice pauses

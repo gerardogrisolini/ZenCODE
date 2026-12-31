@@ -82,10 +82,15 @@ extension TelegramChannel {
     /// Ends the task of the channel that just finished (``activeTurnTask``):
     /// the next queued prompt starts, and the shared chat is told whether the
     /// channel is still busy, so a batch it declined meanwhile is offered
-    /// again once nothing of the channel waits.
-    func turnTaskDidEnd() async {
+    /// again once nothing of the channel waits. The notices about the guided
+    /// sessions are told too, unless the task just tried and could not
+    /// (`mayTellNotices` is `false`).
+    func turnTaskDidEnd(mayTellNotices: Bool = true) async {
         activeTurnTask = nil
         startNextQueuedPromptIfNeeded()
+        if mayTellNotices {
+            startNoticeTurnIfFree()
+        }
         await synchronizeSharedChatConsumerBusyState()
     }
 
@@ -110,6 +115,7 @@ extension TelegramChannel {
     package func sessionReservationDidEnd() async {
         isPresentingPrimaryTurnEnding = false
         startNextQueuedPromptIfNeeded()
+        startNoticeTurnIfFree()
         await synchronizeSharedChatConsumerBusyState()
     }
 
@@ -360,6 +366,7 @@ extension TelegramChannel {
             }
         }
         startNextQueuedPromptIfNeeded()
+        startNoticeTurnIfFree()
     }
 
     /// Retires the turn's Telegram side after its final response, sending

@@ -51,12 +51,18 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
     public let text: String
     /// The id of the request, for ``Kind/request`` and ``Kind/requestEnded``.
     public let request: String?
-    /// Only the user can decide it, in the session itself.
+    /// Only the user can decide it: in the session itself, or what ``userRequest``
+    /// holds in the Telegram chat of the controller too.
     public let needsUser: Bool
     /// A call of the controller started what this is about.
     public let isWorkOfController: Bool
     /// The message of the shared chat, for ``Kind/message`` and ``Kind/chat``.
     public let chat: SessionToolChatMessage?
+    /// What the user is asked, for a ``Kind/request`` that only they can decide
+    /// and that is work of the controller: a controller driven by Telegram asks
+    /// it there (``ChatSessionHost/addGuidedRequest(_:of:named:in:answer:)``).
+    /// `nil` when it can be decided only in the session.
+    public let userRequest: SessionToolUserRequest?
 
     public init(
         kind: Kind,
@@ -66,7 +72,8 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         request: String? = nil,
         needsUser: Bool = false,
         isWorkOfController: Bool = false,
-        chat: SessionToolChatMessage? = nil
+        chat: SessionToolChatMessage? = nil,
+        userRequest: SessionToolUserRequest? = nil
     ) {
         self.kind = kind
         self.title = title
@@ -76,6 +83,7 @@ public struct SessionToolEvent: Codable, Sendable, Equatable {
         self.needsUser = needsUser
         self.isWorkOfController = isWorkOfController
         self.chat = chat
+        self.userRequest = userRequest
     }
 
     /// Whether the model of the controller is told of it: it is about work that

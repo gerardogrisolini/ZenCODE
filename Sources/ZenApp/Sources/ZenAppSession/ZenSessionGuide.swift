@@ -6,8 +6,9 @@
 //
 //  A session of the window as the guide of the others: who it guides, and what
 //  each call of its `sessions.*` tools does. Opening a session is in
-//  `ZenSessionGuide+Opening.swift`, and what this one is told of those it
-//  guides in `ZenSessionGuide+Notices.swift`.
+//  `ZenSessionGuide+Opening.swift`, what this one is told of those it guides
+//  in `ZenSessionGuide+Notices.swift`, and what it hands to Telegram in
+//  `ZenSessionGuide+Telegram.swift`.
 //
 
 import Foundation
@@ -43,8 +44,15 @@ final class ZenSessionGuide {
     var notices = SessionToolNotices()
     /// Something came that starts a turn, and no turn tells it yet.
     var hasNews = false
-    /// Runs while ``hasNews``, and during the turn that tells it.
+    /// The turn that tells the notices, of the window or of Telegram, from its
+    /// prompt to its end: one at a time.
+    var telling: Telling?
+    /// Runs while ``hasNews``, and during the turn of the window that tells it.
     var delivery: Task<Void, Never>?
+    /// Waits to tell the slot that there is news (``announceNews()``).
+    var announcement: Task<Void, Never>?
+    /// The last step asked of the slot of the session (``onSlot(_:)``).
+    var lastSlotStep: Task<Void, Never>?
 
     init(runtime: ZenAppRuntime) {
         self.runtime = runtime
@@ -222,8 +230,12 @@ final class ZenSessionGuide {
         openings.removeAll { $0.result != nil }
         notices = SessionToolNotices()
         hasNews = false
+        telling = telling.map { _ in .released }
         delivery?.cancel()
         delivery = nil
+        announcement?.cancel()
+        announcement = nil
+        onSlot { $0.removeGuidedRequests(in: $1) }
     }
 
     // MARK: - Reading

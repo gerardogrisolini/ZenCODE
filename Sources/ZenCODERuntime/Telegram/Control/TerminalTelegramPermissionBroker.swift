@@ -51,6 +51,8 @@ actor TerminalTelegramPermissionBroker {
         let id: UUID
         let request: AgentToolAuthorizationRequest
         let sendMessage: @Sendable (String) async -> Bool
+        /// See ``authorize(_:lease:whenWithdrawn:sendMessage:)``.
+        let whenWithdrawn: (@Sendable () async -> Void)?
         let continuation: CheckedContinuation<TerminalTelegramPermissionResolution, Never>
         /// Runs from the moment the request is asked.
         var timeoutTask: Task<Void, Never>?
@@ -62,12 +64,20 @@ actor TerminalTelegramPermissionBroker {
     /// The requests waiting for a decision on each route, in arrival order:
     /// the first one is asked in the chat, the others wait for their turn.
     private var pendingRequestsByLease: [TerminalTelegramRouteLease: [PendingRequest]] = [:]
+    /// The last message sent to each route about its requests: the next one
+    /// waits for it, so the chat reads them in order.
+    private var lastSendByLease: [TerminalTelegramRouteLease: Task<Void, Never>] = [:]
 
     /// Requests remote authorization for a gated tool call, or for the access to
     /// the workspace folder. Every request is asked.
+    ///
+    /// `whenWithdrawn` runs when the request is cancelled after the chat received
+    /// it, before the next one is asked: the reply that the user may be writing
+    /// is for this one.
     func authorize(
         _ request: AgentToolAuthorizationRequest,
         lease: TerminalTelegramRouteLease,
+        whenWithdrawn: (@Sendable () async -> Void)? = nil,
         sendMessage: @escaping @Sendable (String) async -> Bool
     ) async -> TerminalTelegramPermissionOutcome {
         let requestID = UUID()
@@ -78,6 +88,7 @@ actor TerminalTelegramPermissionBroker {
                         id: requestID,
                         request: request,
                         sendMessage: sendMessage,
+                        whenWithdrawn: whenWithdrawn,
                         continuation: continuation
                     ))
                     if pendingRequestsByLease[lease]?.count == 1 {
@@ -104,7 +115,6 @@ actor TerminalTelegramPermissionBroker {
         case .undeliverable:
             return .undeliverable
         case .timedOut:
-            _ = await sendMessage(Self.permissionTimedOutMessage)
             return .timedOut
         }
     }
@@ -216,20 +226,39 @@ actor TerminalTelegramPermissionBroker {
     private func askFirstRequest(on lease: TerminalTelegramRouteLease) {
         guard let asked = pendingRequestsByLease[lease]?.first else { return }
         pendingRequestsByLease[lease]?[0].timeoutTask = makeTimeoutTask(requestID: asked.id, lease: lease)
-        Task(name: "ZenCODE.Telegram.permission-request") {
+        send(on: lease) { broker in
+            guard broker.isAsked(asked.id, on: lease) else { return }
             // A request nobody received must fail closed at once instead of
             // holding the turn until the timeout.
             if await asked.sendMessage(Self.permissionRequestMessage(request: asked.request)) {
-                self.markShown(asked.id, lease: lease)
+                if broker.isAsked(asked.id, on: lease) {
+                    broker.pendingRequestsByLease[lease]?[0].isShown = true
+                } else {
+                    // Withdrawn while it was on its way.
+                    await asked.whenWithdrawn?()
+                }
             } else {
-                self.resolveRequest(id: asked.id, lease: lease, resolution: .undeliverable)
+                broker.resolveRequest(id: asked.id, lease: lease, resolution: .undeliverable)
             }
         }
     }
 
-    private func markShown(_ requestID: UUID, lease: TerminalTelegramRouteLease) {
-        guard pendingRequestsByLease[lease]?.first?.id == requestID else { return }
-        pendingRequestsByLease[lease]?[0].isShown = true
+    /// Whether `requestID` is the request of `lease` that is asked now.
+    private func isAsked(_ requestID: UUID, on lease: TerminalTelegramRouteLease) -> Bool {
+        pendingRequestsByLease[lease]?.first?.id == requestID
+    }
+
+    /// Runs `body`, which sends to `lease`, once what was sent there before is
+    /// delivered.
+    private func send(
+        on lease: TerminalTelegramRouteLease,
+        _ body: @escaping @Sendable (isolated TerminalTelegramPermissionBroker) async -> Void
+    ) {
+        let previous = lastSendByLease[lease]
+        lastSendByLease[lease] = Task(name: "ZenCODE.Telegram.permission-request") {
+            await previous?.value
+            await body(self)
+        }
     }
 
     private func makeTimeoutTask(
@@ -260,6 +289,11 @@ actor TerminalTelegramPermissionBroker {
         }
         resolved.timeoutTask?.cancel()
         resolved.continuation.resume(returning: resolution)
+        if resolution == .timedOut {
+            send(on: lease) { _ in _ = await resolved.sendMessage(Self.permissionTimedOutMessage) }
+        } else if resolution == .cancelled, resolved.isShown, let whenWithdrawn = resolved.whenWithdrawn {
+            send(on: lease) { _ in await whenWithdrawn() }
+        }
         if pendingRequestsByLease[lease]?.isEmpty == true {
             pendingRequestsByLease.removeValue(forKey: lease)
         } else if index == 0 {

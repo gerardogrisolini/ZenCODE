@@ -8,7 +8,8 @@
 //  opened, each a `zen` in a tab of its own, and what a call does with them.
 //  Opening one is in `TerminalSessionTools+Opening.swift`, what this session
 //  is told of them in `TerminalSessionTools+Notices.swift`, and closing them
-//  once it ends in `TerminalSessionTools+Closing.swift`.
+//  once it ends in `TerminalSessionTools+Closing.swift`. While Telegram drives
+//  the terminal, its chat also asks what only the user can decide in them.
 //
 
 import Foundation
@@ -47,8 +48,14 @@ final class TerminalSessionTools {
     /// What the system prompt says of the tools.
     nonisolated static let instructions = SessionToolSurface.terminal.instructions
 
-    /// The chat of this `zen`, set once it exists.
-    weak var chat: TerminalChat?
+    /// The chat of this `zen`, set once it exists. Its slot gets the source of
+    /// the notices, which Telegram asks while it drives it.
+    weak var chat: TerminalChat? {
+        didSet {
+            guard let chat else { return }
+            chat.sessionHost.setNoticeSource(noticeSource, in: chat.terminalSlotID)
+        }
+    }
     /// The folder this session works in, always a known project.
     nonisolated let workingDirectory: URL
     /// The open sessions, in the order they opened.
@@ -62,9 +69,11 @@ final class TerminalSessionTools {
     var notices = SessionToolNotices()
     /// Runs from a notice that starts a turn until those close to it came too.
     var gathering: Task<Void, Never>?
-    /// The held notices wait for the loop to be free, and for live voice to be
-    /// quiet.
+    /// The held notices wait for the loop to be free, or for the Telegram channel
+    /// when it drives, and for live voice to be quiet.
     var areNoticesReady = false
+    /// A turn tells notices now, of the loop or of Telegram: one at a time.
+    var isTellingNotices = false
     /// The messages of the shared chats of those sessions that the loop has not
     /// taken for its reader, oldest first, each with the label it shows.
     var chatMessages: [SessionToolChatMessage] = []
@@ -135,6 +144,9 @@ final class TerminalSessionTools {
         gathering?.cancel()
         chatWake?.cancel()
         chatMessages = []
+        if let chat {
+            chat.sessionHost.removeGuidedRequests(in: chat.terminalSlotID)
+        }
         return open
     }
 

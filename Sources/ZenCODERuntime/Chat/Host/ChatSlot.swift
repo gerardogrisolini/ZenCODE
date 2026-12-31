@@ -267,6 +267,15 @@ final class ChatSlot {
     /// (``waitForTelegramActivation()``) instead of handing the slot over a
     /// second time.
     var isActivatingTelegram = false
+
+    // MARK: Guided sessions
+
+    /// The requests of the sessions that the slot's session guides, oldest
+    /// first (see ``ChatSessionHost/addGuidedRequest(_:of:named:in:answer:)``).
+    var guidedRequests: [ChatGuidedRequest] = []
+    /// See ``ChatSessionHost/setNoticeSource(_:in:)``.
+    var noticeSource: SessionToolNoticeSource?
+
     private var telegramActivationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(id: ChatSlotID, descriptor: ChatSlotDescriptor, runner: AgentCoreSessionRunner) {

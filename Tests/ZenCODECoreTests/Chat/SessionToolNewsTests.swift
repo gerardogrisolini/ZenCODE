@@ -93,6 +93,48 @@ struct SessionToolNewsTests {
         #expect(news.sharedChatDidGrow(messages, participants: [:], title: nil).isEmpty)
     }
 
+    /// Only a request that waits for the user in work of the controller leaves its
+    /// session, whole or not at all.
+    @Test
+    func onlyWorkOfTheControllerCarriesWhatTheUserIsAsked() throws {
+        func event(
+            for request: ChatPendingRequest, isWorkOfController: Bool, isUserOnly: Bool = true
+        ) -> SessionToolEvent? {
+            var news = SessionToolNews(surface: .app, snapshot: Self.snapshot(turn: 1, isGenerating: false))
+            news.turnWillStart(isWorkOfController: isWorkOfController)
+            var snapshot = Self.snapshot(turn: 2, isGenerating: true)
+            snapshot.pendingRequests = [request]
+            return news.update(from: snapshot, userOnlyRequestIDs: isUserOnly ? [request.id] : []).events.first
+        }
+        func consent(_ command: String) -> ChatPendingRequest {
+            ChatPendingRequest(kind: .toolConsent(AgentToolAuthorizationRequest(
+                sessionID: "session", toolCallID: "call", toolName: "local.exec", title: "Run", kind: "execute",
+                command: command, workingDirectory: "/tmp"
+            )))
+        }
+
+        let request = consent("ls")
+        let asked = try #require(event(for: request, isWorkOfController: true))
+        #expect(asked.needsUser)
+        #expect(asked.userRequest == SessionToolUserRequest(request))
+        #expect(asked.userRequest?.id == request.id)
+
+        #expect(event(for: request, isWorkOfController: false)?.needsUser == true)
+        #expect(event(for: request, isWorkOfController: false)?.userRequest == nil)
+        // One that a call can answer is not asked of the user.
+        let menu = ChatPendingRequest(kind: .chooseOne(
+            title: "Model", items: [ChatChoiceItem(id: "a", title: "Alpha")], selectedID: nil
+        ))
+        let question = try #require(event(for: menu, isWorkOfController: true, isUserOnly: false))
+        #expect(question.isWorkOfController && question.userRequest == nil)
+
+        let long = try #require(event(
+            for: consent(String(repeating: "x", count: SessionToolUserRequest.maximumBytes)),
+            isWorkOfController: true
+        ))
+        #expect(long.needsUser && long.userRequest == nil)
+    }
+
     private static func snapshot(turn: Int, isGenerating: Bool) -> ChatSessionSnapshot {
         var snapshot = ChatSessionSnapshot(
             sessionID: "session",

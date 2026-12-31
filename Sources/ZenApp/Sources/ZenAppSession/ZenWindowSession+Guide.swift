@@ -13,18 +13,6 @@
 import Foundation
 import ZenCODECore
 
-/// What became of the turn that tells a session what happened in those it
-/// guides (``ZenWindowSession/tell(_:)``).
-enum ZenNoticeTurn: Sendable {
-    /// The model was told: the turn completed, the user stopped it, or it
-    /// failed once the model had begun to answer.
-    case told
-    /// The turn failed before the model answered.
-    case failed
-    /// No turn started.
-    case notStarted
-}
-
 extension ZenWindowSession {
     // MARK: - Guided
 
@@ -146,8 +134,10 @@ extension ZenWindowSession {
 
     /// Runs `notice` as the line of the session, a turn whose prompt does not
     /// show (``ZenSessionGuide``). Nothing suspends before the line starts, and
-    /// no line starts unless the session is free (``isIdle``).
-    func tell(_ notice: String) async -> ZenNoticeTurn {
+    /// no line starts unless the session is free (``isIdle``). The model was
+    /// told when the turn completed, the user stopped it, or it failed once the
+    /// model had begun to answer.
+    func tell(_ notice: String) async -> SessionToolNoticeSource.Outcome {
         guard isIdle else { return .notStarted }
         return await withCheckedContinuation { told in
             startExclusive(.app) { [weak self] stop in
@@ -156,7 +146,10 @@ extension ZenWindowSession {
         }
     }
 
-    private func runNoticeTurn(_ notice: String, stop: ZenLineStop) async -> ZenNoticeTurn {
+    private func runNoticeTurn(
+        _ notice: String,
+        stop: ZenLineStop
+    ) async -> SessionToolNoticeSource.Outcome {
         guard !isClosed, let controller = await sessionHost.incarnation(in: slotID)?.controller, !isClosed else {
             return .notStarted
         }

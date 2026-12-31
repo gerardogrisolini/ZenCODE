@@ -160,6 +160,60 @@ struct SessionLinkTests {
         for await _ in exits { break }
     }
 
+    /// What the user decides in the chat of the controller about a request of the
+    /// peer: both travel whole, and the answer is the one of that request.
+    @Test
+    func aRequestAndTheDecisionOfTheUserTravelTheLink() async throws {
+        let (decisions, decide) = AsyncStream<(UUID, SessionToolUserAnswer)>.makeStream()
+        let invitation = try await SessionLinkInvitation()
+        async let accepted = invitation.accept(timeout: .seconds(30))
+        let client = try await SessionLinkClient.connect(
+            path: invitation.path,
+            handler: { _ in "" },
+            onDecision: { decide.yield(($0, $1)) }
+        )
+        let peer = try await accepted
+        defer {
+            client.close()
+            peer.close()
+        }
+
+        let folder = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        let item = ChatChoiceItem(id: "a", title: "Alpha", detail: "first", group: "Resume", isCurrent: true)
+        let consent = AgentToolAuthorizationRequest(
+            sessionID: "session", toolCallID: "call", toolName: "local.exec", title: "Run", kind: "execute",
+            command: "ls -l\n/tmp", workingDirectory: "/tmp"
+        )
+        let cases: [(ChatPendingRequest.Kind, SessionToolUserAnswer, ChatPendingRequest.Answer?)] = [
+            (.toolConsent(consent), .allowOnce, .consent(.allowOnce)),
+            (.toolConsent(consent), .allowAlways, .consent(.allowAlways)),
+            (.toolConsent(consent), .deny, .consent(.denyOnce)),
+            (
+                .workspaceAccess(ChatWorkspaceAccessRequest(workspaceURL: folder, toolTitles: ["Files"])),
+                .workspaceAccess(granted: false),
+                .workspaceAccess(granted: false)
+            ),
+            (.chooseOne(title: "Tasks", items: [item], selectedID: "a"), .choice(id: "a"), .choice("a")),
+            (.chooseOne(title: "Tasks", items: [item], selectedID: nil), .cancelled, nil),
+            (.chooseMany(title: "Delete", items: [item], selectedIDs: ["a"]), .choices(ids: ["a"]), .choices(["a"]))
+        ]
+        var events = peer.events.makeAsyncIterator()
+        var received = decisions.makeAsyncIterator()
+        for (kind, decision, answer) in cases {
+            let request = try #require(SessionToolUserRequest(ChatPendingRequest(kind: kind)))
+            let event = SessionToolEvent(kind: .request, label: "", text: "", needsUser: true, userRequest: request)
+            try client.send(event)
+            #expect(await events.next() == event)
+
+            peer.sendDecision(decision, forRequest: request.id)
+            let taken = await received.next()
+            #expect(taken?.0 == request.id)
+            #expect(taken?.1 == decision)
+            #expect(taken?.1.requestAnswer == answer)
+            #expect(answer.map(kind.accepts) ?? true)
+        }
+    }
+
     private static func folder(of path: String) -> String {
         (path as NSString).deletingLastPathComponent
     }

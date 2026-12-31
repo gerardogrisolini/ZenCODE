@@ -48,6 +48,16 @@ package final class SessionLinkPeer: Sendable {
         try await calls.run(call, on: channel)
     }
 
+    /// Sends what the user decided about the request `id` of the peer
+    /// (``SessionToolEvent/userRequest``). Only an answer that the user gave in
+    /// person goes this way, never one of a `sessions.*` call. Nothing answers:
+    /// the peer tells the end of the request as news, or ignores a decision that
+    /// comes too late. Once the link is closed, it goes nowhere.
+    package func sendDecision(_ answer: SessionToolUserAnswer, forRequest id: UUID) {
+        // It holds no more than ids of the request, which came in a frame.
+        try? SessionLinkChannel.send(.decision(request: id, answer: answer), on: channel)
+    }
+
     /// Asks the peer to end. Nothing answers: ``waitUntilClosed()`` returns once
     /// the peer is done. Once the link is closed, it goes nowhere.
     package func requestExit() {

@@ -132,7 +132,9 @@ import ZenCODECore
 /// With the Sessions group of `/tools`, off by default, the session guides
 /// other sessions of the window with the `sessions.*` tools
 /// (``hasSessionTools``, ``ZenSessionGuide``). A guided session knows which one
-/// guides it (``guidingSession``); the user goes on working in both.
+/// guides it (``guidingSession``); the user goes on working in both. While
+/// Telegram drives the one that guides, its chat also asks what only the user
+/// can decide in the guided ones, and runs the turns that tell of them.
 ///
 /// Every action returns at once; the work runs in tasks that hop to the chat
 /// actor.

@@ -6,7 +6,9 @@
 //
 //  What this session is told of those it opened: a row on screen at once, and a
 //  turn of its own, whose prompt does not show, once it is free. The messages
-//  of their shared chats go to the reader of this one.
+//  of their shared chats go to the reader of this one. While Telegram drives the
+//  terminal its user is not at the computer: the chat asks what only they can
+//  decide in those sessions, and the turns of the notices start from there.
 //
 
 import Foundation
@@ -18,22 +20,33 @@ extension TerminalSessionTools {
         chat?.chatSession.offersSessionTools == true
     }
 
+    /// Whether Telegram drives the terminal now.
+    private var isTelegramDriving: Bool {
+        guard let chat else { return false }
+        return chat.sessionHost.activeChannel(in: chat.terminalSlotID) == .telegram
+    }
+
     // MARK: - What happens
 
     func tell(_ event: SessionToolEvent, of session: Session) async {
         guard !hasChatEnded else { return }
+        // The user decides it, not the model: also without the tools.
+        let isAskedInTelegram = updateGuidedRequests(for: event, of: session)
         if isGroupActive {
-            // With voice on the user may not be at the screen: a turn says
-            // aloud also what only they can decide.
-            let isVoiceActive = chat?.isVoiceActive == true
-            notices.receive(
-                event,
-                from: session.id,
-                headline: session.headline,
-                startsTurnForUser: isVoiceActive
-            )
-            if event.startsTurn || (isVoiceActive && event.isNotice) {
-                gather()
+            // What the Telegram chat asks needs no notice.
+            if !isAskedInTelegram {
+                // With voice on, or with Telegram driving, the user may not be
+                // at the screen: a turn tells also what only they can decide.
+                let startsTurnForUser = chat?.isVoiceActive == true || isTelegramDriving
+                notices.receive(
+                    event,
+                    from: session.id,
+                    headline: session.headline,
+                    startsTurnForUser: startsTurnForUser
+                )
+                if event.startsTurn || (startsTurnForUser && event.isNotice) {
+                    gather()
+                }
             }
             if let chatMessage = event.chat {
                 showInSharedChat(chatMessage, of: session)
@@ -47,7 +60,30 @@ extension TerminalSessionTools {
         }
     }
 
+    /// Keeps in the terminal's slot what only the user can decide in `session`,
+    /// until it ends there: the Telegram chat asks it while it drives the
+    /// terminal, now or after a later `/telegram on`. Returns whether the chat
+    /// asks the request of `event` now.
+    private func updateGuidedRequests(for event: SessionToolEvent, of session: Session) -> Bool {
+        guard let chat else { return false }
+        if event.kind == .requestEnded, let id = event.request.flatMap(UUID.init(uuidString:)) {
+            chat.sessionHost.removeGuidedRequest(id, in: chat.terminalSlotID)
+        }
+        guard let request = event.userRequest else { return false }
+        return chat.sessionHost.addGuidedRequest(
+            request,
+            of: session.id,
+            named: SessionToolNoticeText.screenName(project: session.projectName, title: session.title),
+            in: chat.terminalSlotID
+        ) { [peer = session.peer] answer in
+            peer.sendDecision(answer, forRequest: request.id)
+        }
+    }
+
     func tellClosing(of session: Session) async {
+        if let chat {
+            chat.sessionHost.removeGuidedRequests(of: session.id, in: chat.terminalSlotID)
+        }
         guard !hasChatEnded else { return }
         if isGroupActive {
             notices.sessionDidClose(session.id, headline: session.headline)
@@ -124,21 +160,25 @@ extension TerminalSessionTools {
 
     // MARK: - The turn that tells it
 
-    /// The prompt of a turn that tells what is held, for the loop, which is free
-    /// and starts it now; `nil` when there is nothing to tell.
+    /// The prompt of a turn that tells what is held, for the loop or the Telegram
+    /// channel, which is free and starts it now; `nil` when there is nothing to
+    /// tell, or a turn tells already.
     func beginNoticeTurn() -> String? {
-        guard areNoticesReady else { return nil }
+        guard areNoticesReady, !isTellingNotices else { return nil }
         areNoticesReady = false
         guard isGroupActive else {
             notices = SessionToolNotices()
             return nil
         }
-        return notices.beginTelling()
+        let prompt = notices.beginTelling()
+        isTellingNotices = prompt != nil
+        return prompt
     }
 
-    /// The loop could not start the turn: it tries again after its next event.
+    /// The turn could not start: the loop tries again after its next event, the
+    /// channel once it is free.
     func noticeTurnDidNotStart() {
-        notices.endTelling(isTold: false)
+        endTelling(isTold: false)
         areNoticesReady = true
     }
 
@@ -149,27 +189,56 @@ extension TerminalSessionTools {
         gather()
     }
 
-    /// The turn ended with `result`. One that failed before the model began to
-    /// answer told nothing: its notices wait for the next one that starts a turn.
-    /// One that the user stopped is not told again.
+    /// The turn of the loop ended with `result`. One that failed before the model
+    /// began to answer told nothing: its notices wait for the next one that starts
+    /// a turn. One that the user stopped is not told again.
     func noticeTurnDidEnd(_ result: TerminalChatGenerationResult) {
         let isTold = switch result {
         case .success: true
-        case let .failure(failure): failure.isCancellation || chat?.didAnswerLastPrompt == true
+        case let .failure(failure): failure.isCancellation || chat?.chatSession.didAnswerLastPrompt == true
         }
+        endTelling(isTold: isTold)
+    }
+
+    private func endTelling(isTold: Bool) {
+        isTellingNotices = false
         notices.endTelling(isTold: isTold)
+    }
+
+    // MARK: - The turn that Telegram starts
+
+    /// What the channel of the terminal's slot tells while Telegram drives it.
+    var noticeSource: SessionToolNoticeSource {
+        SessionToolNoticeSource(
+            begin: { [weak self] in await self?.beginNoticeTurn() },
+            end: { [weak self] outcome in await self?.telegramNoticeTurnDidEnd(outcome) }
+        )
+    }
+
+    /// The turn that Telegram started ended. After `/telegram off` the terminal
+    /// may have adopted it: it is closed here all the same, and only here.
+    private func telegramNoticeTurnDidEnd(_ outcome: SessionToolNoticeSource.Outcome) {
+        switch outcome {
+        case .told: endTelling(isTold: true)
+        case .failed: endTelling(isTold: false)
+        case .notStarted: noticeTurnDidNotStart()
+        }
+        // The loop, when it drives again, may have looked while this turn told.
+        if areNoticesReady, !isTelegramDriving {
+            wakeForNotices()
+        }
+    }
+
+    private func wakeForNotices() {
+        guard let queue = chat?.loopEventQueue else { return }
+        // Not waited for: the loop may be waiting for this very turn to end.
+        Task(name: "ZenCODE.TUI.session-notices-wake") {
+            _ = await queue.sendWithBackpressure(.sessionNoticesReady)
+        }
     }
 }
 
 extension TerminalChat {
-    /// Whether the model wrote something, or called a tool, after the last prompt
-    /// of the session.
-    fileprivate var didAnswerLastPrompt: Bool {
-        chatSession.transcript.reversed().prefix { $0.role != .user }.contains {
-            !$0.content.isEmpty || !$0.toolCalls.isEmpty
-        }
-    }
-
     /// Whether voice is on, live or text-to-speech, and not paused.
     fileprivate var isVoiceActive: Bool {
         let state = voiceSession.state
@@ -189,8 +258,8 @@ extension TerminalInteractivePanelLoop {
     /// Starts the turn that tells the model what happened in the sessions this
     /// one opened, once nothing else waits: no turn, no prompt in the queue, no
     /// question of the Goal or of the Planner, whose answer is the user's next
-    /// line, and no answer of the live voice. While Telegram drives the slot the
-    /// notices wait too.
+    /// line, and no answer of the live voice. While Telegram drives the slot its
+    /// channel starts that turn instead (``SessionToolNoticeSource``).
     func startSessionNoticeTurnIfIdle() async {
         guard let sessionTools = chat.sessionTools, sessionTools.areNoticesReady,
               !isGenerating, lineInProgress == nil, queuedPrompts.isEmpty,

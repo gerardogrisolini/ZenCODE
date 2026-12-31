@@ -20,6 +20,10 @@ enum SessionLinkMessage: Sendable, Equatable {
     case result(id: Int, text: String, isError: Bool)
     /// News of the peer, to the controller.
     case event(SessionToolEvent)
+    /// What the user decided, in the chat of the controller, about a request of
+    /// the peer (``SessionToolEvent/userRequest``). Nothing answers it: the peer
+    /// sends the end of the request as news.
+    case decision(request: UUID, answer: SessionToolUserAnswer)
     /// The controller asks the peer to end. Nothing answers it: the peer closes
     /// the link once it is done.
     case exit
@@ -29,7 +33,7 @@ enum SessionLinkMessage: Sendable, Equatable {
     static let maximumBytes = 1024 * 1024
 
     private enum Kind: String, Codable {
-        case hello, call, cancel, result, event, exit
+        case hello, call, cancel, result, event, decision, exit
     }
 
     private struct Header: Decodable {
@@ -46,6 +50,8 @@ enum SessionLinkMessage: Sendable, Equatable {
         var text: String?
         var isError: Bool?
         var event: SessionToolEvent?
+        var request: UUID?
+        var answer: SessionToolUserAnswer?
     }
 
     /// The message in the JSON of a frame; `nil` for a `type` this version does
@@ -86,6 +92,8 @@ enum SessionLinkMessage: Sendable, Equatable {
             )
         case .event:
             self = .event(try required(body.event))
+        case .decision:
+            self = .decision(request: try required(body.request), answer: try required(body.answer))
         case .exit:
             self = .exit
         }
@@ -104,6 +112,8 @@ enum SessionLinkMessage: Sendable, Equatable {
             Body(type: .result, id: id, text: text, isError: isError)
         case let .event(event):
             Body(type: .event, event: event)
+        case let .decision(request, answer):
+            Body(type: .decision, request: request, answer: answer)
         case .exit:
             Body(type: .exit)
         }

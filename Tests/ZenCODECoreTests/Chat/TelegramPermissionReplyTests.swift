@@ -69,6 +69,41 @@ struct TelegramPermissionReplyTests {
             == .handled(reply: "No permission request is pending."))
     }
 
+    /// A request that ends elsewhere while the chat shows it: the chat is told
+    /// before the next one comes, and a reply in between decides neither.
+    @Test
+    func aWithdrawnRequestIsToldBeforeTheNextOne() async {
+        let broker = TerminalTelegramPermissionBroker()
+        let lease = TerminalTelegramRouteLease(
+            key: TerminalTelegramRouteKey(chatID: 1, userID: 1, roomID: "room"), generation: 1
+        )
+        let (messages, sent) = AsyncStream.makeStream(of: String.self)
+        var received = messages.makeAsyncIterator()
+        let ask: @Sendable (String) -> Task<TerminalTelegramPermissionOutcome, Never> = { command in
+            Task {
+                await broker.authorize(Self.request(command), lease: lease, whenWithdrawn: {
+                    _ = await broker.handleMessage("/allow", lease: lease)
+                    sent.yield("withdrawn \(command)")
+                }, sendMessage: { message in
+                    sent.yield(message)
+                    return true
+                })
+            }
+        }
+
+        let first = ask("first")
+        #expect(await received.next()?.contains("first") == true)
+        while await !broker.isShowingRequest(on: lease) { await Task.yield() }
+        let second = ask("second")
+        first.cancel()
+        #expect(await first.value == .cancelled)
+        #expect(await received.next() == "withdrawn first")
+        #expect(await received.next()?.contains("second") == true)
+        while await !broker.isShowingRequest(on: lease) { await Task.yield() }
+        _ = await broker.handleMessage("/deny", lease: lease)
+        #expect(await second.value == .denied)
+    }
+
     /// A reply every session of the chat receives is answered by one of them.
     @Test
     func aSharedReplyIsClaimedOnce() async {

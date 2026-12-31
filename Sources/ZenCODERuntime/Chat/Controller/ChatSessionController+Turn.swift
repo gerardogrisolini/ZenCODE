@@ -314,4 +314,12 @@ extension ChatSessionController {
             await turn.presenter.presentTurnEnded(outcome)
         }
     }
+
+    /// Whether the model wrote something, or called a tool, after the last
+    /// prompt of the ``transcript``. Reasoning is no answer.
+    package var didAnswerLastPrompt: Bool {
+        transcript.reversed().prefix { $0.role != .user }.contains {
+            !$0.content.isEmpty || !$0.toolCalls.isEmpty
+        }
+    }
 }

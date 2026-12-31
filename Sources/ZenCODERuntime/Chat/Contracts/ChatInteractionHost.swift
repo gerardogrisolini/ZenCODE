@@ -19,8 +19,9 @@ public enum ChatConsentDecision: Sendable, Equatable {
     case denyAlways
 }
 
-/// One entry of a host-presented choice menu.
-public struct ChatChoiceItem: Sendable, Equatable {
+/// One entry of a host-presented choice menu. Its keys are part of the wire
+/// format of ``SessionToolUserRequest``.
+public struct ChatChoiceItem: Codable, Sendable, Equatable {
     public let id: String
     public let title: String
     public let detail: String?

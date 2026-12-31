@@ -262,7 +262,8 @@ public struct SessionToolNews: Sendable {
             text: SessionToolNoticeText.request(request, isUserOnly: isUserOnly, surface: surface),
             request: request.id,
             needsUser: isUserOnly,
-            isWorkOfController: isWorkOfController
+            isWorkOfController: isWorkOfController,
+            userRequest: isUserOnly && isWorkOfController ? SessionToolUserRequest(request) : nil
         )
     }
 
@@ -387,7 +388,8 @@ public struct SessionToolNews: Sendable {
         request: UUID? = nil,
         needsUser: Bool = false,
         isWorkOfController: Bool,
-        chat: SessionToolChatMessage? = nil
+        chat: SessionToolChatMessage? = nil,
+        userRequest: SessionToolUserRequest? = nil
     ) -> SessionToolEvent {
         SessionToolEvent(
             kind: kind,
@@ -397,7 +399,8 @@ public struct SessionToolNews: Sendable {
             request: request?.uuidString.lowercased(),
             needsUser: needsUser,
             isWorkOfController: isWorkOfController,
-            chat: chat
+            chat: chat,
+            userRequest: userRequest
         )
     }
 }

@@ -56,6 +56,10 @@ final class TerminalSessionLink {
                 Task(name: "ZenCODE.TUI.session-link-exit") { @ChatSessionActor in
                     await self?.exitChat()
                 }
+            } onDecision: { [weak self] id, answer in
+                Task(name: "ZenCODE.TUI.session-link-decision") { @ChatSessionActor in
+                    self?.userDidDecide(id, answer)
+                }
             }
             self.client = client
             news = chat.map { TerminalSessionNews(chat: $0, client: client) }
@@ -145,6 +149,16 @@ final class TerminalSessionLink {
             return
         }
         await chat?.writeSystemMessage(text)
+    }
+
+    // MARK: - The user's decisions
+
+    /// The user decided the request `id` in the Telegram chat of the other
+    /// session: the question of the terminal closes. Only what they did there
+    /// comes this way, never a `sessions.*` call, so it answers what only they
+    /// can, also during the startup. One that comes too late is ignored.
+    private func userDidDecide(_ id: UUID, _ answer: SessionToolUserAnswer) {
+        chat?.currentIncarnation.pendingRequestHost?.resolve(id, answer: answer.requestAnswer)
     }
 
     // MARK: - Calls

@@ -86,7 +86,8 @@ extension TelegramChannel {
     /// policy for the sub-agent responses already complete
     /// (``TelegramChannelPresenter/channelDidStartDriving()``). Starting it
     /// again while it reads does nothing. ``readsIngress`` is `true` while it
-    /// reads.
+    /// reads. What the slot keeps of the sessions that its session guides is
+    /// asked and told from now on (`TelegramChannel+GuidedSessions.swift`).
     func startDriving() {
         startSharedChatObservation()
         startTaskGraphObservationIfNeeded()
@@ -100,6 +101,9 @@ extension TelegramChannel {
                 await self.consumeIngressMessage(message)
             }
         }
+        askGuidedRequests()
+        mayHaveNotices = true
+        startNoticeTurnIfFree()
     }
 
     /// Stops what ``startDriving()`` started and waits for the message in
@@ -111,10 +115,12 @@ extension TelegramChannel {
     /// once another channel drives the slot. A task of the channel that holds
     /// no reservation yet, such as a line still answered, is stopped and
     /// awaited (``stopTurnTaskWithoutReservation()``), so nothing read from the
-    /// chat starts a turn afterwards; a turn already reserved goes on.
+    /// chat starts a turn afterwards; a turn already reserved goes on. The
+    /// requests of the guided sessions are withdrawn first; the slot keeps them.
     /// `shuttingDown` also ends every voice transcription for good; a detach
     /// lets a later attach transcribe again.
     func stopDriving(shuttingDown: Bool = false) async {
+        await withdrawGuidedRequests()
         await stopSharedChatObservation()
         await presenter.channelDidStopDriving()
         await stopTaskGraphObservation()

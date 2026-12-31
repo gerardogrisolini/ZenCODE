@@ -19,6 +19,19 @@ enum TelegramChoiceMenuTap: Sendable, Equatable {
     case cancel
 }
 
+/// How a controller menu ended (``TelegramChannel/askChoice(title:items:selectedIDs:isMultipleChoice:whenWithdrawn:)``).
+enum TelegramChoiceMenuOutcome: Sendable, Equatable {
+    /// The operator chose the items with these IDs.
+    case chosen([String])
+    /// The operator tapped `Cancel`.
+    case cancelled
+    /// The menu could not be sent: nobody could answer it.
+    case undeliverable
+    /// The menu went away before the operator answered: its request was
+    /// cancelled, or the channel stopped reading the chat.
+    case withdrawn
+}
+
 /// The generic menus of the channel: the controller's
 /// ``ChatInteractionHost/chooseOne(title:items:selectedID:)`` and
 /// ``ChatInteractionHost/chooseMany(title:items:selectedIDs:)`` asked in the
@@ -29,11 +42,13 @@ enum TelegramChoiceMenuTap: Sendable, Equatable {
 ///
 /// One menu at a time, like a line of text: the request waits for a tap as
 /// the channel's ``pendingChoiceReader``, and a request that arrives while
-/// another waits, or without a valid route to the linked chat, is refused at
-/// once (`nil`). The message lists the title, the items under their group
-/// headings as `title — detail`, and the instruction; the keyboard shows at
-/// most ``selectionMenuItemLimit`` items. The callback data, at most
-/// 64 bytes after the prefix
+/// another waits is asked after it, in order (``ChoiceMenuTurns``), as one of
+/// the session and one of a session it guides
+/// (`TelegramChannel+GuidedSessions.swift`) may come together. One without a
+/// valid route to the linked chat is refused (`nil`). The message lists the
+/// title, the items under their group headings as `title — detail`, and the
+/// instruction; the keyboard shows at most ``selectionMenuItemLimit`` items.
+/// The callback data, at most 64 bytes after the prefix
 /// ``choiceMenuCallbackPrefix``, carries the request's token
 /// (``selectionMenuToken(itemIDs:context:)`` over the items and the request's
 /// UUID), so a tap on the menu of an earlier request is refused with
@@ -51,7 +66,8 @@ enum TelegramChoiceMenuTap: Sendable, Equatable {
 /// gate, since a menu may wait while a turn runs, and answers any other
 /// message with ``choicePendingText`` while a menu waits, a permission reply
 /// excepted. Cancelling the request's task, and ``stopDriving(shuttingDown:)``
-/// (``cancelPendingReaders()``), resolve it with `nil`.
+/// (``cancelPendingReaders()``), resolve it, or one that waits its turn, with
+/// `nil`.
 extension TelegramChannel {
     /// A controller menu waiting for a tap of the chat.
     struct PendingChoiceReader {
@@ -65,8 +81,56 @@ extension TelegramChannel {
         let selectedIDs: Set<String>
         /// The menu's token; a tap must carry it.
         let token: String
-        /// Resumed with the chosen item IDs, or `nil` when cancelled.
-        let continuation: CheckedContinuation<[String]?, Never>
+        let continuation: CheckedContinuation<TelegramChoiceMenuOutcome, Never>
+    }
+
+    /// Whose turn it is to ask a menu: one request at a time, the others wait
+    /// in the order they came.
+    struct ChoiceMenuTurns {
+        private struct Waiter {
+            let id: UUID
+            let continuation: CheckedContinuation<Bool, Never>
+        }
+
+        /// Whether a request has the turn, from before its menu is sent to
+        /// after it ended.
+        private(set) var isTaken = false
+        private var waiters: [Waiter] = []
+
+        /// Gives the turn to the request `id` now, or once it is its turn:
+        /// `continuation` gets `false` when it never comes.
+        mutating func take(_ id: UUID, _ continuation: CheckedContinuation<Bool, Never>) {
+            guard isTaken else {
+                isTaken = true
+                continuation.resume(returning: true)
+                return
+            }
+            waiters.append(Waiter(id: id, continuation: continuation))
+        }
+
+        /// The request that has the turn is done: the next one has it.
+        mutating func pass() {
+            guard !waiters.isEmpty else {
+                isTaken = false
+                return
+            }
+            waiters.removeFirst().continuation.resume(returning: true)
+        }
+
+        /// The request `id` waits no more; nothing happens once it has the turn.
+        mutating func leave(_ id: UUID) {
+            guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+            waiters.remove(at: index).continuation.resume(returning: false)
+        }
+
+        /// No request that waits gets the turn.
+        mutating func refuseWaiters() {
+            let refused = waiters
+            waiters = []
+            for waiter in refused {
+                waiter.continuation.resume(returning: false)
+            }
+        }
     }
 
     // MARK: - Texts
@@ -215,12 +279,14 @@ extension TelegramChannel {
         items: [ChatChoiceItem],
         selectedID: String?
     ) async -> String? {
-        await waitForChoice(
+        let outcome = await askChoice(
             title: title,
             items: items,
             selectedIDs: selectedID.map { [$0] } ?? [],
             isMultipleChoice: false
-        )?.first
+        )
+        guard case let .chosen(ids) = outcome else { return nil }
+        return ids.first
     }
 
     public func chooseMany(
@@ -228,32 +294,37 @@ extension TelegramChannel {
         items: [ChatChoiceItem],
         selectedIDs: Set<String>
     ) async -> Set<String>? {
-        await waitForChoice(
+        let outcome = await askChoice(
             title: title,
             items: items,
             selectedIDs: selectedIDs,
             isMultipleChoice: true
-        ).map { Set($0) }
+        )
+        guard case let .chosen(ids) = outcome else { return nil }
+        return Set(ids)
     }
 
     // MARK: - Waiting
 
-    /// Sends the menu of `items` to the linked chat and waits for its answer
-    /// (``handleChoiceMenuCallback(_:chatID:messageID:lease:)``): the chosen
-    /// item IDs, or `nil` when it is cancelled, cannot be sent, or another
-    /// menu waits. The request waits before the menu is sent, so the menu's
-    /// first tap finds it.
-    private func waitForChoice(
+    /// Asks the menu of `items` in the linked chat once no other menu is asked,
+    /// and waits for its answer
+    /// (``handleChoiceMenuCallback(_:chatID:messageID:lease:)``).
+    /// `whenWithdrawn` runs when the menu is withdrawn after the chat received
+    /// it, before the next one is asked.
+    func askChoice(
         title: String,
         items: [ChatChoiceItem],
         selectedIDs: Set<String>,
-        isMultipleChoice: Bool
-    ) async -> [String]? {
-        guard !items.isEmpty, pendingChoiceReader == nil,
+        isMultipleChoice: Bool,
+        whenWithdrawn: (@Sendable () async -> Void)? = nil
+    ) async -> TelegramChoiceMenuOutcome {
+        guard await takeChoiceMenuTurn() else { return .withdrawn }
+        defer { passChoiceMenuTurn() }
+        guard !items.isEmpty,
               let lease = activeRouteLease,
               outgoingChatID(for: lease) != nil,
               await validateLease(lease) else {
-            return nil
+            return Task.isCancelled ? .withdrawn : .undeliverable
         }
         let id = UUID()
         let token = Self.selectionMenuToken(itemIDs: items.map(\.id), context: id.uuidString)
@@ -267,10 +338,13 @@ extension TelegramChannel {
                 token: token
             )
             : Self.chooseOneMenu(title: title, items: items, selectedIDs: selectedIDs, token: token)
-        return await withTaskCancellationHandler {
+        var sending: Task<Bool, Never>?
+        // The request waits before the menu is sent, so the menu's first tap
+        // finds it.
+        let outcome = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                guard !Task.isCancelled, pendingChoiceReader == nil else {
-                    continuation.resume(returning: nil)
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: TelegramChoiceMenuOutcome.withdrawn)
                     return
                 }
                 pendingChoiceReader = PendingChoiceReader(
@@ -283,39 +357,71 @@ extension TelegramChannel {
                     token: token,
                     continuation: continuation
                 )
-                Task(name: "ZenCODE.Telegram.channel-choice-menu") { @ChatSessionActor [weak self] in
-                    await self?.sendChoiceMenu(menu, readerID: id, lease: lease)
+                sending = Task(name: "ZenCODE.Telegram.channel-choice-menu") { @ChatSessionActor [weak self] in
+                    await self?.sendChoiceMenu(menu, readerID: id, lease: lease) ?? false
                 }
             }
         } onCancel: {
             Task { @ChatSessionActor in
-                self.resolvePendingChoice(id: id, with: nil)
+                self.resolvePendingChoice(id: id, with: .withdrawn)
+            }
+        }
+        if outcome == .withdrawn, let whenWithdrawn, await sending?.value == true {
+            // The task of the request is cancelled, and would send nothing.
+            await Task { await whenWithdrawn() }.value
+        }
+        return outcome
+    }
+
+    /// Waits until no other request asks a menu; `false` when the task is
+    /// cancelled, or the channel stops reading the chat, before that.
+    private func takeChoiceMenuTurn() async -> Bool {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                choiceMenuTurns.take(id, continuation)
+            }
+        } onCancel: {
+            Task { @ChatSessionActor in
+                self.choiceMenuTurns.leave(id)
             }
         }
     }
 
-    /// Sends `menu` for the request `readerID` while it still waits; a menu
-    /// the chat did not receive cannot be answered, so its request is
-    /// refused.
+    /// The menu of this request ended: the next one is asked, or the notices
+    /// that waited for the last one are told.
+    private func passChoiceMenuTurn() {
+        choiceMenuTurns.pass()
+        startNoticeTurnIfFree()
+    }
+
+    /// Sends `menu` for the request `readerID` while it still waits, and
+    /// returns whether the chat received it; a menu it did not receive cannot
+    /// be answered, so its request ends.
     private func sendChoiceMenu(
         _ menu: TelegramSelectionMenu,
         readerID: UUID,
         lease: TerminalTelegramRouteLease
-    ) async {
-        guard pendingChoiceReader?.id == readerID else { return }
+    ) async -> Bool {
+        guard pendingChoiceReader?.id == readerID else { return false }
         let receipt = await sendReplyMarkupMessage(
             menu.text, to: lease.key.chatID, replyMarkup: menu.replyMarkup, lease: lease
         )
         if receipt == nil {
-            resolvePendingChoice(id: readerID, with: nil)
+            resolvePendingChoice(id: readerID, with: .undeliverable)
         }
+        return receipt != nil
     }
 
-    /// Answers the request `id` with `answer`, when it still waits.
-    private func resolvePendingChoice(id: UUID, with answer: [String]?) {
+    /// Ends the request `id` with `outcome`, when it still waits.
+    private func resolvePendingChoice(id: UUID, with outcome: TelegramChoiceMenuOutcome) {
         guard let reader = pendingChoiceReader, reader.id == id else { return }
         pendingChoiceReader = nil
-        reader.continuation.resume(returning: answer)
+        reader.continuation.resume(returning: outcome)
     }
 
     // MARK: - Taps
@@ -353,10 +459,10 @@ extension TelegramChannel {
                 chatID: chatID, messageID: messageID, lease: lease
             )
         case let .choose(ids):
-            resolvePendingChoice(id: reader.id, with: ids)
+            resolvePendingChoice(id: reader.id, with: .chosen(ids))
             await editSelectionMenuKeyboard(nil, chatID: chatID, messageID: messageID, lease: lease)
         case .cancel:
-            resolvePendingChoice(id: reader.id, with: nil)
+            resolvePendingChoice(id: reader.id, with: .cancelled)
             await editSelectionMenuKeyboard(nil, chatID: chatID, messageID: messageID, lease: lease)
         }
     }

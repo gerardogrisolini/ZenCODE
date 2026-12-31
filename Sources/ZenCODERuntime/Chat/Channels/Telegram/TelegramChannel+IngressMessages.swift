@@ -159,6 +159,8 @@ extension TelegramChannel {
         // relay bound to its own room would drop every batch of the session.
         await activateSharedChatRelay(roomID: sessionID, lease: lease)
         await activeRouteLeaseDidChange(hadLease: hadRouteLease)
+        // The chat is there: what could not reach it before is asked again.
+        askGuidedRequests()
     }
 
     // MARK: - Ingress phases

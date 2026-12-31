@@ -249,7 +249,9 @@ extension TerminalInteractivePanelLoop {
         case let .voiceSpeakingChanged(isSpeaking):
             await chat.voiceSession.speakingChanged(isSpeaking)
         case .sessionNoticesReady:
-            break
+            // While Telegram drives the slot its channel tells them once it is
+            // free; else the loop does after this event, as after every one.
+            chat.sessionHost.noticesAreReady(in: chat.terminalSlotID)
         }
         return true
     }
@@ -381,6 +383,11 @@ extension TerminalInteractivePanelLoop {
         // turn's outcome and summary.
         let reservation = promptReservation
         promptReservation = nil
+        // Before Telegram, which may drive the slot by now, finds it free and
+        // asks for the next notices while these are still being told.
+        if result.origin == .notice {
+            chat.sessionTools?.noticeTurnDidEnd(result)
+        }
         let telegramPresentsEnding = chat.sessionHost.activeChannel(in: chat.terminalSlotID) == .telegram
         if telegramPresentsEnding {
             chat.sessionHost.telegramChannel(in: chat.terminalSlotID)?.primaryTurnEndingWillPresent()
@@ -400,9 +407,6 @@ extension TerminalInteractivePanelLoop {
             await chat.finishPromptResult(result)
         }
         chat.sessionLink?.news?.turnDidEnd(result)
-        if result.origin == .notice {
-            chat.sessionTools?.noticeTurnDidEnd(result)
-        }
         await chat.refreshSharedChatPanelSuggestions()
         chat.refreshStatusBarGitStatusSummary()
         // Release the room only once the queue state is final, so the

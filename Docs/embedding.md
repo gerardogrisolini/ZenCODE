@@ -1199,6 +1199,12 @@ What happens at the handover:
 - The link belongs to the slot: a new or loaded session keeps the channel and
   the handover, and `rebind(sessionID:displayName:)` moves the session's
   topic to it. `closeSlot(_:)` and `shutdown()` shut the channel down.
+- For a slot whose session guides others with the `sessions.*` tools, the
+  channel also asks what only the user decides in those sessions and runs the
+  turns of their notices (see
+  [A guide that Telegram drives](#a-guide-that-telegram-drives)). It asks one
+  permission and one menu at a time: a menu that comes while another waits is
+  asked after it.
 - An *Always* given in the chat is saved in `permissions.json`, like one given in
   the terminal or in an app, unless the host that asks declares
   `ChatChannelCapabilities.clientOwnedApprovals`: its *Always* holds in memory for
@@ -1418,6 +1424,7 @@ Use the shared types where they fit:
 | `SessionToolNews`, `SessionToolEvent`, `SessionToolChatMessage` | What is news of a guided session, the messages of its shared chat included, and whether the guiding one started it |
 | `SessionToolNotices` | Holds what the model is told and writes the prompt of the turn that tells it |
 | `SessionToolNoticeText` | The words of a notice, and `screenLine(project:title:label:)` and `screenName(project:title:)` for what the user reads |
+| `SessionToolUserRequest`, `SessionToolUserAnswer`, `SessionToolNoticeSource` | What a guide that Telegram drives hands to its slot (see [A guide that Telegram drives](#a-guide-that-telegram-drives)) |
 
 To tell the guide, keep a `SessionToolNews` for each guided session, report to it
 what happens there, and give the events it returns to
@@ -1429,7 +1436,45 @@ followed by `screenName`. After an event that
 `startsTurn`, wait until the guide is free: no line runs or waits,
 `ChatSessionController.awaitsReply()` is `false`, and its live voice is quiet.
 Then run the prompt of `beginTelling()` as a turn whose prompt does not show,
-and call `endTelling(isTold:)`.
+and call `endTelling(isTold:)`. While Telegram drives the guide, its channel
+runs that turn instead (see below).
+
+### A guide that Telegram drives
+
+While Telegram drives the slot of a guide, its user is not at the app. The
+guide's `TelegramChannel` then asks in the chat what only the user can decide in
+the guided sessions, and runs the turns that tell of them. Give the slot both,
+also while Telegram does not drive it:
+
+- **Requests.** For each event with a `userRequest`, call
+  `addGuidedRequest(_:of:named:in:answer:)` with the slot of the guide, a key of
+  the guided session, and `screenName(project:title:)`. It returns `true` while
+  Telegram drives the slot: do not give that event to
+  `SessionToolNotices.receive(_:from:headline:startsTurnForUser:)` then, as the
+  chat asks it already. Call `removeGuidedRequest(_:in:)` at the
+  `requestEnded` of the request, `removeGuidedRequests(of:in:)` when a guided
+  session closes or is guided no more, and `removeGuidedRequests(in:)` when the
+  guide has none. Make these calls in order: an addition and a removal that
+  follow each other must not swap places.
+- **Answers.** `answer` is called at most once, with what the user decided in
+  the chat, or a refusal when a permission got no reply in time; a folder that
+  the user already approved with *Always* is granted without asking. Resolve the
+  request of the guided session with it
+  (`ChatPendingRequestHost.resolve(_:answer:)` and
+  `SessionToolUserAnswer.requestAnswer`). It is the user's own decision, which
+  may give a consent: never make a `SessionToolUserAnswer`, or call `answer`,
+  from a call of the model.
+- **Notices.** Give the slot a `SessionToolNoticeSource` with
+  `setNoticeSource(_:in:)`, and call `noticesAreReady(in:)` when you have news
+  to tell. `begin` returns the prompt of `beginTelling()`, or `nil` when there
+  is nothing to tell or a turn of your own is telling; `end` is called once for
+  each prompt, with `.told`, `.failed`, or `.notStarted`. Call
+  `endTelling(isTold:)` with `true` for `.told` only. The channel asks again by
+  itself after `.notStarted`. After `.failed`, call `noticesAreReady(in:)` only
+  for a new notice, or the failing turn starts over and over.
+
+While Telegram drives the guide, pass `startsTurnForUser: true` to `receive`,
+so that a request that the chat cannot ask is told in a turn.
 
 ## Full Access
 
@@ -1656,7 +1701,11 @@ it comprises:
   `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
   `stopTelegramTurnIfReserved(_:in:)`, and
   `admitLine(_:in:dormantCommands:)`, with `ChatSlotAdmission.DormantCommands`; the
-  channel's `stoppedNoticeText`;
+  channel's `stoppedNoticeText`; and, for a slot that guides others, the host's
+  `addGuidedRequest(_:of:named:in:answer:)`, `removeGuidedRequest(_:in:)`,
+  `removeGuidedRequests(of:in:)`, `removeGuidedRequests(in:)`,
+  `setNoticeSource(_:in:)`, and `noticesAreReady(in:)`, with
+  `SessionToolNoticeSource`;
 - live voice, in `Voice/Mode`: `VoiceModeSession` with
   `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller
   contract its factory uses (`VoiceModeController`, `VoiceModeCallbacks`, and
