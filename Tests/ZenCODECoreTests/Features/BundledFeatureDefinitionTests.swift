@@ -157,7 +157,7 @@ struct BundledFeatureDefinitionTests {
         DefinitionValues(
             id: "macos-tools",
             executableName: "macos-tools-feature",
-            description: "Personal macOS apps, desktop control, and screen sharing with the model under macos.*.",
+            description: "Personal macOS apps, desktop control, screen sharing with the model, and drawing on the screen under macos.*.",
             sourceRelativePath: "Sources/Features/MacosTools",
             toolNamePrefixes: ["macos."],
             supportsPersistentSession: true,
