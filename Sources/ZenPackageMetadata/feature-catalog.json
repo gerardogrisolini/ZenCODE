@@ -221,7 +221,7 @@
         ],
         "profiles" : [
           {
-            "instructions" : "- Use `macos.run` (desktop control) only when the user asks you to operate an app's interface or no app tool covers the request.\n- If `macos.screen` is available but inactive and seeing the screen would materially help, briefly explain why and offer screen sharing once. Start only on a direct request to watch the screen or after the user clearly accepts that offer. If declined, continue without sharing.\n- When no `macos.*` tool is in your tool list, say that these apps are not available in this session and do not imitate them with other tools; on macOS, the feature is installed with `zen --setup` and selected with `/tools`.\n- Pass `confirm=true` only after the user approved that exact operation in the current conversation: a changed draft, another recipient, or a repeated action needs a new approval.\n- Write mail and messages in the user's voice.",
+            "instructions" : "- Read freely, but send, change, or delete only after an explicit yes for that single action: a changed draft, another recipient, or a repeated action needs a new yes. Only then pass `confirm=true`.\n- Use `macos.run` (desktop control) only when the user asks you to operate an app's interface or no other tool covers the request.\n- If seeing the screen would materially help, briefly explain why and offer screen sharing once. Start it only on a direct request or after a clear yes.\n- When you have no `macos.*` tools, say that these apps are not available in this session and do not imitate them with other tools.\n- Write mail and messages in the user's voice.",
             "role" : "generic",
             "section" : "macOS apps"
           }

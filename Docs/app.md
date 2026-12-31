@@ -921,9 +921,10 @@ of the window instead of tabs.
 
 ### Turn it on
 
-The tools are the **Sessions** group, off by default. Tick **Sessions** in
-`/tools` for the current session, or add it to an agent in `zen --setup` >
-**Agents**.
+The tools are the **Sessions** group. It is off except for the agents that have
+it, such as the recommended [`Assistant`](agents.md#assistant). Tick
+**Sessions** in `/tools` for the current session, or add it to an agent in
+`zen --setup` > **Agents**.
 
 The voice depends only on the model. For a guide you talk to, make an agent
 with a live model and **Sessions** and pick it with `/agents`, or tick

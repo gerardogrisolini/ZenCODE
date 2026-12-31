@@ -49,8 +49,9 @@ public enum AgentProfileStore {
         + featureToolNames(for: .reporter)
     public static let plannerToolNames: [String] = ["files", "search", "text", "memory"]
         + featureToolNames(for: .planner)
-    public static let genericToolNames: [String] = ["memory", "sub-agents"]
-        + featureToolNames(for: .generic)
+    public static let genericToolNames: [String] = [
+        "memory", "sub-agents", TerminalToolSelectionCatalog.sessionsKey
+    ] + featureToolNames(for: .generic)
     public static let featureManagementToolNames = Set(DirectToolCatalog.featureDescriptors.map(\.name))
 
     private static let identityLocale = Locale(identifier: "en_US_POSIX")

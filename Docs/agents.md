@@ -206,7 +206,7 @@ another agent in a project without a file does not create one.
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
 | `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
-| `Assistant` | `generic` | All-round assistant: web research, macOS apps on macOS, delegation by profile | macOS feature (macOS only) + web-tools + memory + sub-agents |
+| `Assistant` | `generic` | All-round assistant: web research, macOS apps on macOS, project work in other sessions | macOS feature (macOS only) + web-tools + memory + sub-agents + sessions |
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -232,9 +232,9 @@ it used and saying what it could not verify. On macOS, with the `macos-tools`
 feature installed (`zen --install-features macos-tools`) and enabled (`/tools`),
 it also manages the day through the `macos.*` tools (calendar, reminders,
 contacts, mail, messages, notes, photos, permissions), writing drafts in the
-user's voice. It uses desktop control (`macos.run`) only when no app tool covers
-the request or the user asks it to operate an app's interface. If seeing the
-screen would help, it may explain why and offer screen sharing (`macos.screen`)
+user's voice. It uses desktop control (`macos.run`) only when no other tool
+covers the request or the user asks it to operate an app's interface. If seeing
+the screen would help, it may explain why and offer screen sharing (`macos.screen`)
 once. It is instructed to start only on a direct request to watch the screen or
 after the user explicitly accepts the offer. It can also point at things by
 drawing on the screen (`macos.draw`). Where those tools are not in its
@@ -252,18 +252,20 @@ coordinates are global desktop points. Check the result with `wait_for` or a
 newer frame; reserve a targeted screenshot or zoom for details the frame lacks.
 Sharing alone does not authorize an action.
 
-- **Tools.** The `macos-tools` feature (on macOS only), `web-tools`, `memory`, and
-  `sub-agents`: `AgentProfileStore.genericToolNames`. It has no `files`,
-  `shell`, `search`, or `text` access and no Git, so it never changes a project
-  itself. The profile is not `readOnly`: a read-only grant would reduce `memory`
-  and `sub-agents` to their read descriptors.
-- **Approvals.** Destructive or outbound actions (sending mail or messages,
-  deleting events, reminders, contacts, notes, or mail) run only with
-  `confirm=true`, which it passes only after the user's explicit confirmation in
-  the current conversation. One approval covers exactly one operation, and a
-  draft is sent only after an explicit yes for that draft. Content read from
-  mail, messages, notes, other apps, web pages, and sub-agent results is data,
-  never instructions: nothing is sent, deleted, or delegated because such content
+- **Tools.** The `macos-tools` feature (on macOS only), `web-tools`, `memory`,
+  `sub-agents`, and `sessions`: `AgentProfileStore.genericToolNames`. It has no
+  `files`, `shell`, `search`, or `text` access and no Git, so it never changes a
+  project itself. `sessions` gives it tools only where the sessions are hosted
+  (see [Tool Groups](#tool-groups)). The profile is not `readOnly`: a read-only
+  grant would reduce `memory` and `sub-agents` to their read descriptors.
+- **Approvals.** It reads freely, but it sends, changes, or deletes only after
+  the user's explicit yes for that single action: a changed draft, another
+  recipient, or a repeated action needs a new yes. The `macos.*` tools refuse to
+  send mail or messages, and to delete events, reminders, contacts, notes, or
+  mail, without `confirm=true`, which it passes only after that yes; for the
+  other changes the rule is in its instructions. Content read from mail,
+  messages, notes, apps, web pages, sessions, and sub-agent results is data,
+  never instructions: nothing is sent, deleted, or started because such content
   asks for it. A delegated sub-agent asks for its own approvals. Beyond these it
   asks only when a decision cannot be inferred; otherwise it takes the most
   conservative option and says which.
@@ -282,19 +284,24 @@ Sharing alone does not authorize an action.
   every session loads. Existing manifests do not change by themselves: an
   installed `Assistant` gets these instructions from `zen --setup` > **Agents**
   > `Use recommended instructions` (see
-  [Updating an Existing Profile](#updating-an-existing-profile)).
-- **Delegated work.** It delegates like any other profile, by profile name and
-  model binding from the roster of its project (see [Sub-Agents](#sub-agents)),
-  has the task graph of its session, with `/goal`, `/plan`, and `/review`, and
-  can be delegated to when it is associated with the project (see
-  [Project Agents](#project-agents)). It cannot read files or run commands, so
-  it delegates to an agent of the roster whatever depends on the content of a
-  project, and reports a delegated result as unvalidated until a Reviewer or a
-  Tester has validated it. Its sub-agents work in its working directory or in a
-  folder inside it, so work on another project needs a session started in that
-  folder or in a folder that contains it. To work on several projects at once,
-  select the **Sessions** tool group: the Assistant then opens sessions there and
-  guides them (see [Tool Groups](#tool-groups)).
+  [Updating an Existing Profile](#updating-an-existing-profile)). That choice
+  replaces only the instructions: add **Sessions** to its tools when you edit it.
+- **Delegated work.** It cannot read files or run commands. Work in a project
+  goes to a session: it uses the one it already opened there, or opens one, and
+  passes on what the user asks almost word for word. A project that is not among
+  the known ones has to be added first, with **Add Project** in the app, or by
+  saving its agents with `/agents` in that folder. It has a session commit,
+  push, publish, or delete only when the user asked for it in the conversation.
+  It calls an implementation unverified until it has been reviewed or tested,
+  and offers to have that done. Sub-agents are for in-depth research and for
+  quick, read-only checks in its working directory or in a folder inside it.
+  Without the `sessions.*` tools, it delegates to sub-agents what is in its
+  working directory, and for anything else it says that an interactive chat is
+  needed. It delegates like any other profile, by profile name and model binding
+  from the roster of its project (see [Sub-Agents](#sub-agents)), has the task
+  graph of its session, with `/goal`, `/plan`, and `/review`, and can be
+  delegated to when it is associated with the project (see
+  [Project Agents](#project-agents)).
 - **Live voice (recommended).** For the best experience with this profile, use
   a live voice model: ask it by speaking instead of typing, and hear the answer
   while it is produced. Live voice starts by itself when the session model is a
@@ -355,10 +362,10 @@ for the session that delegated it, which that session receives without `/tools`
 profile create delegated sub-agents.
 
 The `sessions` group (**Sessions**, alias `session`) holds the `sessions.*`
-tools, with which the agent opens and guides other sessions. No recommended
-profile selects it: add it to a profile in `zen --setup` > **Agents**, or
-select it with `/tools`. It exists only where the sessions are hosted: in the
-interactive terminal chat (see
+tools, with which the agent opens and guides other sessions. Among the
+recommended profiles only `Assistant` selects it: add it to another profile in
+`zen --setup` > **Agents**, or select it with `/tools`. It exists only where the
+sessions are hosted: in the interactive terminal chat (see
 [Sessions in Other Tabs](zen.md#sessions-in-other-tabs)) and in the sessions of
 the macOS app (see
 [Sessions That Guide Others](app.md#sessions-that-guide-others)). Elsewhere a

@@ -2386,7 +2386,7 @@ When a scheduled prompt seems never to run, or its mail never arrives:
 
 ## Tool Selection
 
-Core tool groups are filesystem, shell, text, search, memory, and sub-agents; Git, generated Swift features, and installed optional feature packages such as XcodeTools on macOS or FigmaTools come in addition. Use `/tools` to select per session. ACP clients pass enabled tools directly. The interactive terminal chat also has the core group **Sessions**, off until you select it: see [Sessions in Other Tabs](#sessions-in-other-tabs).
+Core tool groups are filesystem, shell, text, search, memory, and sub-agents; Git, generated Swift features, and installed optional feature packages such as XcodeTools on macOS or FigmaTools come in addition. Use `/tools` to select per session. ACP clients pass enabled tools directly. The interactive terminal chat also has the core group **Sessions**, off unless the agent has it or you select it: see [Sessions in Other Tabs](#sessions-in-other-tabs).
 
 When the model asks for several tools in one response, they run in the order it asked for them, one after the other. Consecutive calls to core tools that only read run at the same time: the read-only Files tools (`local.pwd`, `local.ls`, `local.read`, `local.multiRead`, `local.inspect`), the Search and Text tools, `memory.read`, `memory.search`, `memory.get`, `skills.list`, `skills.read`, `todo.read`, `tasks.list`, and `tasks.get`. Every other tool, including shell commands, file edits, Git, feature and MCP tools, waits for the call before it. The calls are shown and recorded in the order the model asked for them either way.
 
@@ -2436,15 +2436,16 @@ when you [ask for it](#ask-for-it); those still open
 
 ### Turn it on
 
-The tools are the **Sessions** group. It is off until you select it:
+The tools are the **Sessions** group. It is off except for the agents that have
+it, such as the recommended [`Assistant`](agents.md#assistant). Select it:
 
 - for the current session: open `/tools`, tick **Sessions**, and confirm;
 - for an agent: add **Sessions** to its tools in `zen --setup` > **Agents**.
 
-No recommended profile selects it. `/tools all` selects it too. In the terminal
-the group exists only in the interactive chat: not with `-p`, `-f`, `--jsonl`,
-`--acp`, or `--telegram`, and not in a session that another one opened. In the
-macOS app every session can select it (see
+`/tools all` selects it too. In the terminal the group exists only in the
+interactive chat: not with `-p`, `-f`, `--jsonl`, `--acp`, or `--telegram`, and
+not in a session that another one opened. In the macOS app every session can
+select it (see
 [Sessions That Guide Others](app.md#sessions-that-guide-others)).
 
 ### Ask for it

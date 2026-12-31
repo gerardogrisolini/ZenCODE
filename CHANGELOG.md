@@ -23,8 +23,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **Terminal:** the agent can open other sessions, each in a new tab of your
   terminal, and guide them while you keep using any of them. Select the
   **Sessions** tool group in `/tools` or in an agent profile; it is off by
-  default. When the work it sent ends, or a session asks it something, the agent
-  starts a turn by itself, which uses tokens also when you are away. Only you
+  default, except in the recommended `Assistant` profile. When the work it sent
+  ends, or a session asks it something, the agent starts a turn by itself, which
+  uses tokens also when you are away. Only you
   approve permissions and folder access; with voice on, the agent also says
   aloud when a session waits for you there. What the agent reads in the other
   sessions goes to the provider of its model. It works in Terminal.app, iTerm2,
@@ -113,10 +114,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
   read, and is not migrated or deleted: **Clean memory** lists it as `global`,
   where you can clean or delete it, and **Rebuild memory embeddings** skips it.
   The recommended instructions of the Assistant no longer mention a global
-  memory or a delegated coordinator: it delegates to an agent of the roster the
-  work that depends on the content of a project. An installed `Assistant` keeps
-  its old instructions until you choose `zen --setup` > **Agents** >
+  memory or a delegated coordinator. An installed `Assistant` keeps its old
+  instructions until you choose `zen --setup` > **Agents** >
   `Use recommended instructions`.
+- The recommended `Assistant` gets project work done in other sessions. It has
+  the **Sessions** tool group (`sessions`, now in
+  `AgentProfileStore.genericToolNames`): in the terminal chat and in the macOS
+  app it opens a session in the project and passes the work on to it. It uses
+  sub-agents only for in-depth research and for quick, read-only checks in its
+  working directory; without the `sessions.*` tools it delegates to them what is
+  in that directory. Its recommended instructions also have it ask for an
+  explicit yes before it changes something in a macOS app, not only before it
+  sends or deletes. An installed `Assistant` does not change by itself: in
+  `zen --setup` > **Agents**, edit it, add **Sessions** to its tools, and choose
+  `Use recommended instructions`, which replaces only the instructions. See
+  "Assistant" in `Docs/agents.md`.
 - **macOS app:** the conversation has one text size, 12 points as in Terminal by
   default, for everything it shows: prompts, answers with their headings, code,
   tool calls, cards, labels, and the composer. The text of the reasoning, the

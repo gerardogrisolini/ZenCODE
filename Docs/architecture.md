@@ -85,9 +85,9 @@ no automatic migration.
 `generic` is also the role of the recommended `Assistant` profile, available on
 every platform (`AgentProfileStore.genericAgentName`,
 `AgentProfileStore.genericToolNames`: the `macos-tools` feature on macOS only,
-`web-tools`, `memory`, and `sub-agents`). No role changes the memory graph or
-the context of a session: every session uses the workspace graph of its working
-directory, and delegates by profile, from the roster of its project.
+`web-tools`, `memory`, `sub-agents`, and `sessions`). No role changes the memory
+graph or the context of a session: every session uses the workspace graph of its
+working directory, and delegates by profile, from the roster of its project.
 
 **Announced deprecation: the plan progress flag.**
 `TerminalChat.currentSessionConfiguration(allowedToolNames:includesActivePlanProgress:)`
