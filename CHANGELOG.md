@@ -288,6 +288,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Terminal: the `Artifacts` badge of the composer shows the whole number past
+  99. It read `99+`.
+- Terminal: in the `/subagent` and `/artifacts` details, tables and code blocks use
+  the whole width of the panel. They left the last column empty.
 - `macos.mail` refuses an attachment that it cannot read before it creates the
   message, which Mail would keep as a draft.
 - `agent.list`, `agent.get`, `agent.wait`, `agent.close`, and the recipients of

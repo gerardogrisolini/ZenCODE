@@ -41,12 +41,14 @@ public actor TerminalStatusBar {
         var artifactsUnread = 0
     }
 
-    /// One chip of the composer's top border: what it counts, the count, and
-    /// the colour of the accent the chip is drawn in.
+    /// One chip of the composer's top border: what it counts, the count, the
+    /// colour of the accent the chip is drawn in, and the most it shows (a
+    /// larger count reads `<limit>+`; `nil` is no limit).
     struct ComposerBadge: Equatable, Sendable {
         let label: String
         let unreadCount: Int
         let color: String
+        var countLimit: Int?
     }
 
     /// The process-wide resize broker owns SIGWINCH. Keeping only its

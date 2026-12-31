@@ -146,9 +146,9 @@ extension TerminalStatusBar {
         return fit("\(modeAndBadge) · \(compactHelpText)", width: width)
     }
 
-    /// The most a composer badge counts: a larger number reads `99+`, as in
-    /// the macOS toolbar.
-    static let composerBadgeLimit = 99
+    /// The most the Chat badge counts: a larger number reads `99+`, as in the
+    /// macOS toolbar. The Artifacts badge has no limit.
+    static let composerChatBadgeLimit = 99
 
     /// The top border of the input panel, exactly `width` columns wide, with
     /// the unread counters of the shared chat and of the artifacts as badges
@@ -159,11 +159,11 @@ extension TerminalStatusBar {
     /// ` Chat 2 ` with the label and the count the macOS toolbar shows, in
     /// bold foreground on the neutral terminal background, in the colour of
     /// what it counts — the shared-chat palette's title for Chat and a muted
-    /// orange for Artifacts. A count above ``composerBadgeLimit`` reads `99+`,
-    /// zero hides its chip, and a border that would not fit loses the Artifacts
-    /// chip first and then the Chat one. The frame keeps both corners, the rule
-    /// before the first chip and the one before the right corner, and never
-    /// abbreviates a label.
+    /// orange for Artifacts. A Chat count above ``composerChatBadgeLimit`` reads
+    /// `99+`, while the Artifacts count has no limit. Zero hides its chip,
+    /// and a border that would not fit loses the Artifacts chip first and then
+    /// the Chat one. The frame keeps both corners, the rule before the first
+    /// chip and the one before the right corner, and never abbreviates a label.
     static func inputPanelTopBorder(width: Int, badges: ComposerBadges) -> String {
         let boxWidth = max(2, width)
         let appearance = TerminalMarkdownPalette.detected.appearance
@@ -171,7 +171,8 @@ extension TerminalStatusBar {
             ComposerBadge(
                 label: "Chat",
                 unreadCount: badges.chatUnread,
-                color: TerminalStyle.SharedChat.palette(for: appearance).title
+                color: TerminalStyle.SharedChat.palette(for: appearance).title,
+                countLimit: composerChatBadgeLimit
             ),
             ComposerBadge(
                 label: "Artifacts",
@@ -185,14 +186,16 @@ extension TerminalStatusBar {
         return composedTopBorder(width: boxWidth, badges: chips)
     }
 
-    /// The chip of a badge: ` Chat 2 `, or ` Chat 99+ ` past
-    /// ``composerBadgeLimit``; `nil` at zero, when the badge is hidden. The
-    /// spaces are part of the chip.
+    /// The chip of a badge: ` Chat 2 `, or ` Chat 99+ ` past the badge's
+    /// ``ComposerBadge/countLimit``; `nil` at zero, when the badge is hidden.
+    /// The spaces are part of the chip.
     static func composerBadgeText(_ badge: ComposerBadge) -> String? {
         guard badge.unreadCount > 0 else { return nil }
-        let count = badge.unreadCount > composerBadgeLimit
-            ? "\(composerBadgeLimit)+"
-            : "\(badge.unreadCount)"
+        let count = if let limit = badge.countLimit, badge.unreadCount > limit {
+            "\(limit)+"
+        } else {
+            "\(badge.unreadCount)"
+        }
         return " \(badge.label) \(count) "
     }
 
