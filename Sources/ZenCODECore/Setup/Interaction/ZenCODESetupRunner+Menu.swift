@@ -11,15 +11,13 @@ import ZenCODERuntime
 extension ZenCODESetupRunner {
     static func promptSetupSection(
         currentManifest manifest: AgentSettingsManifest?,
-        stagedAgentProfiles: [AgentProfile]? = nil,
-        zenCRON: ZenCRONSetupStatus = .fileCheck()
+        stagedAgentProfiles: [AgentProfile]? = nil
     ) throws -> SetupSection {
         let modelsConfigured = manifest?.models.isEmpty == false
         while true {
             let options = setupSectionOptions(
                 currentManifest: manifest,
-                stagedAgentProfiles: stagedAgentProfiles,
-                zenCRON: zenCRON
+                stagedAgentProfiles: stagedAgentProfiles
             )
             // The menu opens on the first entry so the top of the list is
             // highlighted instead of the finish action at the bottom.
@@ -28,8 +26,7 @@ extension ZenCODESetupRunner {
             let items = setupSectionMenuItems(
                 options: options,
                 currentManifest: manifest,
-                stagedAgentProfiles: stagedAgentProfiles,
-                zenCRON: zenCRON
+                stagedAgentProfiles: stagedAgentProfiles
             )
             guard let selectedIndex = TerminalCheckboxMenu.selectOne(
                 title: "ZenCODE setup",
@@ -56,8 +53,7 @@ extension ZenCODESetupRunner {
     static func setupSectionMenuItems(
         options: [SetupSectionOption],
         currentManifest manifest: AgentSettingsManifest?,
-        stagedAgentProfiles: [AgentProfile]? = nil,
-        zenCRON: ZenCRONSetupStatus = .fileCheck()
+        stagedAgentProfiles: [AgentProfile]? = nil
     ) -> [TerminalCheckboxMenuItem<Int>] {
         options.enumerated().map { index, option in
             TerminalCheckboxMenuItem(
@@ -66,8 +62,7 @@ extension ZenCODESetupRunner {
                 detail: menuItemDetail(
                     for: option,
                     currentManifest: manifest,
-                    stagedAgentProfiles: stagedAgentProfiles,
-                    zenCRON: zenCRON
+                    stagedAgentProfiles: stagedAgentProfiles
                 ),
                 groupTitle: setupSectionGroupTitle(option.section.category)
             )
@@ -90,14 +85,12 @@ extension ZenCODESetupRunner {
     static func menuItemDetail(
         for option: SetupSectionOption,
         currentManifest manifest: AgentSettingsManifest?,
-        stagedAgentProfiles: [AgentProfile]? = nil,
-        zenCRON: ZenCRONSetupStatus = .fileCheck()
+        stagedAgentProfiles: [AgentProfile]? = nil
     ) -> String? {
         guard let marker = setupSectionReadinessMarker(
             for: option.section,
             currentManifest: manifest,
-            stagedAgentProfiles: stagedAgentProfiles,
-            zenCRON: zenCRON
+            stagedAgentProfiles: stagedAgentProfiles
         ) else {
             return option.detail
         }
@@ -110,8 +103,7 @@ extension ZenCODESetupRunner {
     static func setupSectionReadinessMarker(
         for section: SetupSection,
         currentManifest manifest: AgentSettingsManifest?,
-        stagedAgentProfiles: [AgentProfile]? = nil,
-        zenCRON: ZenCRONSetupStatus = .fileCheck()
+        stagedAgentProfiles: [AgentProfile]? = nil
     ) -> String? {
         switch section {
         case .providersAndModels:
@@ -129,8 +121,6 @@ extension ZenCODESetupRunner {
             return setupStatusMarker(manifest?.memoryEmbedding != nil, optional: true)
         case .ds4Runtime:
             return setupStatusMarker(ds4RuntimeSetupDetail(manifest) != "not configured", optional: true)
-        case .scheduledPrompts:
-            return setupStatusMarker(zenCRON.isReady, optional: true)
         case .usageStatistics:
             return setupStatusMarker(manifest?.usageStatisticsEnabled == true, optional: true)
         case .diagnosticLogging:
@@ -142,8 +132,7 @@ extension ZenCODESetupRunner {
 
     static func setupSectionOptions(
         currentManifest manifest: AgentSettingsManifest?,
-        stagedAgentProfiles: [AgentProfile]? = nil,
-        zenCRON: ZenCRONSetupStatus = .fileCheck()
+        stagedAgentProfiles: [AgentProfile]? = nil
     ) -> [SetupSectionOption] {
         let options: [SetupSectionOption] = [
             SetupSectionOption(
@@ -177,10 +166,6 @@ extension ZenCODESetupRunner {
             SetupSectionOption(
                 section: .telegram,
                 detail: telegramSetupDetail(manifest: manifest)
-            ),
-            SetupSectionOption(
-                section: .scheduledPrompts,
-                detail: zenCRON.detail
             ),
             SetupSectionOption(section: .usageStatistics, detail: usageStatisticsSetupDetail(manifest)),
             SetupSectionOption(section: .diagnosticLogging, detail: diagnosticLoggingSetupDetail(manifest)),

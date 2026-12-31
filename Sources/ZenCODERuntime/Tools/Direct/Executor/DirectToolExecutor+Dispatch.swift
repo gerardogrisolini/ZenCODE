@@ -37,11 +37,13 @@ extension DirectToolExecutor {
         defer {
             if opaqueMutation && !mayOutliveCall { OperationMutationUncertainty.end() }
         }
+        // Learns the secrets in use before the call: it may read one that a
+        // renewal replaces before its result is built.
+        secretFilter.refreshed()
         let clock = ContinuousClock()
         let started = clock.now
         let recorder = OperationFileChangeRecorder()
-        let baseResult: DirectAgentToolResult
-        var executionError: Error?
+        let outcome: Result<DirectToolExecutionOutput, any Error>
         do {
             let isAllowed = Self.isAllowed(
                 toolCall.name,
@@ -64,34 +66,11 @@ extension DirectToolExecutor {
                 )
             }
             mayOutliveCall = requestsBackground
-            baseResult = self.result(
-                output: execution.output,
-                toolName: toolCall.name,
-                status: .completed,
-                attachments: execution.attachments,
-                verification: execution.verification,
-                execJobRecordID: execution.execJobRecordID
-            )
+            outcome = .success(execution)
         } catch {
-            executionError = error
-            if let executorError = error as? DirectToolExecutorError,
-               case let .authorizationDenied(denialOutput) = executorError {
-                baseResult = self.result(
-                    output: denialOutput,
-                    toolName: toolCall.name,
-                    status: .permissionDenied,
-                    attachments: []
-                )
-            } else {
-                let output = "Tool error: \(error.localizedDescription)"
-                baseResult = DirectAgentToolResult(
-                    output: output,
-                    summary: output,
-                    status: Self.toolResultStatus(for: error)
-                )
-            }
+            outcome = .failure(error)
         }
-        let evidencedResult = baseResult
+        let evidencedResult = self.result(of: outcome, toolName: toolCall.name)
             .replacing(fileChanges: recorder.changes)
             .ended(afterCancellation: Task.isCancelled)
         let deliveredResult = await deliveringInlineSharedChatMessages(
@@ -113,9 +92,57 @@ extension DirectToolExecutor {
             workingDirectory: workingDirectory,
             result: result,
             duration: duration,
-            error: executionError
+            error: outcome.failure
         )
         return result
+    }
+
+    /// The result of a call, whatever ran it and however it ended.
+    ///
+    /// Everything a tool says reaches a model, the transcript, and the saved
+    /// sessions through here, so this is where the secrets of ZenCODE are taken
+    /// out of it: before the texts are cut, or a cut could leave a part of a
+    /// secret that nothing recognizes any more.
+    private func result(
+        of outcome: Result<DirectToolExecutionOutput, any Error>,
+        toolName: String
+    ) -> DirectAgentToolResult {
+        let secrets = secretFilter.refreshed()
+        switch outcome {
+        case let .success(execution):
+            let output = secrets.redact(execution.output)
+            return DirectAgentToolResult(
+                output: truncated(output, toolName: toolName),
+                summary: summary(from: output),
+                modelOutput: modelOutput(from: output, toolName: toolName),
+                status: .completed,
+                attachments: execution.attachments,
+                // The memory of the workspace asks a model about it.
+                verification: execution.verification.map {
+                    FeatureInvocationVerification(
+                        invocation: secrets.redact($0.invocation),
+                        succeeded: $0.succeeded,
+                        summary: secrets.redact($0.summary)
+                    )
+                },
+                execJobRecordID: execution.execJobRecordID
+            )
+        case let .failure(DirectToolExecutorError.authorizationDenied(denialOutput)):
+            let output = secrets.redact(denialOutput)
+            return DirectAgentToolResult(
+                output: truncated(output, toolName: toolName),
+                summary: summary(from: output),
+                modelOutput: modelOutput(from: output, toolName: toolName),
+                status: .permissionDenied
+            )
+        case let .failure(error):
+            let output = secrets.redact("Tool error: \(error.localizedDescription)")
+            return DirectAgentToolResult(
+                output: output,
+                summary: output,
+                status: Self.toolResultStatus(for: error)
+            )
+        }
     }
 
     /// Hands live messages to the recipient's next model round while its
@@ -150,25 +177,6 @@ extension DirectToolExecutor {
         )
     }
 
-    private func result(
-        output: String,
-        toolName: String,
-        status: DirectAgentToolResult.Status,
-        attachments: [AgentRuntimeAttachment],
-        verification: FeatureInvocationVerification? = nil,
-        execJobRecordID: String? = nil
-    ) -> DirectAgentToolResult {
-        DirectAgentToolResult(
-            output: truncated(output, toolName: toolName),
-            summary: summary(from: output),
-            modelOutput: modelOutput(from: output, toolName: toolName),
-            status: status,
-            attachments: attachments,
-            verification: verification,
-            execJobRecordID: execJobRecordID
-        )
-    }
-
     static func toolResultStatus(for error: Error) -> DirectAgentToolResult.Status {
         isPermissionDenied(error) ? .permissionDenied : .failed
     }
@@ -194,5 +202,12 @@ extension DirectToolExecutor {
             return true
         }
         return false
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        guard case let .failure(error) = self else { return nil }
+        return error
     }
 }

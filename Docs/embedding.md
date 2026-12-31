@@ -237,6 +237,57 @@ the process does not observe `settings.json` afterwards. To choose the values
 itself it calls `ZenLogger.configure(_:)` and
 `UsageStatisticsRecorder.shared.setEnabled(_:)`. `ZENCODE_LOG` is ignored.
 
+## Saved API Keys and Sign-ins
+
+Where the system has a secret store, the API keys and sign-ins of
+`settings.json` are not in the file (see
+[Saved API Keys and Sign-ins](zen.md#saved-api-keys-and-sign-ins) in the guide).
+`AgentSettingsManifestStore` joins the two, so a host reads and saves the
+manifest as before.
+
+A host that uses the saved settings calls this once, after
+`AppStorageDirectory.configureSupportDirectoryURL(_:)`, before it reads them, and
+off the main actor:
+
+```swift
+try AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: true)
+```
+
+- It moves the secrets that are still in the file to the store.
+- With `operatorIsPresent: true` the system may open a window, for example to ask
+  for the keychain password, and the call waits for the answer. With `false` it
+  throws instead.
+- It does not report a missing or invalid `settings.json`. When only the move
+  fails, `warningSink` gets the reason (standard error by default) and the file
+  keeps the secrets; the next start or save tries again.
+
+While the store holds nothing and does not take secrets that were never moved,
+saves keep them in `settings.json`, with one visible warning per process. Once
+they have moved, they never go to the file again.
+
+Secrets that cannot be used throw `AgentSettingsSecretsError`, never an
+`AgentSettingsManifestStoreError`:
+
+| Case | Meaning |
+| --- | --- |
+| `unavailable` | The store does not give them now, or not to this program, or fails without saying that they are lost. |
+| `unreadable` | Nobody can read them any more; `zen --setup` offers to start over. |
+| `undecryptable` | Linux: the key of the system is missing, or the security chip refuses, as after a change of Secure Boot. Putting that back makes them readable again; `zen --setup` says how, and offers to start over. |
+| `notSaved` | The store did not take them; nothing was changed. |
+
+The configuration exists in all four cases, so do not treat them as "not
+configured". `AgentSettingsManifestStore.load()` returns `nil` for them as for a
+missing file: use `loadRequired()` to tell them apart.
+
+On macOS the keychain item trusts the program that saved it. A host is another
+program than `zen`, so macOS asks the user before the host reads the item that
+`zen` saved, and the reverse. Sign the host with a stable identity, or macOS asks
+again after every build. The tool results of a host's runners also have the saved
+secrets, and the keys and tokens that ZenCODE takes from the environment,
+replaced by `[redacted by ZenCODE]` (see
+[security.md](security.md#secrets-in-tool-results)). A test process never uses
+the store.
+
 ## Isolation
 
 `ChatSessionHost` and `ChatSessionController` are isolated to the
@@ -1427,8 +1478,8 @@ switch.
   never asked, and `ChatToolConsentAuthorizer` refuses every request with a
   diagnostic, unless an earlier approval covers it: a request exists only
   because a tool call needs consent, whatever its name.
-- **Channel commands.** `/voice`, the optional features (`/feature`),
-  ZenCRON, and `/cron` are channel commands, outside the Chat API; an app
+- **Channel commands.** `/voice`, the optional features (`/feature`), and `/cron`
+  are channel commands, outside the Chat API; an app
   runs `/voice` lines through its own `VoiceModeSession` (see
   [Voice Mode](#voice-mode)), and `/feature` and `/cron` lines through the
   `ChannelFeatureCommand` and `ChannelCronCommand` runners of `ZenCODECore`,

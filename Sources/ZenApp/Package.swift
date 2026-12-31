@@ -3,7 +3,7 @@
 import PackageDescription
 
 // ZenApp is the SwiftUI macOS app of ZenCODE. It is a standalone package
-// outside the root graph (like ZenCRON and the standalone features): it
+// outside the root graph (like the standalone features): it
 // consumes ZenCODECore and ToolCore through a path dependency on the root
 // package and adds its own presentation modules on top.
 

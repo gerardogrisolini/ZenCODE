@@ -55,6 +55,8 @@ public actor DirectToolExecutor {
     /// delegated agents get it from the configuration of their backend, which
     /// descends from this executor's.
     nonisolated let toolCallHistory: ToolCallHistory?
+    /// Takes the secrets of ZenCODE out of every result this executor builds.
+    nonisolated let secretFilter: ToolOutputSecretFilter
     /// The host of the `sessions.*` tools this executor was built with, `nil`
     /// without one. What it offers is ``offeredSessionToolHost``, never this.
     nonisolated let sessionToolHost: SessionToolHost?
@@ -137,7 +139,8 @@ public actor DirectToolExecutor {
     /// The executor of the initializer above that records its calls in
     /// `toolCallHistory` (``toolCallHistory``), and its background jobs in
     /// `execJobRegistry`; `nil` records nothing. `sessionToolHost` runs its
-    /// `sessions.*` tools (``offeredSessionToolHost``).
+    /// `sessions.*` tools (``offeredSessionToolHost``). `secretFilter` is another
+    /// than the one of the settings only in tests.
     init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -151,6 +154,7 @@ public actor DirectToolExecutor {
         toolCallHistory: ToolCallHistory?,
         execJobRegistry: DirectExecJobRegistry? = nil,
         sessionToolHost: SessionToolHost? = nil,
+        secretFilter: ToolOutputSecretFilter = .live,
         toolExecutionContext: ToolExecutionContext = ToolExecutionContext(),
         subAgentContextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory
     ) {
@@ -170,6 +174,7 @@ public actor DirectToolExecutor {
             toolCallHistory: toolCallHistory,
             execJobRegistry: execJobRegistry,
             sessionToolHost: sessionToolHost,
+            secretFilter: secretFilter,
             toolExecutionContext: toolExecutionContext
         )
     }
@@ -224,6 +229,7 @@ public actor DirectToolExecutor {
         toolCallHistory: ToolCallHistory? = nil,
         execJobRegistry: DirectExecJobRegistry? = nil,
         sessionToolHost: SessionToolHost? = nil,
+        secretFilter: ToolOutputSecretFilter = .live,
         toolExecutionContext: ToolExecutionContext
     ) {
         self.outputLimit = outputLimit
@@ -235,7 +241,8 @@ public actor DirectToolExecutor {
         self.sharedChatRootSessionID = sharedChatRootSessionID?.nilIfBlank
         self.toolCallHistory = toolCallHistory
         self.sessionToolHost = sessionToolHost
-        self.execJobRuntime = DirectExecJobRuntime(registry: execJobRegistry)
+        self.secretFilter = secretFilter
+        self.execJobRuntime = DirectExecJobRuntime(registry: execJobRegistry, secretFilter: secretFilter)
         self.toolExecutionContext = toolExecutionContext.resolved(
             fallbackAgentID: self.sharedChatSenderID
         )

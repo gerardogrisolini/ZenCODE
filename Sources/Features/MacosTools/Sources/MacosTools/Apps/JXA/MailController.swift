@@ -178,12 +178,27 @@ enum MailController {
     """#
 
     private static let sendScript = helpers + #"""
+    // Puts `name` in front of the address Mail chose for `msg`: that of `from`,
+    // or else of the default account. Mail silently goes back to its default
+    // sender when it does not accept the value, and the message is sent anyway.
+    function nameSender(msg, name) {
+      safe(() => {
+        const sender = str(msg.sender());
+        const match = /<([^<>]*)>\s*$/.exec(sender);
+        const address = (match ? match[1] : sender).trim();
+        if (address.includes("@")) { msg.sender = name + " <" + address + ">"; }
+      }, null);
+    }
     function main(p) {
       const mail = Application("Mail");
       const msg = mail.OutgoingMessage({subject: p.subject || "", content: p.body || "", visible: false});
+      // Mail saves the message as a draft as soon as it is pushed, and on macOS
+      // 27.3 delete does not remove it: check whatever can be checked before
+      // running this script.
       mail.outgoingMessages.push(msg);
       try {
         if (p.from) { msg.sender = p.from; }
+        if (p.from_name) { nameSender(msg, p.from_name); }
         (p.to || []).forEach(a => msg.toRecipients.push(mail.ToRecipient({address: a})));
         (p.cc || []).forEach(a => msg.ccRecipients.push(mail.CcRecipient({address: a})));
         (p.bcc || []).forEach(a => msg.bccRecipients.push(mail.BccRecipient({address: a})));
@@ -391,6 +406,9 @@ enum MailController {
         if let from = input.from?.trimmingCharacters(in: .whitespacesAndNewlines), !from.isEmpty {
             parameters["from"] = .string(from)
         }
+        if let name = input.from_name.map(senderDisplayName), !name.isEmpty {
+            parameters["from_name"] = .string(name)
+        }
         let result = try await JXARunner.run(sendScript, parameters: parameters, as: SendResult.self)
         guard result.sent else {
             throw MacOSControlError.operationFailed("Mail did not send the message.")
@@ -464,6 +482,17 @@ enum MailController {
 
     // MARK: - Helpers
 
+    /// `name` fit to stand in front of the sender's address: without quotes,
+    /// angle brackets, commas, and control characters, so it cannot bring in an
+    /// address of its own.
+    static func senderDisplayName(_ name: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "\"<>,")
+            .union(.controlCharacters)
+            .union(.newlines)
+        let kept = name.unicodeScalars.filter { !forbidden.contains($0) }
+        return String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces)
+    }
+
     private static func messageParameters(_ input: MacOSRunInput, extra: [String: JSONValue]) throws -> [String: JSONValue] {
         guard let messageID = input.message_id, messageID > 0 else {
             throw MacOSControlError.missingArgument("message_id", input.action)
@@ -485,8 +514,9 @@ enum MailController {
                 ? URL(fileURLWithPath: path)
                 : URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(path)
             var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-                throw MacOSControlError.invalidArgument("attachments", "'\(raw)' is not an existing file.")
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+                  FileManager.default.isReadableFile(atPath: url.path) else {
+                throw MacOSControlError.invalidArgument("attachments", "'\(raw)' is not an existing, readable file.")
             }
             return url.standardizedFileURL.path
         }

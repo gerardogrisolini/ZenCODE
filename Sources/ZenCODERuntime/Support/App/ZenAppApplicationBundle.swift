@@ -24,12 +24,16 @@ import Foundation
 ///   (`writeIconOption`) from the drawing of its Dock icon;
 /// - `Contents/Info.plist` (`applicationBundleInfo`, and the build stamp).
 ///
-/// The bundle is signed ad hoc (`codesign --force --sign -`): the linker
-/// signature of the executable does not cover a bundle, which would otherwise
-/// be invalid. It is assembled in a `.staging-` directory of `<support>/app`
-/// (removed by `removeInstallLeftovers` if an install is interrupted), then
-/// moved into place; a bundle already there is replaced only when it has the
-/// identifier of this one. Opened from the Finder, the app has no working
+/// The bundle is signed with the hardened runtime, the entitlements of
+/// `ZenCodeSigning` and the local identity of the running `zen`, so that macOS
+/// keeps the permissions of the app from one update to the next. Without that
+/// identity, or when it cannot be used, the bundle is signed ad hoc
+/// (`signApplicationBundle`); the linker signature of the executable does not
+/// cover a bundle, which would otherwise be invalid. It is assembled in a
+/// `.staging-` directory of `<support>/app` (removed by
+/// `removeInstallLeftovers` if an install is interrupted), then moved into
+/// place; a bundle already there is replaced only when it has the identifier of
+/// this one. Opened from the Finder, the app has no working
 /// directory, so it shows its projects and opens no session (see
 /// `ZenAppLaunchArguments.launchesWithoutWorkspace` of the app package).
 extension ZenAppInstallation {
@@ -55,9 +59,11 @@ extension ZenAppInstallation {
     /// Where the bundle is added.
     static let defaultApplicationsDirectory = URL(fileURLWithPath: "/Applications", isDirectory: true)
     static let codesignExecutablePath = "/usr/bin/codesign"
-    /// How long writing the icon and signing the bundle may take.
+    /// How long writing the icon may take.
     static let applicationIconTimeout: TimeInterval = 60
-    static let applicationSigningTimeout: TimeInterval = 120
+    /// How long signing the bundle may take. With the local identity, that
+    /// includes the time the user has to answer macOS.
+    static let applicationSigningTimeout: TimeInterval = 180
 
     /// Why the bundle was not added to the applications directory. `zen --ui`
     /// reports it as a warning and starts the installed app all the same.
@@ -89,6 +95,15 @@ extension ZenAppInstallation {
         }
     }
 
+    /// How `signApplicationBundle` signed the bundle.
+    enum ApplicationBundleSignature: Equatable, Sendable {
+        /// With the local identity.
+        case localIdentity
+        /// Ad hoc. `identityFailure` says why the local identity could not be
+        /// used; it is `nil` when the running `zen` has none.
+        case adHoc(identityFailure: String?)
+    }
+
     /// What `installApplicationBundle` did.
     struct ApplicationBundleInstall: Equatable, Sendable {
         /// Whether a bundle of an earlier build was replaced.
@@ -96,6 +111,7 @@ extension ZenAppInstallation {
         /// Why the icon could not be written, if it could not: the bundle then
         /// has the generic icon.
         var iconFailure: String?
+        var signature: ApplicationBundleSignature
     }
 
     /// The applications directory the bundle is added to: the default one when
@@ -117,12 +133,8 @@ extension ZenAppInstallation {
     /// permissions for (for the bare executable, the terminal is), also for the
     /// feature processes it starts, and macOS stops an app that asks for them
     /// without describing their use, or refuses them without asking. The
-    /// usage descriptions are those of:
-    ///
-    /// - live voice, which records the microphone, and the transcription of
-    ///   Telegram voice messages;
-    /// - the permissions that the features declare for their own tools (see
-    ///   ``addUsageDescriptions(_:to:)``).
+    /// usage descriptions are those of `ZenCodeSigning.hostUsageDescriptions`
+    /// and those that the features declare for their own tools.
     static func applicationBundleInfo(version: String, hasIcon: Bool) -> [String: Any] {
         var info: [String: Any] = [
             "CFBundleDevelopmentRegion": "en",
@@ -138,25 +150,13 @@ extension ZenAppInstallation {
             "LSMinimumSystemVersion": applicationMinimumSystemVersion,
             "LSMultipleInstancesProhibited": true,
             "NSHighResolutionCapable": true,
-            "NSMicrophoneUsageDescription": "ZenCODE listens to the microphone in live voice.",
-            "NSPrincipalClass": "NSApplication",
-            "NSSpeechRecognitionUsageDescription": "ZenCODE turns Telegram voice messages into text."
+            "NSPrincipalClass": "NSApplication"
         ]
-        addUsageDescriptions(SwiftBundledFeatureCatalog.applicationUsageDescriptions, to: &info)
+        ZenCodeSigning.addUsageDescriptions(SwiftBundledFeatureCatalog.applicationUsageDescriptions, to: &info)
         if hasIcon {
             info["CFBundleIconFile"] = applicationIconName
         }
         return info
-    }
-
-    /// Adds to `info` the usage descriptions the features declare. Only
-    /// `NS…UsageDescription` keys are taken, so a declaration cannot change
-    /// anything else of the bundle, and a key already there is kept.
-    static func addUsageDescriptions(_ declared: [String: String], to info: inout [String: Any]) {
-        for (key, description) in declared
-        where key.hasPrefix("NS") && key.hasSuffix("UsageDescription") && info[key] == nil {
-            info[key] = description
-        }
     }
 
     /// The `Info.plist` of the bundle at `bundle` when it is one that `zen
@@ -212,7 +212,7 @@ extension ZenAppInstallation {
         layout: Layout,
         stamp: BuildStamp,
         writeIcon: (_ icon: URL) async throws -> Void,
-        sign: (_ bundle: URL) async throws -> Void
+        sign: (_ bundle: URL) async throws -> ApplicationBundleSignature
     ) async throws -> ApplicationBundleInstall {
         let applications = destination.deletingLastPathComponent().path
         // `attributesOfItem` does not follow a final symbolic link, so even a
@@ -284,8 +284,9 @@ extension ZenAppInstallation {
             throw ApplicationBundleError.assemblyFailed(directory: applications, reason: error.localizedDescription)
         }
 
+        let signature: ApplicationBundleSignature
         do {
-            try await sign(bundle)
+            signature = try await sign(bundle)
         } catch {
             throw ApplicationBundleError.signingFailed(directory: applications, reason: error.localizedDescription)
         }
@@ -312,7 +313,7 @@ extension ZenAppInstallation {
         if replaced {
             try? FileManager.default.removeItem(at: previous)
         }
-        return ApplicationBundleInstall(replaced: replaced, iconFailure: iconFailure)
+        return ApplicationBundleInstall(replaced: replaced, iconFailure: iconFailure, signature: signature)
     }
 
     // MARK: - Commands
@@ -331,14 +332,47 @@ extension ZenAppInstallation {
         )
     }
 
-    /// Signs `bundle` ad hoc with `codesign --force --sign -`.
-    static func signApplicationBundle(_ bundle: URL) async throws {
-        let result = try await AsyncProcessRunner.run(
-            executableURL: URL(fileURLWithPath: codesignExecutablePath, isDirectory: false),
-            arguments: ["--force", "--sign", "-", bundle.path],
-            timeout: applicationSigningTimeout
-        )
-        try checkCommand("codesign", result: result, timeout: applicationSigningTimeout)
+    /// Signs `bundle` with the local identity whose certificate has the SHA-1
+    /// `fingerprint`, looked for in `keychain` or, when it is `nil`, in the
+    /// search list. macOS asks the user to confirm. The bundle is signed ad hoc
+    /// when there is no identity, or when the user refuses, does not answer in
+    /// time, or cannot be asked.
+    static func signApplicationBundle(
+        _ bundle: URL,
+        fingerprint: String?,
+        keychain: String? = nil
+    ) async throws -> ApplicationBundleSignature {
+        // Next to the bundle, in the staging directory.
+        let entitlements = bundle.deletingLastPathComponent()
+            .appendingPathComponent("app.entitlements", isDirectory: false)
+        try ZenCodeSigning.entitlementsData().write(to: entitlements)
+
+        func sign(_ identity: [String]) async throws {
+            let result = try await AsyncProcessRunner.run(
+                executableURL: URL(fileURLWithPath: codesignExecutablePath, isDirectory: false),
+                arguments: ["--force", "--sign"] + identity + [
+                    "--identifier", applicationBundleIdentifier,
+                    "--options", "runtime",
+                    "--entitlements", entitlements.path,
+                    "--timestamp=none",
+                    bundle.path
+                ],
+                timeout: applicationSigningTimeout
+            )
+            try checkCommand("codesign", result: result, timeout: applicationSigningTimeout)
+        }
+
+        var identityFailure: String?
+        if let fingerprint {
+            do {
+                try await sign([fingerprint] + (keychain.map { ["--keychain", $0] } ?? []))
+                return .localIdentity
+            } catch let error as ApplicationBundleError {
+                identityFailure = error.localizedDescription
+            }
+        }
+        try await sign(["-"])
+        return .adHoc(identityFailure: identityFailure)
     }
 
     private static func checkCommand(

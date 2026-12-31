@@ -4,8 +4,9 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Post-build check of a freshly built engine library: it must load with
-//  dlopen() and report the ABI version this build of ZenCODE was written for.
+//  Post-build check of a freshly built engine library: `DS4EngineTrust` must
+//  allow it, and it must load and report the ABI version this build of ZenCODE
+//  was written for.
 //
 
 import Foundation
@@ -17,15 +18,19 @@ import Glibc
 import Musl
 #endif
 
-/// Loads the library with `dlopen(RTLD_NOW | RTLD_LOCAL)`, calls
-/// `zencode_ds4_abi_version` and closes the handle again. No model is loaded.
+/// Loads the library, calls `zencode_ds4_abi_version` and closes the handle
+/// again. No model is loaded.
 struct DS4EngineDynamicLibraryVerifier {
     private typealias ABIVersionFunction = @convention(c) () -> Int32
 
+    var trust = DS4EngineTrust.current
+
     /// Loads the library and returns the value of `zencode_ds4_abi_version()`.
     func abiVersion(ofLibraryAt url: URL) throws -> Int32 {
-        guard let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else {
-            let reason = dlerror().map { String(cString: $0) } ?? "unknown dlopen error"
+        let handle: UnsafeMutableRawPointer
+        do {
+            handle = try trust.openLibrary(atPath: url.path)
+        } catch let DS4EngineTrustError.loadFailed(reason) {
             throw DS4EngineBuildError.libraryLoadFailed(path: url.path, reason: reason)
         }
         defer { dlclose(handle) }

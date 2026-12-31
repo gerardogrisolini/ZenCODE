@@ -142,11 +142,15 @@ extension DirectToolExecutor {
                 timeout: timeout,
                 stdoutLineLimit: Self.processStdoutLineLimit
             )
+            // An output cut at the limit may end inside a secret, which nothing
+            // could recognize later.
             let stdout = result.stdoutWasTruncated
-                ? "[stdout exceeded its safety limit; output was truncated and the producer was stopped if still running.]\n" + result.stdout
+                ? "[stdout exceeded its safety limit; output was truncated and the producer was stopped if still running.]\n"
+                    + secretFilter.refreshed().redact(cut: result.stdoutData)
                 : result.stdout
             let stderr = result.stderrWasTruncated
-                ? "[stderr exceeded its safety limit; output was truncated and the producer was stopped if still running.]\n" + result.stderr
+                ? "[stderr exceeded its safety limit; output was truncated and the producer was stopped if still running.]\n"
+                    + secretFilter.refreshed().redact(cut: result.stderrData)
                 : result.stderr
             return ProcessResult(
                 status: result.exitCode,

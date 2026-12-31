@@ -39,6 +39,9 @@ public enum ZenCODESetupRunner {
         guard TerminalRawInput.supportsInteractiveInput() else {
             throw ZenCODESetupError.nonInteractiveTerminal
         }
+        // Secrets the store has lost or cannot decrypt are asked about also when
+        // there is no settings.json.
+        let lost = try lostSecrets()
         let manifestBaseline = try SetupManifestBaseline.capture()
 
         AgentOutput.standardError.writeString(
@@ -50,12 +53,28 @@ public enum ZenCODESetupRunner {
             """
         )
 
+        // What keeps the crontab from being read is for `/cron` to report.
+        if let notice = try? ZenCrontabDocument.readConvertingZenCRON(from: SystemCrontabClient()).notice {
+            AgentOutput.standardError.writeString("\(notice)\n\n")
+        }
+
         // The question to rewrite an invalid settings.json is the first menu of
         // this run: Esc leaves setup with settings.json untouched. The outer
         // `nil` is that Esc; `manifest` is `nil` when there are no settings to
         // start from.
-        guard let manifest = try returningToMenuOnCancel(nil, {
-            try loadExistingSettingsIfPresent(at: AgentSettingsManifestStore.settingsURL())
+        var startsOverWithoutSecrets = false
+        guard let manifest = try returningToMenuOnCancel(nil, { () throws -> AgentSettingsManifest? in
+            do {
+                let url = AgentSettingsManifestStore.settingsURL()
+                if let lost, !FileManager.default.fileExists(atPath: url.path) {
+                    throw lost
+                }
+                return try loadExistingSettingsIfPresent(at: url)
+            } catch let error as AgentSettingsSecretsError {
+                let manifest = try settingsToStartOver(after: error)
+                startsOverWithoutSecrets = true
+                return manifest
+            }
         }) else {
             printSetupNotSaved()
             return .cancelled
@@ -77,7 +96,7 @@ public enum ZenCODESetupRunner {
             AgentOutput.standardError.writeString("agents.json cannot be used: \(message)\n\n")
         }
 
-        var session = SetupSession(originalManifest: manifest)
+        var session = SetupSession(originalManifest: manifest, mustWriteSettings: startsOverWithoutSecrets)
         var shouldOpenSetupMenu = true
         var quickSetupOutcome: QuickSetupOutcome?
 
@@ -108,12 +127,9 @@ public enum ZenCODESetupRunner {
         }
 
         while shouldOpenSetupMenu {
-            // Read before the menu opens: the menu itself is synchronous.
-            let zenCRON = await ZenCRONSetupStatus.load()
             let section = try promptSetupSection(
                 currentManifest: session.manifest,
-                stagedAgentProfiles: session.agentProfiles,
-                zenCRON: zenCRON
+                stagedAgentProfiles: session.agentProfiles
             )
             if section == .finish {
                 break
@@ -157,7 +173,8 @@ public enum ZenCODESetupRunner {
                 settingsManifest: finalManifest,
                 overwriteSettings: shouldWriteSettings,
                 stagedAgentProfiles: session.agentProfiles,
-                expectedBaseline: manifestBaseline
+                expectedBaseline: manifestBaseline,
+                replacingUnreadableSecrets: startsOverWithoutSecrets
             )
             if session.originalManifest?.memoryEmbedding != finalManifest.memoryEmbedding {
                 await MemoryGraphStoreRegistry.shared.reset()
@@ -178,6 +195,21 @@ public enum ZenCODESetupRunner {
         }
     }
 
+    /// The secrets the store has lost or cannot decrypt, when the setup starts;
+    /// `nil` when they can be saved. The user is asked about them before anything
+    /// replaces them. Any other refusal of the store is thrown.
+    static func lostSecrets() throws -> AgentSettingsSecretsError? {
+        do {
+            try AgentSettingsManifestStore.checkSecretsCanBeSaved()
+            return nil
+        } catch let error as AgentSettingsSecretsError {
+            switch error {
+            case .unreadable, .undecryptable: return error
+            case .unavailable, .notSaved: throw error
+            }
+        }
+    }
+
     /// The saved settings, or `nil` when there is no settings.json or the
     /// operator chose to rewrite one that cannot be loaded. Every load error
     /// gets that question, an unsupported version included, since setup cannot
@@ -186,6 +218,9 @@ public enum ZenCODESetupRunner {
     /// (``AgentSettingsManifestStore/keepInvalidManifestCopy(fileManager:)``),
     /// since saving the setup replaces it; settings.json itself is not changed
     /// here. `write` and `confirm` replace the terminal in tests.
+    ///
+    /// An ``AgentSettingsSecretsError`` is not about the file, and rewriting it
+    /// is not the remedy: it is thrown without a question.
     static func loadExistingSettingsIfPresent(
         at url: URL,
         write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
@@ -197,6 +232,8 @@ public enum ZenCODESetupRunner {
 
         do {
             return try AgentSettingsManifestStore.loadRequired(from: url)
+        } catch let error as AgentSettingsSecretsError {
+            throw error
         } catch {
             write(
                 """
@@ -214,6 +251,56 @@ public enum ZenCODESetupRunner {
             }
             return nil
         }
+    }
+
+    /// The settings without their API keys and sign-ins, when the secret store of
+    /// the system will not give those back and the operator chose to start over;
+    /// `nil` when there is no settings.json to keep. Nothing changes here: what
+    /// the store has is replaced only when the setup is saved. Secrets that may
+    /// come back, because the key of the system is missing or the security chip
+    /// refuses, are asked about only after saying how to recover them. Any other
+    /// error of the store passes, or a store that is just locked would be
+    /// overwritten. `write` and `confirm` replace the terminal in tests.
+    static func settingsToStartOver(
+        after error: AgentSettingsSecretsError,
+        write: (String) -> Void = { AgentOutput.standardError.writeString($0) },
+        confirm: (String, Bool) throws -> Bool = { try promptYesNo($0, defaultValue: $1) }
+    ) throws -> AgentSettingsManifest? {
+        let settingsURL: URL
+        let explanation: String
+        var replacedWhen = "when you finish the setup"
+        switch error {
+        case let .unreadable(settingsURL: url, reason):
+            settingsURL = url
+            explanation = """
+                The API keys and sign-ins of \(url.path) cannot be read any more. \(reason)
+                It happens when the support directory comes from another computer or user, or when the stored data is damaged.
+                """
+        case let .undecryptable(settingsURL: url, reason):
+            settingsURL = url
+            replacedWhen += " or import a backup"
+            explanation = """
+                The API keys and sign-ins of \(url.path) cannot be used now. \(reason)
+                Nothing was changed, and they may still be recovered:
+                - undo the change of Secure Boot, or put the key of the system back (/var/lib/systemd/credential.secret): answer No, then run `zen --setup` again;
+                - or import a backup made with Export: answer Yes, then choose Data management, Import backup (choose Custom setup first if setup asks).
+                """
+        case .unavailable, .notSaved:
+            throw error
+        }
+        write(
+            """
+            \(explanation)
+            Starting over keeps providers, models, and the other settings. The API keys, the sign-ins of the subscriptions, and the Telegram link must be entered again; what the store has is replaced only \(replacedWhen).
+
+
+            """
+        )
+        guard try confirm("Start over without the saved API keys and sign-ins?", false) else {
+            throw error
+        }
+        guard FileManager.default.fileExists(atPath: settingsURL.path) else { return nil }
+        return try AgentSettingsManifestStore.loadRequiredWithoutSecrets()
     }
 
     /// What closes a completed setup: `Setup completed.`, and after a Quick
@@ -452,9 +539,6 @@ public enum ZenCODESetupRunner {
             )
         case .features:
             try await configureFeatures()
-            return SetupSectionConfigurationResult(manifest: manifest)
-        case .scheduledPrompts:
-            await configureScheduledPrompts()
             return SetupSectionConfigurationResult(manifest: manifest)
         case .agents:
             let agentProfiles = try ZenCODEAgentProfileSetupRunner.configureInteractively(

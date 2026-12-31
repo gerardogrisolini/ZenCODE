@@ -29,10 +29,16 @@ migration says otherwise:
   isolation is part of the contract;
 - executable `zen` and its ACP entry point, which speaks ACP v1 and v2 (see
   [ACP protocol versions](#acp-protocol-versions));
-- executable `ZenCRON`, the host that cron runs for scheduled prompts (see
-  [ZenCRON Host](#zencron-host)): its installed path
-  `<support directory>/bin/ZenCRON`, the single line `ZenCRON <number>` that
-  `--zencron-version` prints, and the exit status or signal it replicates;
+- on macOS, the names by which the Keychain and the privacy permissions
+  recognize ZenCODE: the signing identifier `zen`, the identifier
+  `com.zencode.app` of the app, and the certificate name
+  `ZenCODE Local Code Signing` (see
+  [macOS Code Signing](#macos-code-signing));
+- the secret store of `settings.json`: the `secretsGeneration` key, the block
+  format (version 1), the Keychain service `com.zencode.settings-secrets`, the
+  file `settings.json.secrets`, and the systemd credential name
+  `zencode-settings-secrets` (see
+  [Settings and Secret Storage](#settings-and-secret-storage));
 - optional feature IDs, executable product names, tool names, selection
   prefixes, source-relative paths,
   and the `--list-tools` / `--invoke` / `--preflight` JSON envelopes;
@@ -47,15 +53,26 @@ migration says otherwise:
   feature manifests, per-workspace memory graphs, and cache key formats;
 - the ZenCODE crontab block markers (`# >>> ZenCODE cron >>>` /
   `# <<< ZenCODE cron <<<`), the `PATH=/usr/local/bin:/usr/bin:/bin` line that
-  starts the block (it is how ZenCRON finds `zen`, and how cron finds the bare
-  `zen` of older lines), the `# zencode-cron id=… created=…` entry marker, and
-  the generated cron command layout decoded by `/cron list`. New lines run the
-  single-quoted absolute path of ZenCRON, `'<support directory>/bin/ZenCRON'`;
-  lines written before ZenCRON existed run a bare `zen` and are still decoded,
-  listed, run, and removed. Both kinds take the same arguments, with `--jsonl`
-  only for JSONL entries (lines written earlier always have it), then
-  `-f '<path>'` and/or `-p '<prompt>'`, at least one, in that order;
+  starts the block (it is how cron finds `zen`), the
+  `# zencode-cron id=… created=…` entry marker, and the generated cron command
+  layout decoded by `/cron list`. New lines run a bare `zen`; a line that runs
+  `zen` by a single-quoted path is still decoded, listed, run, and removed. The
+  arguments are the same for both, with `--jsonl` only for JSONL entries (lines
+  written earlier always have it), then `-f '<path>'` and/or `-p '<prompt>'`, at
+  least one, in that order;
 - public installer entry points under `Scripts/install*.sh`.
+
+**Announced migration: API keys and sign-ins outside `settings.json`.** On macOS,
+and on Linux with systemd 256 or later, the secrets of `settings.json` move to
+the secret store of the system at the first start (see
+[Settings and Secret Storage](#settings-and-secret-storage)). An earlier `zen`
+still opens the file, but finds no API keys or sign-ins in it.
+
+**Announced migration: ZenCRON removed.** Earlier versions built a second
+executable, ZenCRON, which cron ran for scheduled prompts. It is no longer built
+or needed: cron runs `zen`, which on macOS moves the run into the login session
+(see [Scheduled Runs in the Login Session](#scheduled-runs-in-the-login-session)).
+The lines of the ZenCODE block that run ZenCRON are converted to run `zen`.
 
 **Announced migration: agent profile format.** Every profile in `agents.json`
 now requires a `role` (`developer`, `builder`, `generic`, `planner`,
@@ -105,8 +122,8 @@ profile, so the method has no effect and the property is always `nil`.
 
 **Announced migration: unused Chat API.** The public symbols of
 `Sources/ZenCODERuntime/Chat` that no package of the repository used (`zen` and
-the rest of the root package, the macOS app in `Sources/ZenApp`, the feature
-packages in `Sources/Features`, and `Sources/ZenCRON`) have been removed, as an
+the rest of the root package, the macOS app in `Sources/ZenApp`, and the feature
+packages in `Sources/Features`) have been removed, as an
 announced exception to the semantic versioning of that API:
 `ChatSessionHost.init(configuration:toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:userHomeDirectoryURL:sleepAssertionReason:)`
 (build the runner with
@@ -1604,8 +1621,10 @@ subscriptions can have several named accounts; the models stay the provider's.
   existing files need no rewrite. The additive `subscriptionAccounts` key
   (`AgentSubscriptionAccountsManifest`, keyed `chatgpt` / `claude`) holds its
   name and the further accounts (`AgentSubscriptionAccount`: UUID, name, tokens);
-  no token is stored twice. Every manifest reconstruction (store, migration,
-  setup sections) carries the key. `AgentSettingsManifestStore.save…SubscriptionCredentials(_:accountID:)`
+  no account is stored under two keys. These are the keys of the manifest; where
+  the system has a secret store, the tokens are not in the file (see
+  [Settings and Secret Storage](#settings-and-secret-storage)). Every manifest
+  reconstruction (store, migration, setup sections) carries the key. `AgentSettingsManifestStore.save…SubscriptionCredentials(_:accountID:)`
   writes one account only, and an id that names no account writes nothing.
 - `ProjectSubscriptionSelectionStore` keeps the choice of each project in
   `projects/<project key>/subscriptions.json` (`{"version":1,"subscriptions":{<provider key>: <UUID>}}`),
@@ -2036,83 +2055,239 @@ consents and temporary files. Outbound consent captures SHA-256 at offer time
 and the multipart encoder verifies the hash while reading the exact bytes that
 will be sent.
 
-## ZenCRON Host
+## Settings and Secret Storage
 
-`ZenCRON` is the program that cron runs for every scheduled prompt that
-`/cron add` writes; it then starts `zen`. On macOS the privacy (TCC)
-permissions of a cron job are attributed to the first program cron starts, and
-they stay with it for all its descendants, the features that `zen` launches
-included. `zen` is signed only ad hoc, so its identity changes with every
-installation and the permission prompts would come back after each update.
-ZenCRON is the stable identity that receives them.
+`settings.json` is read and saved whole through `AgentSettingsManifestStore`:
+callers see the API keys and sign-ins in the manifest, wherever they are.
+`AgentSettingsSecretsStore` joins the file and the store, `AgentSettingsSecrets`
+takes the secrets out of the JSON and puts them back, and a `SecretVault`
+(`Support/Secrets`) keeps one block of bytes per support directory. The store
+belongs to a file named `settings.json`; a manifest saved under another name
+keeps its secrets.
 
-ZenCRON is not an optional feature and not a composition root: it selects no
-backend and reads no settings. The backend is chosen in one place of the
-runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host
-app are composition roots that inject it; no other layer of `ZenCODERuntime` or
-`ZenCODECore` chooses a backend.
-The contract is written at the head of
-`Sources/ZenCRON/Sources/ZenCRON/main.swift` and is summarized here:
+**What is secret.** The entries of `remoteAPIKeysByProviderID`,
+`chatGPTSubscriptionCredentials` and `anthropicSubscriptionCredentials` with
+tokens, `subscriptionAccounts` (kept whole when a further account holds tokens),
+`telegram` (kept whole when it has a `botToken`), and the password in the
+`baseURL` of a provider. The file loses those keys and values, and a further
+account keeps its place with empty tokens, so that an earlier `zen` can still
+open the file.
 
-- **Package.** A standalone SwiftPM package at `Sources/ZenCRON`, with the
-  product and executable target `ZenCRON`, no dependencies, and a package-local
-  test target. Its source imports only the C library (`Darwin`, `Glibc`, or
-  `Musl`). It does not depend on `zen`, on `ZenCODECore`, or on any other
-  ZenCODE target, and none of them depends on it: `ZenCODECore` knows only its
-  installed path, its name, and the output of `--zencron-version`.
-- **Invocation.** cron runs it by absolute path. Every argument is passed to
-  `zen` verbatim, an empty list included. The one exception is
-  `--zencron-version` as the only argument: ZenCRON prints the line
-  `ZenCRON <number>` (today `ZenCRON 1`) and exits without looking for `zen`.
-  `zen --setup` and `/cron add` use it to compare versions and to check that the file
-  starts.
-- **Finding `zen`.** On the `PATH` of its environment, which under cron is the
-  `PATH=` line of the ZenCODE block; an unset `PATH` counts as empty. Entries are
-  separated by `:`. Empty and relative entries are ignored, because they would
-  depend on the working directory of the job. Trailing slashes are removed (the
-  entry `/` gives `/zen`). The first `<entry>/zen` accepted by `access(X_OK)`
-  wins and is passed to `zen` as its `argv[0]`. This is deliberately the rule of
-  `ZenCronJobCommand.locateZen(onPath:)`, which `/cron add` uses to check the
-  block's `PATH`: the `zen` accepted when the job is scheduled is the one
-  ZenCRON runs. Change both together, or neither.
-- **No `zen`.** ZenCRON writes `ZenCRON: no executable zen in PATH=<value>` to
-  standard error and exits with 127.
-- **Spawn, never exec.** ZenCRON starts `zen` as a child with the same
-  arguments, environment, standard descriptors, and process group, waits for it,
-  and ends the same way: with its exit code, or by dying from the same signal.
-  After an `exec`, TCC would evaluate `zen` again and the host would be
-  pointless. SIGTERM, SIGINT, SIGHUP, and SIGQUIT are forwarded to the child.
-  ZenCRON never changes session or process group.
-- **Host version.** The version of the host's behaviour is the number printed by
-  `--zencron-version`. It is raised only when that behaviour changes: on macOS
-  every new version is a new binary, for which macOS asks for each permission
+| | macOS | Linux and WSL (Glibc) |
+| --- | --- | --- |
+| Vault | `KeychainSecretVault` | `SystemdSecretVault` |
+| Data | A generic password of `login.keychain-db`, opened by path: service `com.zencode.settings-secrets`, account the real path of the support directory, label `ZenCODE` | `<support>/settings.json.secrets`, encrypted by `/usr/bin/systemd-creds --user` with the credential name `zencode-settings-secrets` |
+| Needs | The login keychain | `/run/systemd/system` and systemd 256 or later |
+
+The keychain is named explicitly because a process that cron started does not
+have the login keychain in its search list. A platform without a vault, and
+every test process, gets `UnsupportedSecretVault`. A test process is recognized
+by the test library it has loaded, or by the program the kernel reports, never by
+its arguments or environment. A vault that is not ready is asked again for up to
+10 seconds. A `systemd-creds` that did not get all of its input, although it did
+not stop reading it, is not ready: its answer is never taken for a loss.
+
+On Linux, while there is no `settings.json.secrets`, a test encryption and
+decryption decides whether systemd is a store. The vault is `unsupported` only
+for a known reason: systemd is not running, `systemd-creds` is missing or older
+than 256, the credential socket is missing, or the user has no permission. Any
+other failure of the test is not ready, and is not remembered. In the first 3
+minutes after the computer starts, a missing socket and a refused permission are
+not ready too. A missing socket, a refused permission, a success, and the
+version of `systemd-creds` stay in memory. Once the file exists, the vault is
+never `unsupported`.
+
+The secrets stay in `settings.json` in two cases only:
+
+- the vault answers `SecretVaultError.unsupported`;
+- the store does not take them, although it answered that it holds none, the
+  file names no generation, and the file still has them
+  (`Start.wasNeverMoved`). Saves, setup, and token renewal then go on in the
+  file, with one warning per process, and each of them tries to move the secrets
   again.
 
-ZenCRON is built by `zen --setup` (the **Scheduled prompts (ZenCRON)** section), not
-by the installers, and it is not in the release archives. The setup flow uses
-the ZenCODE source checkout of the optional features, syncs `Sources/ZenCRON`
-to `<support directory>/zencron/package` (keeping the `.build` directory there,
-so builds are incremental), runs `swift build -c release --product ZenCRON`,
-and installs the binary as it was built, without sudo, at
-`<support directory>/bin/ZenCRON`. The replacement rule depends on the platform:
+Otherwise a vault that is unavailable, refuses the program, or fails stops the
+operation. Secrets that were moved to the store never go back to the file.
 
-| Platform | Installed ZenCRON has the same version as the build | Installed ZenCRON is missing, unreadable, or of another version |
-| --- | --- | --- |
-| macOS | kept, so the permissions granted to it stay valid | installed |
-| Linux | replaced | installed |
+**Persisted schema.** `settings.json` stays at version 15 and gets the optional
+key `secretsGeneration`, which is not a secret:
 
-On Linux the Swift runtime is linked dynamically to the toolchain, so a ZenCRON
-built with a previous toolchain may stop starting after a toolchain change; it
-is built again from `zen --setup`. The section stores nothing in `settings.json`, and
-no persisted format changes.
+- `<configuration id>.<generation id>` names the generation of the store that is
+  in force;
+- `file` means that the secrets of the file are the only ones, whatever the
+  store holds (a backup import writes it);
+- no key means that the file was written without a store, while the store did
+  not take its secrets, or by something that does not know the store.
 
-`/cron add` requires an installed ZenCRON that answers `--zencron-version`
-with a single `ZenCRON <number>` line, on every platform, and refuses before it
-reads or writes the crontab otherwise. Lines written before ZenCRON existed keep
-a bare `zen`; they remain valid, but on macOS their permissions still belong to
-`zen`. The CI job `zencron-package` tests and builds the package on Linux, the
-job `macos` does the same on macOS, and both check its `--zencron-version`
-output. The installers and the release archives are unchanged.
+The stored block holds the generations, the oldest first:
+
+```json
+{"version":1,"generations":[{"id":"<configuration>.<generation>","secrets":{}}]}
+```
+
+`secrets` keeps the keys and the shape of `settings.json`, plus
+`providerBaseURLs`, the base URLs that hold a password, by provider. A block of
+another version is refused.
+
+**Order of the writes.**
+
+1. The new generation joins the one in force in the store, and is read back.
+2. The `settings.json` that names it replaces the previous file. This rename is
+   the commit point.
+3. The previous generation leaves the store.
+
+Whoever stops in between, or puts the previous file back, is on the previous
+generation again. So the journal of a setup restores the secrets by restoring the
+file, and does not contain them; it does only while the secrets stay in the file.
+A change of secrets alone, such as the renewal of a token, replaces the
+generation in force with one write.
+
+**Reading.** The secrets of a file that names no generation are the newer ones,
+for example after an earlier `zen`, a backup, or the user wrote it: they win,
+the store gives what the file lacks, and they move to the store before anything
+else is written, unless the store does not take them. A file that names a
+generation that is gone gets the ones of the same configuration. For such a file,
+a store that holds nothing, or holds another configuration, is an error: two
+configurations are never mixed. Results are cached per `settings.json` until the
+file or the store changes.
+
+**Startup.** `AgentSettingsManifestStore.prepareSecrets(operatorIsPresent:warningSink:)`
+is the first thing a process does with the settings, before
+`AgentProviderKeyMigration`. It moves the secrets that are still in the file.
+Only with an operator may the system open a window, for example to ask for the
+keychain password after an update of a `zen` signed ad hoc. A store that does
+not take the secrets of the file is a warning, once per process: the file keeps
+them, and the next start or save tries again.
+Secrets that cannot be read throw. `zen` calls it for every mode, `--setup`, and
+`--ui`, with an operator only in an interactive terminal for the TUI, setup, and
+`--ui`; ACP goes on after an error and reports it as `auth_required`. The macOS
+app calls it in `ZenAppRuntime.readLaunchConfiguration`, with an operator.
+`--help`, `--version`, `--doctor`, and `--install-features` do not call it.
+
+**Errors.** `AgentSettingsSecretsError` is public. It is never the error of a
+missing or invalid `settings.json`.
+
+| Case | Meaning |
+| --- | --- |
+| `unavailable` | The store does not give the secrets now, or to this program, or fails without saying that they are lost. |
+| `unreadable` | Nobody can read them any more: they are gone, damaged, or of another computer or configuration. |
+| `undecryptable` | Linux: the key of the system is missing, or the security chip refuses, as after a change of Secure Boot. Putting that back makes them readable again. |
+| `notSaved` | The store did not take them. |
+
+`systemd-creds` prints the same message for every error of the system. So after a
+failed decryption `SystemdSecretVault` makes the same request with
+`/usr/bin/varlinkctl`, which tells the errno: `ENOENT` and `EPERM` mean
+`undecryptable`. With another errno, without `varlinkctl`, or in the first 3
+minutes after the computer starts, the error stays `unavailable`.
+
+Only for `unreadable` and `undecryptable` does `zen --setup` offer to start over
+without the secrets (default No), also when there is no `settings.json`; for
+`undecryptable` it first says how to recover them. **Reset configuration**
+deletes such secrets too. When a later step fails, the files come back but those
+secrets do not, and the error says so. When the store cannot be read for another
+reason, such as a locked keychain, the reset changes nothing.
+
+**Token renewal.** `SubscriptionCredentialRenewal` asks the server only when the
+settings can be read and the new token saved: the store has just taken a write,
+or the secrets are still in the file. New credentials that still cannot be saved
+stay in memory, with a visible error, and are saved before anything else is
+requested for that account.
+
+**Backups.** The archive holds a complete `settings.json`, built in a
+`.zencode-import-settings-<UUID>` directory inside the support directory, and
+never `settings.json.secrets`. An export that cannot read the secrets fails. An
+import marks the new file with `secretsGeneration: "file"` when the store of this
+computer holds secrets or cannot be asked.
+
+### Secrets in tool results
+
+`ToolOutputSecretFilter` (`Tools/SecretFilter`) holds, for the whole process, the
+secrets of the settings and the keys and tokens of the environment variables in
+`ToolOutputSecretFilter.environmentKeys`. `DirectToolExecutor` applies it to
+every result it builds (output, error text, and verification), before
+truncation. `DirectExecJobTranscript` applies it to each poll and to the output
+of the ACP terminals. While a job runs, a possible beginning of a secret at the
+end of the output, of 8 bytes or more, waits for the next read. When the start
+of a transcript was dropped, the first bytes that are left are not shown either:
+they could be the end of a secret. `ToolOutputSecretMatcher` replaces the exact
+values of at least 12 bytes, and their JSON, percent, and Base64 forms, with
+`[redacted by ZenCODE]`. A new kind of secret in the manifest must be added to
+`AgentSettingsManifest.toolOutputSecrets`, and a new environment variable that
+holds one to `environmentKeys`. The limits are in
+[security.md](security.md#secrets-in-tool-results).
+
+## macOS Code Signing
+
+`zen` and `ZenCODE.app` are signed with a local, self-signed identity, so that the
+Keychain and the privacy permissions (TCC) recognize each version as the same
+program. `ZenCodeSigning` (`Support/App`) declares the identifiers, the
+entitlements, and the usage descriptions.
+
+- `Scripts/signing-support.sh` creates the certificate
+  `ZenCODE Local Code Signing` in the login keychain or in
+  `ZENCODE_SIGNING_KEYCHAIN`, and chooses it by its SHA-1, since any program can
+  create one with the same name. The private key cannot be exported and no
+  program is trusted to use it, so macOS asks to confirm every signature. Never
+  import it with `-T <program>`, and never call
+  `security set-key-partition-list` on it.
+- `Scripts/install.sh` first checks the directory of the `zen` it installs, and
+  every directory above it, both as the path names them and as links such as
+  `/var` and `/tmp` resolve them. When the user owns or can write one of them,
+  `zen` is signed ad hoc: no certificate is used or created.
+- Otherwise an existing certificate is used again only when it signed the
+  installed `zen` and the user neither owns nor can write that file. Else a new
+  one is created. The other certificates with that name are listed, never
+  deleted.
+- `Scripts/install.sh` links an `Info.plist` into `zen`
+  (`Scripts/GenerateZenSigningFiles.swift` writes it) and signs it with the
+  identifier `zen`, the hardened runtime, and the entitlements. The designated
+  requirement names the identifier and the certificate. In CI, as root, over SSH,
+  outside a graphical session, or without an answer within 180 seconds, `zen` is
+  signed ad hoc.
+- `zen --ui` signs the app with the certificate of the running `zen`, read from
+  the signature the kernel holds for the process, never from a file.
+- The entitlements allow the microphone, calendars, contacts, and Apple events,
+  and disable library validation for the DS4 engine. Never add
+  `com.apple.security.cs.allow-dyld-environment-variables` or
+  `com.apple.security.get-task-allow`.
+- Do not change the identifier `zen`: it is part of the requirement and names the
+  `UserDefaults` domain of the trusted folders.
+
+## Scheduled Runs in the Login Session
+
+cron runs its jobs outside the login session of the user. There the login
+keychain is locked, and macOS cannot ask for a privacy permission. So on macOS a
+`zen` that cron started has launchd start it again in the session, and waits.
+
+- **When.** `ZenCronSession.isNeeded`: a run with `/usr/sbin/cron` among its
+  ancestors that nobody types in, that is a headless run, `--telegram`, `--acp`,
+  or the chat without a terminal, which reads a pipe or a file. `ZenCODEMain`
+  checks it before it reads the secrets or the settings. A run from a terminal,
+  SSH, launchd, `/cron run`, or a script that cron did not start runs where it
+  is, and so does the chat in a terminal. `--setup` and `--ui` never move.
+- **How.** The `zen` of cron (`ZenCronSession.run`) creates a job directory in
+  the temporary directory of the user and a Unix socket, and starts a launchd job
+  in `gui/<uid>` with `launchctl bootstrap`. That job is
+  `zen --cron-session <socket>` (`ZenCronSessionHost`, internal and not listed by
+  `--help`), which reads no settings and starts only its own executable. The
+  arguments, the environment, the working directory, and the standard streams go
+  through the socket, so none of them is in the launchd job or in a file.
+- **End.** The first `zen` ends with the same exit status or signal as the run,
+  and forwards `SIGTERM`, `SIGINT`, `SIGHUP`, and `SIGQUIT`. The job is removed
+  when the run ends. If the `zen` of cron is killed, the host stops the run and
+  removes the job. If both are killed, launchd ends the processes of the job, and
+  the next run that cron starts removes what is left.
+- **No session.** Without a login session the run fails with
+  `ZenCronSessionError.noSession`.
+- **Permissions.** macOS holds the host responsible for them, and records them
+  for the path of the `zen` that cron ran.
+- **Crontab.** `/cron add` writes `zen`, which cron finds on the `PATH` of the
+  block. `RetiredZenCRON` converts the lines that run ZenCRON when `/cron` or
+  `zen --setup` reads the crontab. It changes only the executable, and leaves the
+  block where it is. **Clean support directory** deletes `<support>/bin/ZenCRON`
+  and `<support>/zencron` once no crontab line names ZenCRON.
+
+On Linux cron runs `zen` directly.
 
 ## Provider Boundary
 
@@ -2563,6 +2738,15 @@ guide is [ds4.md](ds4.md).
    the rounds, and `RemoteGenerationClient+DS4Checkpoint.swift` saves and restores
    KV checkpoints. No runtime control changes the engine of a running session:
    its options come from the model's runtime and apply when the engine opens.
+7. **Load trust.** `DS4EngineTrust` is the only place that calls `dlopen` on an
+   engine. On macOS a `zen` signed with a certificate loads only a library
+   signed with the same certificate and the identifier `zencode-ds4-engine`: it
+   checks a private copy of the file, and dyld loads that copy. A `zen` signed
+   ad hoc, and Linux, load any library. A `zen` whose signature cannot be
+   established, such as one signed with an Apple certificate, loads none.
+   `DS4EngineBuilder` signs what it builds, and setup offers to sign an engine
+   built before (default No). See
+   [macOS Code Signing](#macos-code-signing).
 
 ### Identity rules
 
@@ -2649,10 +2833,14 @@ with its session. It is not part of snapshots or task checkpoints. See
 cooperative writes and destructive reset of application-support manifests.
 Setup captures a read-only compare-and-swap baseline, validates the final
 `settings.json`/`agents.json` pair, and commits it under one lock with a
-restrictive recovery journal. Transactional publish/delete steps synchronize the
-parent directory so journal, manifests, and cleanup retain their ordering across
-system crashes. The journal is rollback-first: successful unlink is the commit
-point, while any earlier interruption restores the original generation.
+restrictive recovery journal. For the settings the baseline compares what they
+hold, their secrets included, rather than the bytes of `settings.json`, so that
+moving the secrets to the store meanwhile is no concurrent change; it compares
+the bytes when it could not load them. Transactional publish/delete steps
+synchronize the parent directory so journal, manifests, and cleanup retain their
+ordering across system crashes. The journal is rollback-first: successful unlink
+is the commit point, while any earlier interruption restores the original
+generation.
 Delegation loads the pair under that same lock and completes such recovery
 before routing. Individual
 files continue to use `SensitiveFilePermissions` for symlink rejection, `0600`
@@ -2791,8 +2979,7 @@ editor also runs (the terminal offers the terminal-only arguments too).
 | `Sources/ZenCODERuntime/Memory/Engine` | Internal memory implementation area within the `ZenCODERuntime` target; it is not a separate Foundation-only module or public product. It is an MIT-licensed independent Swift implementation of the memory architecture of `1jehuang/jcode`, attributed in `THIRD_PARTY_NOTICES.md`. It owns the memory graph, typed edges, lexical retrieval through a pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; its batch `search(queries:…)` requirement has a default implementation that searches query by query, and the BM25 index implements it by building the corpus once per retrieval through the transient `MemoryLexicalCorpus`, whose per-entry tokenizations are kept by the bounded in-process `MemoryTokenizationCache`), optional semantic retrieval through a pluggable `EmbeddingProvider` (normalised score fusion by default, reciprocal-rank fusion selectable, applied only when one is present), a breadth-first cascade with depth decay (available but off by default: `maxDepth` 0), the confidence lifecycle, persistence (the graph JSON plus, from graph version 4, a binary vectors file with binary16 components bound to their entries by an FNV-1a fingerprint; an entry may record its `author`, the `name` of the profile that wrote it, which alone decides the profiles that see it, see [memory.md](memory.md#ownership)), and embedding provider protocols. The graph, BM25 path, default selectors, and persistence — including the hand-written binary16 conversion and the fingerprint — remain dependency-free; the opt-in OpenAI-compatible embedding adapter and ZenCODE diagnostic seams live in the same implementation-private target and are not installed when a store opens. Retrieval is also pluggable end to end through a `MemoryQueryAnalyzer` (default `DirectMemoryQueryAnalyzer`, which uses the prompt verbatim as the query), a `MemorySelector` (default `TopScoreMemorySelector`) and a `MemoryContextFormatter` (default `BulletMemoryContextFormatter`); every default is dependency-free and makes no network call. The engine additionally exposes `context(for:)` (a ready-to-inject memory block); opening a product store never installs a network-backed component or makes a generation request. `ZenCODERuntime` wires automatic recall through its `MemoryTurnCoordinator`: it calls the store's `context(for:scope:)` inline before every turn and is on by default over the dependency-free BM25 path (no second LLM call — the formatted block rides the turn's own outgoing request). Durable entries are read and written explicitly by the main model through the five `memory.*` tools (`memory.read` / `memory.search` / `memory.write` / `memory.update` / `memory.archive`), guided by the memory section of the system prompt (`MemoryService.toolUsagePromptSection(readOnly:)`). The `MemoryVerifier` protocol is deprecated in favour of `MemorySelector`. This source area is implementation-private within `ZenCODERuntime`, not a separate SwiftPM target or public library product. |
 | `Sources/ZenPackageMetadata` | The generated bundled-feature catalog (`ZenBundledFeatureCatalog.swift` and `feature-catalog.json`) and its renderer, shared by `Scripts/GenerateFeatureCatalog.swift` and `feature.promote`. It is the only place of the root package where features are named, and it is not a public product. |
 | `Sources/Features/<Feature>` | A self-contained optional SwiftPM package with its own `Package.swift`, `Sources/`, and `feature-distribution.json`, which declares its catalog record and what it asks of the host. Most have no test target; `ConfluenceTools`, `GitTools`, `MacosTools`, `SwiftTools`, and `XcodeTools` declare package-local ones, which carry the tests of their own rules. It is outside the root graph; keep the entry point thin and place implementation in feature-owned support or library targets. The marker `// zencode:package-path` must immediately precede the root `.package(name: "ZenCODE", path: "../../..")` dependency so installation can rewrite only that path. |
-| `Sources/ZenCRON` | The standalone SwiftPM package of the `ZenCRON` executable, the host that cron runs for scheduled prompts (see [ZenCRON Host](#zencron-host)): `Package.swift`, the `ZenCRON` executable target with a single `main.swift`, and the package-local `ZenCRONTests` target. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature: it has no catalog entry and no manifest, and it is not a composition root. It has no dependencies, and it depends on none of `zen`, `ZenCODECore`, `ZenCODERuntime`, and the other targets, nor do they depend on it. `ZenCODERuntime` knows it only through its installed path, its name, and its `--zencron-version` output (`Support/Scheduling/ZenCRONInstallation*.swift`); the one thing the two share is the `PATH` search rule of `ZenCronJobCommand.locateZen(onPath:)`, which ZenCRON repeats and which changes together with it. |
-| `Sources/ZenApp` | The standalone SwiftPM package of the ZenCODE macOS app (package `ZenApp`, product `ZenCODE`, executable target `ZenCODEApp`, plus one library product per library target, which exists only so that Xcode creates the schemes the SwiftUI previews need; see [ZenCODE for macOS](app.md)): a native SwiftUI app for macOS 26 (Liquid Glass, in the colors of the terminal UI) that replicates the terminal chat. It is a host app of the public Chat API (see [Embedding ZenCODECore in a Host App](embedding.md)) and its own composition root, `ZenAppRuntime`: one `ChatSessionHost` over the production runner for the sessions of the window, and `ZenWorkspaceWindow` holding the sessions of the app's one window (a single `Window` scene, with no tabs), possibly of different project folders, one slot per session, each on a dedicated runner (`usesDedicatedRunner`, a sibling of the host's runner), so that every session changes its model, agent, thinking level, tools, and skills without interrupting the others, and `/models` and `/think` change only their session (`persistsModelSelections: false`); the Full Access mode stays app-wide, set on every runner. Each slot also brings a `SessionToolHost` of its session (`ChatSlotDescriptor.sessionToolHost`, run by its `ZenSessionGuide`), so a session whose tool selection has `sessions` guides other sessions of the window (see [Session Tools](#session-tools)). Live voice is one `VoiceModeSession` for the app (see *Live voice* under the Compatibility Contract). The package has `Package.swift`, the library targets `ZenAppTheme` (the terminal palette as SwiftUI colors, read from the shared `XTermPalette`), `ZenAppMarkdown` (the Markdown renderer on swift-markdown, with code highlighting, diffs, and tables), `ZenAppSession` (the composition and the window model, without SwiftUI; `ZenProjectRegistry`, which keeps the projects the app knows and their saved sessions, from the `paths` of each `<support>/projects/<project key>/project.json`, which it writes, and the `workspacePath` of each `agents.json`, and which takes a removed project out of those files; and `ZenWorktreeClosure`, which closes a worktree: the one of a `--worktree` launch before the app quits, any other once its last session closed), `ZenAppTranscript` (the conversation views), `ZenAppControls` (composer, status bar, consent sheet, and menus), and the `ZenCODEApp` executable target (the app shell, with the Worktree window that asks how to close a worktree, and the opening of the folders macOS hands to the running app). It has no test target: the CI job `macos` builds it with `swift build --package-path Sources/ZenApp`. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature. It consumes only the public products `ZenCODECore` and `ToolCore` of the root package, through the path dependency `path: "../.."`, and swift-markdown, which the root graph already resolves; the root graph and `zen` never depend on it, and root commands do not build it. On macOS only, `zen --ui` builds the package in release mode from the source checkout (the one `zen` was built from, else the installer copy in `<support>/source`) into `<support>/app` (SwiftPM scratch path `app/build`, installed executable and resource bundles in `app/current`, rebuilt when the build stamp of the running `zen` changes). It then keeps a self-contained, ad hoc signed copy of `app/current` as `/Applications/ZenCODE.app` (bundle identifier `com.zencode.app`, `LSMultipleInstancesProhibited`, icon written by the app itself with `ZenCODE --write-app-icon PATH`, and the build stamp in its `Info.plist`, so it is renewed when missing or of another build; a bundle with another identifier is never replaced) and opens it through LaunchServices (`ZenAppWorkspaceLauncher`): an app that is not running is started with the forwarded options, the workspace, and the terminal's environment, while a running one is handed the workspace folder, which reaches `ZenAppDelegate.application(_:open:)`. When the bundle cannot be used (a support directory other than `~/.zencode`, or a bundle that cannot be added or replaced), `zen` starts `app/current/ZenCODE` as a detached process instead (`ZenAppProcessLauncher`), one instance per run. The install lock covers the build, the install, and the opening. The app run from its bundle sends its output to `<support>/app/ZenCODE.log` and, opened without `--working-directory`, shows its projects and opens no session. The root package knows the app only by its package path, its product name, its bundle identifier, and its install and log locations (`Support/App`, compiled only on macOS), as it knows ZenCRON, so the root graph still has no build dependency on it. Inside the package, `ZenAppTheme` depends on no other target of the package (only on `ZenCODECore`, for `XTermPalette`), `ZenAppMarkdown`, `ZenAppTranscript`, and `ZenAppControls` depend on `ZenAppTheme`, `ZenAppSession` on no other target of the package, and only `ZenCODEApp` depends on all of them. |
+| `Sources/ZenApp` | The standalone SwiftPM package of the ZenCODE macOS app (package `ZenApp`, product `ZenCODE`, executable target `ZenCODEApp`, plus one library product per library target, which exists only so that Xcode creates the schemes the SwiftUI previews need; see [ZenCODE for macOS](app.md)): a native SwiftUI app for macOS 26 (Liquid Glass, in the colors of the terminal UI) that replicates the terminal chat. It is a host app of the public Chat API (see [Embedding ZenCODECore in a Host App](embedding.md)) and its own composition root, `ZenAppRuntime`: one `ChatSessionHost` over the production runner for the sessions of the window, and `ZenWorkspaceWindow` holding the sessions of the app's one window (a single `Window` scene, with no tabs), possibly of different project folders, one slot per session, each on a dedicated runner (`usesDedicatedRunner`, a sibling of the host's runner), so that every session changes its model, agent, thinking level, tools, and skills without interrupting the others, and `/models` and `/think` change only their session (`persistsModelSelections: false`); the Full Access mode stays app-wide, set on every runner. Each slot also brings a `SessionToolHost` of its session (`ChatSlotDescriptor.sessionToolHost`, run by its `ZenSessionGuide`), so a session whose tool selection has `sessions` guides other sessions of the window (see [Session Tools](#session-tools)). Live voice is one `VoiceModeSession` for the app (see *Live voice* under the Compatibility Contract). The package has `Package.swift`, the library targets `ZenAppTheme` (the terminal palette as SwiftUI colors, read from the shared `XTermPalette`), `ZenAppMarkdown` (the Markdown renderer on swift-markdown, with code highlighting, diffs, and tables), `ZenAppSession` (the composition and the window model, without SwiftUI; `ZenProjectRegistry`, which keeps the projects the app knows and their saved sessions, from the `paths` of each `<support>/projects/<project key>/project.json`, which it writes, and the `workspacePath` of each `agents.json`, and which takes a removed project out of those files; and `ZenWorktreeClosure`, which closes a worktree: the one of a `--worktree` launch before the app quits, any other once its last session closed), `ZenAppTranscript` (the conversation views), `ZenAppControls` (composer, status bar, consent sheet, and menus), and the `ZenCODEApp` executable target (the app shell, with the Worktree window that asks how to close a worktree, and the opening of the folders macOS hands to the running app). It has no test target: the CI job `macos` builds it with `swift build --package-path Sources/ZenApp`. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature. It consumes only the public products `ZenCODECore` and `ToolCore` of the root package, through the path dependency `path: "../.."`, and swift-markdown, which the root graph already resolves; the root graph and `zen` never depend on it, and root commands do not build it. On macOS only, `zen --ui` builds the package in release mode from the source checkout (the one `zen` was built from, else the installer copy in `<support>/source`) into `<support>/app` (SwiftPM scratch path `app/build`, installed executable and resource bundles in `app/current`, rebuilt when the build stamp of the running `zen` changes). It then keeps a self-contained, ad hoc signed copy of `app/current` as `/Applications/ZenCODE.app` (bundle identifier `com.zencode.app`, `LSMultipleInstancesProhibited`, icon written by the app itself with `ZenCODE --write-app-icon PATH`, and the build stamp in its `Info.plist`, so it is renewed when missing or of another build; a bundle with another identifier is never replaced) and opens it through LaunchServices (`ZenAppWorkspaceLauncher`): an app that is not running is started with the forwarded options, the workspace, and the terminal's environment, while a running one is handed the workspace folder, which reaches `ZenAppDelegate.application(_:open:)`. When the bundle cannot be used (a support directory other than `~/.zencode`, or a bundle that cannot be added or replaced), `zen` starts `app/current/ZenCODE` as a detached process instead (`ZenAppProcessLauncher`), one instance per run. The install lock covers the build, the install, and the opening. The app run from its bundle sends its output to `<support>/app/ZenCODE.log` and, opened without `--working-directory`, shows its projects and opens no session. The root package knows the app only by its package path, its product name, its bundle identifier, and its install and log locations (`Support/App`, compiled only on macOS), so the root graph still has no build dependency on it. Inside the package, `ZenAppTheme` depends on no other target of the package (only on `ZenCODECore`, for `XTermPalette`), `ZenAppMarkdown`, `ZenAppTranscript`, and `ZenAppControls` depend on `ZenAppTheme`, `ZenAppSession` on no other target of the package, and only `ZenCODEApp` depends on all of them. |
 | `Sources/ZenCODERuntime` | The shared runtime, target and library product `ZenCODERuntime`. Runtime domains: `Agent`, `Remote`, `Tools`, `Features`, `Context`, `Memory`, `FileChanges`, `Chat`, `Local`, `Models`, `Presentation`, `Runtime` (`Configuration`, `IO`, `SessionLink`, `Sessions`), `Skills`, `Telegram`, `Voice`, and `Support`, plus `Resources` (the DS4 shim sources, excluded from the target). It depends on no file of `ZenCODECore`: the terminal UI, setup, ACP, and `Runtime/Launcher` are never reached from it. The live models have a client in `Remote/Realtime` and a link, a controller and audio devices in `Voice/Realtime` and `Voice/Mode` (see *Live voice* under the Compatibility Contract). `Runtime/SessionLink` is the local channel between two `zen` processes (see [Session Tools](#session-tools)). The `Memory` domain is an async facade over the internal `Memory/Engine` implementation: `MemoryGraphLocation`, `MemoryGraphStore`, `MemoryService`, and the automatic-recall pipeline (`MemoryTurnCoordinator`, `MemoryTurnContext`, `MemoryAutomationSettings`). `MemoryService+Documents.swift` is removed. ZenCODERuntime exposes its own public DTOs (re-exported by ZenCODECore) (`MemoryEntry`, `MemoryScope`, `MemoryCategory` under `Models`) that preserve the 1.1.x contract (`id: UUID`, `Hashable`, journal-shaped scope); the internal engine implementation keeps its graph types hidden behind the facade. |
 | `Sources/ZenCODECore` | Target and library product `ZenCODECore`: the terminal UI (`TUI`), the interactive setup (`Setup`), ACP, the CLI composition (`Runtime/Launcher`), and `ChannelCommands`, the terminal commands a channel without a terminal runs on the session controller and its interaction host (`ChannelFeatureCommand`, which the macOS app runs for `/feature` over the terminal's feature renderers and prompts, and `ChannelCronCommand`, which it runs for `/cron` over the terminal's crontab parsing, validations, and reports; and `ChannelCommandCompletion`, the completion of slash commands, their arguments, and live mentions, which the terminal's prompt editor and the app's composer both project into their own suggestion rows), over `ZenCODERuntime`, which it depends on and re-exports (`ZenCODERuntimeReexport.swift`), so its importers see the whole public API of the runtime unchanged. Every file that uses the runtime imports `ZenCODERuntime` explicitly; the runtime symbols these areas use are `package`. |
 | `Sources/ZenCODERuntime/Tools/Direct/SubAgents` | Delegated-agent lifecycle and dispatch. `agent.create` requires an explicit configured profile and normally derives the child tool grant from that profile. Every session delegates by profile name, and the `profile` must be associated with the delegator's own project wherever the item works; model-authored creation arguments and task metadata cannot add, remove, or replace profile tools. An optional `workingDirectory` (an existing directory equal to or inside the coordinator's) sets the directory the child works in; files, shell, git, project memory, and project-agent association follow it. When the resolved child profile is the same as the coordinator profile, the child inherits the coordinator's effective session allowlist so session-local additions and removals are preserved; only child-intrinsic skills, collaboration, and applicable task-reporting tools are added, with the profile's `readOnly` core-tool policy reapplied. Different profiles (including Reviewer and Planner) retain their own grant boundaries. Model bindings are optional: a profile without bindings inherits the main session's selected model and provider when `model` is omitted; profiles with bindings still require an explicitly authorized model reference. The one exception to the rule that model-authored arguments never change the tools of a session is the exposure of a Builder's feature: a sub-agent with the `builder` role carries a *Delegated feature development* section in its system prompt (`DirectSubAgentRuntime.delegatedFeatureDevelopmentSection`) and the ID of the session that called `agent.create` (`delegatingSessionID`) in its tool execution identity, both set by the runtime and never read from the arguments; `DirectToolExecutor+FeatureExposure.swift` lets a child with the coordinator's own profile (under a restricted grant) read the exposures of the delegating session by feature ID, so it sees the feature without names added to its allowlist and a revocation reaches it at its next call, and appends each new exposure once to an `agent.*` result of the delegating session; for a delegated Builder, `feature.scaffold`, `feature.build`, `feature.install`, and `feature.enable` also refuse a feature whose tool names, aliases, or prefixes start with the namespace of a core tool or collide with another loaded feature, and a reload drops the exposure of a feature whose loaded routing no longer passes that check, which is a check on the ordinary path and not a sandbox (see *Session exposure of Builder features* under the Compatibility Contract). A child cannot create sub-agents: it borrows only the `agent.list`, `agent.get`, and `agent.message` surface of its parent, and a delegated executor (`DirectToolExecutor.isDelegatedExecutor`: its execution context is a sub-agent's, or it borrows the parent's `agent.*` executor) neither lists nor runs `agent.create`, `agent.wait`, `agent.close`, `tasks.create`, `tasks.retry`, or `tasks.cancel` (`delegatedSurfaceOwnerToolNames`), whatever its grant, even an unrestricted (`nil`) or pattern one; a call fails with `toolNotAllowed` at the `coreCoordinationGrant` dispatch step, before the borrowed dispatch can answer. A child with no task also gets no `tasks.list`, `tasks.get`, or `tasks.update`, and its system prompt carries no *Task workflow policy*. The filter lives in `DirectToolExecutor+Descriptors.swift` and `DirectToolExecutor+Execution.swift`, not in `SubAgentToolGrant`; a root session is unchanged. A delegated executor does not have the `sessions.*` tools either (see [Session Tools](#session-tools)). `createAgents` also registers the `<agent id>_session` session of a child with no task in `SessionTaskOrchestrator` (`registerDelegatedSession`; in memory only, never in a checkpoint) from creation until close, interrupt, cancellation, or shutdown (not failure, since the backend can be reactivated), and `requireRootAccess` and the task operations refuse every task-graph or task-lifecycle mutation from it with `permissionDenied`, so it cannot open a private task graph; the orchestrator resolves no task graph for that session (it is not mapped to its root session), and its executor offers it no `tasks.*` tool anyway. |
@@ -2802,7 +2989,7 @@ editor also runs (the terminal offers the terminal-only arguments too).
 | `Sources/ZenCODERuntime/Chat` | Channel-neutral chat-session layer consumed by `TUI`, ACP, the headless runner and the Telegram runner in `Runtime/Launcher`, and a host app through its public API (see [Embedding ZenCODECore in a Host App](embedding.md)); the headless runner composes its session configuration and prompt skills from a controller and does not instantiate `TerminalChat`. The layer contains no terminal, ACP, or JSONL types: the layout helpers that `Chat/Channels/Telegram` reads live with the runtime in `Presentation/Terminal` (see the note on the Telegram channel in the `Sources/ZenCODECore/TUI` row). `ChatSessionController` (one per session, isolated to the `ChatSessionActor` global actor) runs the turn pipeline: the purpose-specific coordinator tools from the single `ChatTurnPurpose` table, `/plan` finalization and `/goal` continuation, the bounded session transcript, file-change tracking (`TurnFileChangeCoordinator`, `SessionFileArtifactHistory`), and the mapping of runtime events onto a `ChatSessionPresenter`, which a channel may bind to one request (ACP prompts). `ChatSessionStateStore` keeps the transient command state and the turn fence under one lock, so a channel in another isolation domain can check its own fences and update that state in one synchronous step, and `cancelActiveTurn` fences a turn that is still unwinding. The controller also owns the session operations (`ChatSessionController+Sessions.swift`: new, save, save under a name, list, delete, compact, and the save of the DS4 engine checkpoint; `+SessionRestore.swift`: load, restore from a checkpoint, and the restore of the DS4 engine checkpoint) and the selections (`+ModelSelection.swift`: initial model and model; `+ThinkingSelection.swift`: thinking level; `+AgentSelection.swift`: agent and the project's agents; `+ToolSelection.swift`: tools; `+SkillSelection.swift`: skills with install and uninstall; `+SessionRecreation.swift`: the runtime session recreated for the selection; `+WorkspaceAccess.swift`: the workspace-folder access request that follows an agent or tool selection; `+Selection.swift` keeps the session state and the steps that apply the selection to the runtime session), and composes the session configuration and system prompt from them (`+Composition.swift`). `+RealtimeVoice.swift` attaches the live voice link of a live model and presents its voice turns as chat turns, with their transcript, artifacts, file-change summary and plan progress (see *Live voice* under the Compatibility Contract). The startup offer of the task graphs that earlier sessions left incomplete is one shared flow, `ChatSessionController.offerResumableTaskGraphs(choiceHost:)` (`+ResumeTaskGraph.swift`), used by the terminal, Telegram, ACP (with a session-scoped `elicitation/create` form only when the client advertises `elicitation.form`), and the macOS app: it lists the resumable graphs of the project without those of its own session and of the sessions another slot of the host runs (`ChatSessionHost.liveSessionIDs()`), asks for the resume, the deletion, or a fresh start through the `ChatInteractionHost` menus, moves the chosen graph into the controller's session with `ChatSessionManagementRuntime.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` (the session keeps its id), and returns its notices for the channel to present when it is ready (`presentSessionNotices(_:)`). A channel without a multiple-choice menu deletes every listed graph. A channel gives it a `ChatSessionEnvironment`, the immutable launch facts read once from `AgentConfiguration` (hosted models and agent profiles, explicit and launch model, launch agent, tool-round and output limits, app mode, initial skills, feature runtime), so Chat never reads environment variables, the current directory, or the terminal. The operations run on `ChatSessionManagementRuntime`, the wider runtime contract that `AgentCoreSessionRunner` implements (session create, restore, reset, rebuild, and compaction, model preload, live voice attachment, prompt-skill selection, DS4 checkpoints, task graphs, tool descriptors) next to the turn-only `ChatSessionRuntime`. A `choose…` operation asks the host for a menu and, without the matching capability, returns the non-interactive output of its command instead; a `select…` operation applies a choice. Results reach the channel as `ChatSessionNotice` values, through `ChatSessionPresenter.presentSessionNotice` as they happen or in the `ChatSelectionOutcome` and `ChatSessionOperationOutcome` that an operation returns, and `ChatSessionNoticeText` is the exact text the terminal writes for each; the selection and the saved-session link (`ChatSessionState`) are mirrored to the channel through `presentSessionStateChanged`. A channel's own steps between the runtime steps of an operation (status bar, panel suggestions, response-language lock) and the response-language section of its prompt go through the weakly held `ChatSessionChannelHooks`, whose steps of a session replacement and of a compaction are one `incarnationDidChange(reason:)` with a `ChatIncarnationChange`. `ChatModelCatalog` (`Chat/Models`) lists, searches, and validates the models, resolves the thinking level and the default model, and saves a choice as the global default unless the channel supplies `hostedModels`; the terminal and ACP share it, while ACP keeps its epochs, fences, reconfiguration with rollback, and prompt composition. `ChatInteractionHost` declares `ChatChannelCapabilities` (tool consent, serial consent dialogs, single choice, multiple choice, focused multiple choice, text input, live file artifacts, external open, attachment picker, client-owned approvals); its public additions are source-compatible, each with a default: `chooseManyWithFocus(…)` (default `nil`, returning a `ChatFocusedChoice` with the ticked items and the confirmed one), `requestWorkspaceAccess(_:)` (default grants, taking a `ChatWorkspaceAccessRequest`), `openExternal(_:)` (default throws, taking a `ChatOpenTarget`), `pickAttachment(startingAt:)` (default `nil`), `pickAttachments(startingAt:)` (default: the single file of `pickAttachment(startingAt:)`), and `ChatChoiceItem.group` and `isCurrent`. The terminal host declares menus, text input, external open, and the attachment picker only when stdin or `/dev/tty` is an interactive terminal, and the headless host offers nothing. `ChatToolConsentAuthorizer` is the single consent policy behind `LocalExecPermissionAuthorizer` and `ACPPermissionBroker`, and refuses gated tools with a diagnostic when the host offers no consent. The controller also resolves and runs the shared slash commands (`Chat/Commands`: `ChatCommandRegistry`, `ChatCommandFence`, `ChatPlanningCommandPolicy`; `handleCommandLine(_:context:)`) and owns the task-graph observer and the sub-agent refresh that publish the semantic overviews of `Chat/Contracts/ChatOverviewState.swift`; `Chat/Queue` holds the bounded prompt queue (`ChatPromptQueue`). `Chat/SessionTools` holds what the hosts of the `sessions.*` tools share (see [Session Tools](#session-tools)). `Chat/Channels/Telegram` holds the Telegram channel (`TelegramChannel`, its `TelegramChannelPresenter`, and `TelegramChannelRegistry`), which the slot owns and which implements the generic single and multiple choice menus of `ChatInteractionHost` as inline buttons, so the controller's menus show in the linked chat instead of answering with the non-interactive output of their command; the controller presents through the slot's `ChatSlotPresenter` and the observers (`ChatSessionObserver`, through the internal `ChatObservedPresenter` of `Chat/Contracts`). `Chat/Contracts/SharedChatMentionParser.swift` parses and sanitizes live `@mentions` for every channel, with the wording of its refusals in `SharedChatMentionParser+Messages.swift` (as `ChatSessionNoticeText+Channels.swift` holds the `/telegram` and prompt-queue texts that Telegram, the terminal, and the app show alike, each adding its own line ending), and `Chat/Contracts/SharedChatMessageLabel.swift` builds the route label of a live message for every channel that shows one (the terminal reader and the macOS app; the terminal's `sharedChatIncomingCardRoute` forwards to it). `Chat/Runtime` holds `ChatSessionRuntimeFactory`, which builds the session runner (`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:sessionToolHost:)`): the backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `Chat/Host` holds the session host, the container of the chat sessions of one process (see *The session host* under the Compatibility Contract): `ChatSessionHost`, the slots a channel opens (`ChatSlotDescriptor`, `ChatSlotIdentity`, `ChatSlotInteraction`, `ChatSlotID`), the incarnations they run (`ChatSessionIncarnation`, with their epochs), the prompt reservation (`ChatPromptReservation`, `ChatSessionOperationState`), the shell snapshot of the host (`ChatShellSnapshot`, `ChatShellTelegramState`, `ChatSessionHost+Shell.swift`), the Telegram router and dispatcher shared per host, and the sleep assertion; the task graphs stay with the runner's orchestrator. `Chat/State` holds the observable session state: `ChatSessionStateReducer`, a presenter that builds a `ChatSessionSnapshot` from one ordered log per session, and `ChatPendingRequestHost`, a host that publishes the operator interactions in that snapshot until the client resolves them (see the transient rule above), and that implements `pickAttachments(startingAt:)` by publishing `ChatPendingRequest.Kind.pickAttachments(startingAt:)`, resolved with `Answer.attachments(_:)`. The public API of the layer follows the semver rule of the Compatibility Contract; `ChatCommandFence`, `ChatPlanningCommandPolicy`, `ChatSessionStateStore`, and `ChatCommandState` are internal. Channels keep their transport, the rendering of the overviews, their own commands (the terminal's `/telegram`, `/voice`, `/feature`, `/cron`, `/exit`, and `/tools logs`, and ACP's `/telegram`), the handover of their slot to Telegram and back, voice, and the steps only they have (the terminal's status bar). |
 | `Sources/ZenCODECore/TUI` | Terminal-only state, input, rendering, and presentation. `TerminalChatRenderCoordinator` is the sole actor owner of stateful chat writes and streaming formatter/cursor state; the coordinator declaration itself keeps only actor state, initializers, and cursor topology, while cohesive implementation units live in same-domain extension files (streaming and write coalescing, transcript messages, tool-block lifecycle and row ownership, the live tool-call preview, overview arbitration, diagnostics/snapshot barriers, and low-level channel output). Its actor-confined overview arbitration, tool-block accounting, and per-channel/pending-write value state live in `TerminalChatRenderState` value types, while stateless text normalization lives in `TerminalChatTextFormatting`, `TerminalTranscriptRendering` and `TerminalTranscriptTextBlock` (`Chat/Presentation`) are the one rendering of the blocks of a transcript (the prompt band and the rule between turns, the `💬` mark and the Markdown of a response, the title, Markdown, and style of a reasoning block), shared by the coordinator, live and when it replays a restored session, and by the `/subagent` detail, which differ only in their `TerminalTranscriptSurface` (the scrollback or a panel of a given width; tool calls share `TerminalChat.toolPresentationRows`), `TerminalMarkdownStreamFormatter` owns incremental Markdown state, `TerminalToolCallPreviewFormatter` is the pure state machine that draws a file write or edit while its tool call streams (rows written as they arrive and repainted in color with a carriage return and the same cells, never with an erase sequence), and `TerminalWidth` centralizes cached terminal-width probes, on which `TerminalTextMetrics` builds the text and geometry measures (display width, physical rows, terminal columns); both live in `ZenCODERuntime` (`Presentation/Terminal`). Several pure helpers have moved out of the extensions of `TerminalChat` into namespace enums: `ToolArgumentReader`, `ToolLanguageHint` (with the public `TerminalChat.codeLanguageHint(forPath:)` as forwarder), `ToolMutationClassifier` and `ToolSnippetRenderer` for the source rows of a tool call (`Chat/Presentation`), `TerminalSubAgentOverviewLayout` for the sub-agent overview, and `TerminalTaskGraphLayout` for the task-graph Markdown. The Telegram channel reads four functions of these enums (`TerminalSubAgentOverviewLayout.statusRows`, `partialResponses`, and `markdownResponses`, and `TerminalTaskGraphLayout.markdown`), so they live in `ZenCODERuntime`, under `Presentation/Terminal`, with the terminal-text primitives they build on (`TerminalANSIText`, `TerminalStyle`, `TerminalMarkdownPalette`, `TerminalWidth`, and `TerminalTextMetrics`): the declaration of `TerminalSubAgentOverviewLayout` with its inline rows, its activity line at the inline density, and its responses, whose types (`TerminalSubAgentPartialResponse` and `TerminalSubAgentMarkdownResponse`) the coordinator names `TerminalChatRenderCoordinator.SubAgentPartialResponse` and `SubAgentMarkdownResponse`. `TUI/Chat/Tools` extends the layout with the rest of the section (densities, row budget, elision, physical rows, the canonical tool rows, and the rendered thinking paragraph; `TerminalChat` keeps publication and refresh). They produce terminal-styled rows (ANSI, indentation); the ANSI is stripped downstream: the channel strips the task graph and the response headings with `TerminalANSIText` (`TelegramChannelPresenter+Overviews.swift`), and the Telegram runtime strips the status rows (`TerminalTelegramTurnActivity.singleLine`, in `Telegram/Presentation/TerminalTelegramTurnActivity.swift`). `TerminalStatusBar` separately owns status and input-panel rendering state. `TerminalChat` is one slot of a `ChatSessionHost` (`ChatSlotIdentity.terminal`, `keepsSelectionOnNewSession: true`, and `publishesState` and `mirrorsRequests` only with `--session-link`; `TUI/Chat/SessionLink` then serves the calls of the linked `zen`, while without it `TUI/Chat/SessionTools` hosts the `sessions.*` tools of the interactive chat and `TUI/SessionTabs` opens their tabs, see [Session Tools](#session-tools)), opened in its `init` with its first session, and runs the controller of the slot's current incarnation (`chatSession`); it follows the slot through the host's incarnation observer when `/sessions new` or `/sessions load` replace the session, while the slot's Telegram channel follows the new controller by itself and its own per-session steps keep running in the channel hooks; the host is given by `ZenCODECommandLineRunner` or built over the runner the chat receives or creates, and ends the chat's session with `closeSession(in:)`. Shared runtime types must not be introduced here. Telegram runtime lives under `Telegram` and the channel of a slot under `Chat/Channels/Telegram`; in `TUI/Chat/Telegram`, `TerminalChat+Telegram.swift` holds the `/telegram` command, the notice sink, the status line, the dormant admission, the catch-up rendering, and the adoption of a turn still running from Telegram. |
 | `Sources/zen` | The executable composition root, command-line dispatch (`--setup` among the options, which runs the interactive setup and exits), the startup configuration gate that stops every mode except ACP when the configuration is missing or invalid, optional-feature installer CLI, and, on macOS only, the `--ui` launcher of the macOS app: `ZenCODEMain` validates the forwarded options with `ZenAppLaunchCommand` (runtime, `Support/App`), stops with the not-configured message when ZenCODE is not configured, and lets `ZenAppLaunchCommand.run` build, install, and open the app, so that the terminal returns at once. The backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `ZenCODEMain` passes it to `ZenCODECommandLineRunner.main(arguments:backendFactory:)`. `ZenCODEMain` handles `zen --setup` itself, through `ZenCODESetupCommand.run()` (Core, `Setup/ZenCODESetupCommand.swift`), before it reaches the command-line runner; no setup handler exists, and a chat never rebuilds its configuration or its TUI around a setup. |
-| `Tests` | Root-package unit targets: `ToolCoreTests`, `FeatureKitTests`, `FeatureMCPBridgeKitTests`, `LocalToolsSupportTests`, and `ZenCODECoreTests`, which depends on both `ZenCODECore` and `ZenCODERuntime` and adds `@testable import ZenCODERuntime` where a file uses runtime internals. `ZenCODECoreTests` keeps only the core suites: the memory engine and its persistence (`Memory/Engine`) and the journal timestamps (`Memory`), the memory facade, persisted-format and session-store contracts (`Storage`), ACP compatibility and wire formats (`ACP`), the task-graph orchestrator, sub-agents and provider accounts (`Runtime`), provider streams (`Remote`), permissions and file boundaries (`Tools`), file undo (`FileChanges`), invalid manifests and cleanup (`Setup`), bundled-feature catalog parity and feature consent (`Features`), and the public Chat API and consent (`Chat`). `Sources/ZenCRON`, `Sources/Features/ConfluenceTools` and `Sources/Features/MacosTools` have package-local tests; `Sources/ZenApp` and the remaining features have no test target. |
+| `Tests` | Root-package unit targets: `ToolCoreTests`, `FeatureKitTests`, `FeatureMCPBridgeKitTests`, `LocalToolsSupportTests`, and `ZenCODECoreTests`, which depends on both `ZenCODECore` and `ZenCODERuntime` and adds `@testable import ZenCODERuntime` where a file uses runtime internals. `ZenCODECoreTests` keeps only the core suites: the memory engine and its persistence (`Memory/Engine`) and the journal timestamps (`Memory`), the memory facade, persisted-format and session-store contracts (`Storage`), ACP compatibility and wire formats (`ACP`), the task-graph orchestrator, sub-agents and provider accounts (`Runtime`), provider streams (`Remote`), permissions and file boundaries (`Tools`), file undo (`FileChanges`), invalid manifests and cleanup (`Setup`), bundled-feature catalog parity and feature consent (`Features`), and the public Chat API and consent (`Chat`). `Sources/Features/ConfluenceTools` and `Sources/Features/MacosTools` have package-local tests; `Sources/ZenApp` and the remaining features have no test target. |
 
 The former public `ZenCODESetup` module is intentionally folded into
 `ZenCODECore`; repository consumers import `ZenCODECore` for setup APIs.
@@ -2830,7 +3017,7 @@ Sources/ZenCODERuntime/
 │   └── Realtime/             # Live provider client: model registry, dialects, connection, and the voice attachment
 ├── Runtime/                  # Configuration/, IO/, Sessions/ (Launcher/ is in ZenCODECore)
 ├── Support/                  # Cross-cutting helpers split by concern
-│   └── Compatibility/ Diagnostics/ Prompting/ Process/ Storage/
+│   └── App/ Compatibility/ Diagnostics/ Prompting/ Process/ Scheduling/ Secrets/ Storage/
 ├── Telegram/
 │   ├── Transport/            # Bot API, multipart encoding, and rate governance
 │   ├── Routing/              # Dispatcher, mailbox, leases, routes, and update offsets
@@ -2865,6 +3052,7 @@ Tests/ZenCODECoreTests/
 ├── Features/                  # Bundled-feature catalog parity and feature consent suites
 ├── FileChanges/               # File undo suites
 ├── Fixtures/                  # Recorded ACP v1 wire and a scripted feature
+├── Local/                     # DS4 engine load-trust suite
 ├── Memory/                    # Memory engine (Engine/) and journal timestamp suites
 ├── Remote/                    # Provider stream suites
 ├── Runtime/                   # Task-graph orchestrator, sub-agent, and provider account suites
@@ -2886,7 +3074,7 @@ second coordinator or task-graph owner.
 ## Core and Optional Features
 
 The core (`Sources/ZenCODERuntime`, `ZenCODECore`, `ToolCore`, `FeatureKit`,
-`FeatureMCPBridgeKit`, `LocalToolsSupport`, `zen`, `ZenCRON`, and the root
+`FeatureMCPBridgeKit`, `LocalToolsSupport`, `zen`, and the root
 `Package.swift`) knows generic contracts only. No optional feature is named in
 it: no ID or product, no tool name or namespace, no source path, and no text or
 rule written for one feature, in code, comments, or model-facing text. Nothing
@@ -3057,8 +3245,6 @@ is chosen in one place of the runtime,
 `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are
 composition roots that inject it; no other layer of `ZenCODERuntime` or
 `ZenCODECore` chooses a backend.
-`Sources/ZenCRON` is outside this graph: it depends on none of these modules
-and none of them depends on it.
 
 ## Memory Ownership and Persistence
 
@@ -3650,6 +3836,10 @@ the owner's sessions (terminal and ACP) and their optional private topics:
 }
 ```
 
+This is the manifest as `AgentSettingsManifestStore` reads it. Where the system
+has a secret store, `botToken` is not in the file (see
+[Settings and Secret Storage](#settings-and-secret-storage)).
+
 `TerminalTelegramSessionRouter` accepts ingress only when both the private chat
 and sender match `(linkedChatID, ownerUserID)`. It serializes route create,
 close, resolution and validation; each mutation persists its normalized
@@ -3791,12 +3981,9 @@ isolated scratch directory) and checks its `--list-tools` output after
 installation, and runs `swift test --package-path` when the package declares a
 test target; a ZenApp change builds `Sources/ZenApp`, which has none. A change to
 a `feature-distribution.json` regenerates the catalog, and
-`CoreFeatureSeparationTests` keeps feature names out of the core. A ZenCRON
-change additionally runs
-`swift test --package-path Sources/ZenCRON`, which the CI jobs `zencron-package`
-(Linux) and `macos` also run. `Scripts/test-all.sh` runs the tests of every
-package that declares a test target in parallel, the root package and ZenCRON.
-Validate shell syntax
+`CoreFeatureSeparationTests` keeps feature names out of the core.
+`Scripts/test-all.sh` runs the tests of every package that declares a test
+target in parallel, the root package included. Validate shell syntax
 with `bash -n Scripts/*.sh`, and finish with `git diff --check`.
 
 The version/release contract is documented in [release.md](release.md): a
@@ -3881,9 +4068,11 @@ decided at the edges:
   the client knows, and how much of each one's output it has. It holds no output:
   the runtime keeps the last 2 MB of each process, and an update is built from it
   when its turn to be written comes, so a slow client neither slows a process nor
-  grows a queue. The jobs come from the `DirectExecJobRegistry` of the runner,
-  which every backend it builds, and every delegated agent's, reports to: a job
-  carries its root session, and its end is seen also when its backend is gone.
+  grows a queue. The secrets of ZenCODE are hidden in that output, as in a poll
+  (see [Secrets in tool results](#secrets-in-tool-results)). The jobs come from
+  the `DirectExecJobRegistry` of the runner, which every backend it builds, and
+  every delegated agent's, reports to: a job carries its root session, and its
+  end is seen also when its backend is gone.
 - `ACPUserMessageLedger` (`SessionState.userMessages`) holds the message ids and
   idempotency keys. The runtime history knows neither, so the ledger pairs them
   with it by the text the model received, from the last message backwards,

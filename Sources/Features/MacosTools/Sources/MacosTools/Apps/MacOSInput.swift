@@ -114,6 +114,7 @@ struct MacOSRunInput: Decodable, Sendable {
     var subject: String?
     var body: String?
     var from: String?
+    var from_name: String?
     var attachments: StringList?
     var reply_all: Bool?
     var read: Bool?

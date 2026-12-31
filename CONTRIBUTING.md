@@ -32,7 +32,6 @@ Run the same gate CI runs before opening a pull request:
 swift build --target ZenCODECore          # fast shared-runtime compile
 swift test                                # full non-live suite and release/CI gate
 swift build -c release --product zen      # release product
-swift test --package-path Sources/ZenCRON # ZenCRON package; only when ZenCRON changes
 swift build --package-path Sources/ZenApp # macOS app; when ZenApp or the ZenCODECore API it uses changes
 Scripts/test-all.sh                       # every package with tests, in parallel
 bash -n Scripts/*.sh                      # shell syntax
@@ -41,6 +40,20 @@ git diff --check                          # whitespace hygiene
 
 For focused work, `swift test --filter <SuiteOrTestName>` is usually enough
 during development, but the full suite must pass before review.
+
+**Do not start a development `zen` on your own settings.** A first start moves
+the API keys and sign-ins of the support directory to the secret store of the
+system. On macOS a build of `swift build` or `swift run` is signed ad hoc, so the
+Keychain item then trusts that build only, and your installed `zen` must ask you
+to read it. An installed `zen` without the secret store finds no keys any more.
+Use a support directory for tests:
+
+```bash
+ZENCODE_SUPPORT_DIRECTORY="$(mktemp -d)" .build/debug/zen --setup
+```
+
+The same holds for the macOS app of `Sources/ZenApp`. Test processes never use
+the secret store.
 
 When bundled features, manifest wiring, or installer catalogs change, run
 `BundledFeatureCatalogParityTests` and check the affected feature's
@@ -56,10 +69,6 @@ swiftc Sources/ZenPackageMetadata/ZenFeatureCatalogRenderer.swift \
     Scripts/GenerateFeatureCatalog.swift -o /tmp/generate-feature-catalog
 /tmp/generate-feature-catalog              # --check only verifies
 ```
-
-ZenCRON (`Sources/ZenCRON`) is a standalone package outside the root graph, so
-`swift test` at the root does not run its tests. The CI job `zencron-package`
-tests and builds it on Linux, and the job `macos` does the same on macOS.
 
 ZenApp (`Sources/ZenApp`) is likewise a standalone package outside the root
 graph; it builds the root package through a path dependency. It has no test
@@ -78,8 +87,8 @@ that gets no runner within 15 minutes, so add a step to it rather than a second
 job. If it got no runner, run it again by hand. See
 [Docs/release.md](Docs/release.md).
 
-`Scripts/test-all.sh` runs `swift test` for the root package, ZenCRON and
-features with test targets (ConfluenceTools, GitTools, SwiftTools and, on macOS,
+`Scripts/test-all.sh` runs `swift test` for the root package and the features
+with test targets (ConfluenceTools, GitTools, SwiftTools and, on macOS,
 MacosTools and XcodeTools). It skips packages that declare no test target or are
 unavailable on the platform.
 Test cases run in parallel inside each package, and up to `--jobs`

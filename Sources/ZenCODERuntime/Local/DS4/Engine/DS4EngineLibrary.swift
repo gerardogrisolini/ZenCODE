@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Loads `libzencode-ds4.{dylib,so}` with `dlopen(RTLD_NOW | RTLD_LOCAL)` and
-//  resolves every ABI v3 symbol into `DS4EngineSymbols`. The library is never
+//  Loads `libzencode-ds4.{dylib,so}` through `DS4EngineTrust` and resolves
+//  every ABI v3 symbol into `DS4EngineSymbols`. The library is never
 //  unloaded once accepted: DS4 registers `atexit` handlers (instance lock) and
 //  Metal/ObjC images cannot be unloaded anyway, so a library rebuilt at the
 //  same path is picked up only by a new process. Rejected libraries (ABI
@@ -146,20 +146,32 @@ final class DS4EngineLibrary: Sendable {
     ///   or `dlopen` fails, `.abiMismatch` when `zencode_ds4_abi_version`
     ///   differs from `DS4EngineABI.expectedVersion`, `.missingSymbol` when an
     ///   ABI symbol is not exported. `buildHint` is the manual build command
-    ///   included in each of them.
-    static func load(at url: URL, buildHint: String) throws -> DS4EngineLibrary {
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+    ///   included in each of them. `DS4EngineTrustError` when `trust` does not
+    ///   allow the library.
+    static func load(
+        at url: URL,
+        buildHint: String,
+        trust: DS4EngineTrust = .current
+    ) throws -> DS4EngineLibrary {
+        // The check of `trust` refuses a link: it gets the path as it is.
+        let file = url.standardizedFileURL
+        let path = file.resolvingSymlinksInPath().path
         return try loaded.withLock { cache in
             if let library = cache[path] {
                 return library
             }
-            let library = try open(path: path, buildHint: buildHint)
+            let library = try open(file: file.path, path: path, buildHint: buildHint, trust: trust)
             cache[path] = library
             return library
         }
     }
 
-    private static func open(path: String, buildHint: String) throws -> DS4EngineLibrary {
+    private static func open(
+        file: String,
+        path: String,
+        buildHint: String,
+        trust: DS4EngineTrust
+    ) throws -> DS4EngineLibrary {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
               !isDirectory.boolValue else {
@@ -168,11 +180,12 @@ final class DS4EngineLibrary: Sendable {
                 hint: buildHint
             )
         }
-        _ = dlerror()
-        guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
-            let loaderError = dlerror().map { String(cString: $0) } ?? "unknown dlopen error"
+        let handle: UnsafeMutableRawPointer
+        do {
+            handle = try trust.openLibrary(atPath: file)
+        } catch let DS4EngineTrustError.loadFailed(reason) {
             throw DS4EngineError.libraryUnavailable(
-                reason: "cannot load \(path): \(loaderError)",
+                reason: "cannot load \(path): \(reason)",
                 hint: buildHint
             )
         }

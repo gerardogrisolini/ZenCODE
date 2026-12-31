@@ -135,6 +135,24 @@ to configure it, then start zen again.``, and the process exits with status `1`:
 {"schema_version":1,"type":"error","run_id":"A3B0...","category":"configuration","message":"ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again."}
 ```
 
+When ZenCODE is configured but the saved API keys and sign-ins cannot be read,
+the `error` record has category `configuration`, and the process exits with
+status `1` (see
+[Saved API Keys and Sign-ins](zen.md#saved-api-keys-and-sign-ins)). The message
+is one of two:
+
+- ``The saved API keys and sign-ins cannot be read. Open `zen` once in a
+  terminal to allow it, or run `zen --doctor`.`` The secret store does not give
+  them now, or not to this program.
+- ``The saved API keys and sign-ins can no longer be read from the secret store.
+  Run `zen --setup` to recover or replace them.`` The secret store cannot give
+  them back.
+
+On macOS, a run started by cron while you are not logged in to the Mac fails with
+category `runtime` and the message `Log in to the Mac: what cron starts needs
+your session. This run did not start.` (see
+[The run in your session](zen.md#the-run-in-your-session-macos)).
+
 Do not parse `message` to determine the error class; match on `category` and the
 process exit status. Raw provider errors, URLs, paths, credentials, and internal
 diagnostics are deliberately not serialized.

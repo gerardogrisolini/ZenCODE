@@ -15,9 +15,9 @@ import Darwin
 import Glibc
 #endif
 
-/// Centralizes the filesystem boundary for manifests that contain credentials
-/// or durable authorization decisions. A future platform credential-vault
-/// migration can replace this boundary without changing the manifest format.
+/// Centralizes the filesystem boundary for manifests that contain durable
+/// authorization decisions or, on a system without a secret store
+/// (``AgentSettingsSecretsStore``), credentials.
 package enum SensitiveFilePermissions {
     private static let directoryPermissions = NSNumber(value: 0o700)
     private static let filePermissions = NSNumber(value: 0o600)

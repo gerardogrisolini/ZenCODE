@@ -39,18 +39,33 @@ enum SensitiveManifestFile {
         from url: URL,
         failure _: Failure.Type
     ) throws -> Manifest {
+        try decode(Manifest.self, from: data(at: url, failure: Failure.self), of: url, failure: Failure.self)
+    }
+
+    /// The bytes of the manifest at `url`, once its permissions are hardened.
+    static func data<Failure: SensitiveManifestStoreError>(
+        at url: URL,
+        failure _: Failure.Type
+    ) throws -> Data {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw Failure.missingFile(url)
         }
-
-        let data: Data
         do {
             try SensitiveFilePermissions.hardenExistingFile(at: url)
-            data = try Data(contentsOf: url)
+            return try Data(contentsOf: url)
         } catch {
             throw Failure.unreadableFile(url, error)
         }
+    }
 
+    /// The manifest in `data`, whose version must be supported. `url` is the
+    /// file the errors name.
+    static func decode<Manifest: SensitiveVersionedManifest, Failure: SensitiveManifestStoreError>(
+        _: Manifest.Type,
+        from data: Data,
+        of url: URL,
+        failure _: Failure.Type
+    ) throws -> Manifest {
         let manifest: Manifest
         do {
             manifest = try JSONDecoder().decode(Manifest.self, from: data)

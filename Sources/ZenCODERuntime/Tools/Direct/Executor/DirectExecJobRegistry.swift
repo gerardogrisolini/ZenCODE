@@ -96,18 +96,30 @@ package final class DirectExecJobRecord: Sendable {
         endState.withLock { $0 }
     }
 
-    /// The raw output at or after `offset`, at most `maximumBytes` of it. It
-    /// starts later than `offset` when the bytes there were dropped: the job
-    /// never waits for its readers, and keeps the end of its output only.
-    package func output(from offset: Int, maximumBytes: Int) -> (offset: Int, data: Data) {
-        let slice = transcript.bytes(from: offset, maximumBytes: maximumBytes)
-        return (slice.offset, slice.data)
+    /// The output at or after `offset`, at most `maximumBytes` of it, with the
+    /// secrets of ZenCODE hidden as in a poll of the model: what may be the
+    /// beginning of one waits for the rest, or for the end of the job. It starts
+    /// later than `offset` when the bytes there were dropped: the job never waits
+    /// for its readers, and keeps the end of its output only. The offsets count
+    /// the bytes the job wrote, so `nextOffset` is where to go on.
+    package func output(from offset: Int, maximumBytes: Int) -> (offset: Int, data: Data, nextOffset: Int) {
+        // The end is read first: once it is known, the output is whole.
+        let isComplete = exit != nil
+        let slice = transcript.bytes(
+            from: offset, maximumBytes: maximumBytes,
+            hiding: runtime.secretFilter.refreshed(), isComplete: isComplete
+        )
+        return (slice.offset, slice.data, slice.nextOffset)
     }
 
-    /// The last `maximumBytes` of the raw output.
-    package func outputTail(maximumBytes: Int) -> (offset: Int, data: Data) {
-        let slice = transcript.tail(maximumBytes: maximumBytes)
-        return (slice.offset, slice.data)
+    /// The end of the output, from its last `maximumBytes`, like
+    /// ``output(from:maximumBytes:)``.
+    package func outputTail(maximumBytes: Int) -> (offset: Int, data: Data, nextOffset: Int) {
+        let isComplete = exit != nil
+        let slice = transcript.tail(
+            maximumBytes: maximumBytes, hiding: runtime.secretFilter.refreshed(), isComplete: isComplete
+        )
+        return (slice.offset, slice.data, slice.nextOffset)
     }
 
     /// Records the end of the job; `false` when it was known already.

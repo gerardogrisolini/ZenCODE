@@ -153,13 +153,20 @@ extension SupportDirectoryArchive {
     }
 
     /// Paths a concurrent export/import writes into the source directory and
-    /// that must never be captured inside a backup.
+    /// that must never be captured inside a backup, and the encrypted secrets of
+    /// Linux, which only this user of this computer can read: the archived
+    /// `settings.json` has them.
     static func temporaryArtifactPaths(in sourceURL: URL) -> [URL] {
         [
             SensitiveManifestCoordination.lockFileURL(in: sourceURL),
-            SensitiveManifestCoordination.journalFileURL(in: sourceURL)
+            SensitiveManifestCoordination.journalFileURL(in: sourceURL),
+            sourceURL.appendingPathComponent(encryptedSecretsFilename).standardizedFileURL
         ]
     }
+
+    /// `SystemdSecretVault.filename`, which exists on Linux only; a directory
+    /// that comes from there may still have the file.
+    static let encryptedSecretsFilename = AgentSettingsManifestStore.settingsFilename + ".secrets"
 
     static let importStagingNamePrefix = ".zencode-import-"
 }

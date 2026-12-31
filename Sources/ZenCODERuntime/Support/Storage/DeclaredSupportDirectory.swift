@@ -56,8 +56,8 @@ package struct DeclaredSupportDirectory: Hashable, Sendable {
         UsageStatisticsStore.directoryName,
         ProjectAgentSelectionStore.directoryName,
         SherpaOnnxVoiceInstallation.directoryName,
-        ZenCRONInstallation.binDirectoryName,
-        ZenCRONInstallation.workingDirectoryName,
+        RetiredZenCRON.binDirectoryName,
+        RetiredZenCRON.workingDirectoryName,
         "app", // ZenAppInstallation, which only macOS compiles
         "ds4", // DS4EngineLibraryLocator
         "sessions", // TerminalSessionStore

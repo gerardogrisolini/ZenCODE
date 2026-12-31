@@ -13,10 +13,27 @@ struct RemoteConfigurationResetResult: Equatable {
     let missingURLs: [URL]
 }
 
+/// A reset that failed after it had deleted secrets nobody could read: unlike
+/// the files, those cannot be put back.
+struct UnreadableSecretsAlreadyDeletedError: LocalizedError {
+    let cause: any Error
+
+    var errorDescription: String? {
+        "\(cause.localizedDescription) The reset is not complete, and the API keys and sign-ins that could not "
+            + "be read any more are already deleted and cannot be put back. Run `zen --setup` again."
+    }
+}
+
 extension ZenCODESetupRunner {
     /// Removes the persisted configuration used by remote providers and the
-    /// ZenCODE state that depends on it. This intentionally has no dependency
-    /// on an inference runtime.
+    /// ZenCODE state that depends on it, with the API keys and sign-ins in the
+    /// secret store of the system. This intentionally has no dependency on an
+    /// inference runtime.
+    ///
+    /// The store goes last, inside the transaction: when it refuses, the files
+    /// come back and nothing was reset. Secrets the store has lost, or cannot
+    /// decrypt, are deleted too: a later failure brings back the files only, and
+    /// says so.
     @discardableResult
     static func resetRemoteConfiguration() throws -> RemoteConfigurationResetResult {
         let fileURLs = uniqueRemoteConfigurationURLs(remoteConfigurationURLs())
@@ -33,7 +50,10 @@ extension ZenCODESetupRunner {
                     missingURLs.append(url)
                 }
             }
-            let changes = fileURLs.compactMap { url in
+            // The copy of an invalid settings.json may have secrets in plain
+            // text, which must not enter the journal: it goes after the commit.
+            let copyURL = AgentSettingsManifestStore.invalidManifestCopyURL().standardizedFileURL
+            let changes = fileURLs.filter { $0 != copyURL }.compactMap { url in
                 originalData[url.path].map {
                     SensitiveManifestCoordination.Change(
                         url: url,
@@ -58,8 +78,9 @@ extension ZenCODESetupRunner {
             }
 
             var removedURLs: [URL] = []
+            var restoreSecrets: (() throws -> Void)? = {}
             do {
-                for url in fileURLs where originalData[url.path] != nil {
+                for url in changes.map(\.url) {
                     try FileManager.default.removeItem(at: url)
                     removedURLs.append(url)
                 }
@@ -69,13 +90,16 @@ extension ZenCODESetupRunner {
                         at: supportDirectoryURL
                     )
                     #endif
+                    restoreSecrets = try AgentSettingsManifestStore.removeSecrets()
                     try SensitiveManifestCoordination.clearTransaction(
                         supportDirectoryURL: supportDirectoryURL,
                         fileManager: FileManager.default
                     )
                 }
             } catch {
-                let removalError = error
+                let removalError: any Error = restoreSecrets == nil
+                    ? UnreadableSecretsAlreadyDeletedError(cause: error)
+                    : error
                 var rollbackFailures: [String] = []
                 if let supportDirectoryURL {
                     do {
@@ -90,7 +114,12 @@ extension ZenCODESetupRunner {
                         )
                     }
                 }
-                for url in fileURLs.reversed() where originalData[url.path] != nil {
+                do {
+                    try restoreSecrets?()
+                } catch {
+                    rollbackFailures.append(error.localizedDescription)
+                }
+                for url in changes.map(\.url).reversed() {
                     do {
                         let data = originalData[url.path]
                         let currentData = FileManager.default.fileExists(atPath: url.path)
@@ -122,6 +151,10 @@ extension ZenCODESetupRunner {
                     )
                 }
                 throw removalError
+            }
+            if originalData[copyURL.path] != nil {
+                try FileManager.default.removeItem(at: copyURL)
+                removedURLs.append(copyURL)
             }
             return RemoteConfigurationResetResult(
                 removedURLs: removedURLs,

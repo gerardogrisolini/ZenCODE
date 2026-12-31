@@ -138,7 +138,9 @@ public final class ZenAppRuntime {
     ///     ``launchWorkspace`` is `nil`, so no session opens on its own.
     /// - Returns: The runtime, ``ZenAppLaunchFailure/invalidArguments(_:)``
     ///   when an argument is wrong (an unknown agent, a missing or invalid
-    ///   value), or ``ZenAppLaunchFailure/notConfigured(_:)`` when the
+    ///   value), ``ZenAppLaunchFailure/secretsUnavailable(_:)`` when the
+    ///   keychain does not give the API keys and sign-ins, or
+    ///   ``ZenAppLaunchFailure/notConfigured(_:)`` when the
     ///   configuration cannot be read.
     public static func launch(
         arguments: [String],
@@ -158,6 +160,10 @@ public final class ZenAppRuntime {
         case let .success(launchConfiguration):
             configuration = launchConfiguration
         case let .failure(failure):
+            if migratesProviderKeys, case .secretsUnavailable = failure {
+                // The migration needs the keys: it has not run yet.
+                didMigrateProviderKeys = false
+            }
             if appliesRuntimeSettings {
                 // Reapply only while no launch has succeeded: a retry after
                 // `zen --setup` must read the saved settings.
@@ -181,13 +187,21 @@ public final class ZenAppRuntime {
     /// `applyingRuntimeSettings` (after the migration, so they read the
     /// migrated files), then the launch configuration. An
     /// `AgentConfigurationError` is a wrong argument, not a missing setup: it is
-    /// `.invalidArguments`; any other error is `.notConfigured`.
+    /// `.invalidArguments`; an `AgentSettingsSecretsError`, whose secrets the
+    /// keychain does not give, is `.secretsUnavailable`; any other error is
+    /// `.notConfigured`. The first step may wait for the user: the keychain asks
+    /// for the password after an update of the app.
     @concurrent
     nonisolated static func readLaunchConfiguration(
         arguments: [String],
         migratingProviderKeys: Bool,
         applyingRuntimeSettings: Bool
     ) async -> Result<AgentConfiguration, ZenAppLaunchFailure> {
+        do {
+            try AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: true)
+        } catch {
+            return .failure(.secretsUnavailable(error.localizedDescription))
+        }
         if migratingProviderKeys {
             AgentProviderKeyMigration.migrateIfNeededReportingFailures()
         }
@@ -198,6 +212,8 @@ public final class ZenAppRuntime {
             return .success(try AgentConfiguration(arguments: arguments))
         } catch let error as AgentConfigurationError {
             return .failure(.invalidArguments(error.localizedDescription))
+        } catch let error as AgentSettingsSecretsError {
+            return .failure(.secretsUnavailable(error.localizedDescription))
         } catch {
             return .failure(.notConfigured(
                 "\(ZenAppLaunchFailure.notConfiguredMessage)\n\(error.localizedDescription)"

@@ -167,8 +167,20 @@ the same run (see [Data Management](#data-management-backup-exportimport)).
 options: `zen --setup --telegram` stops with `Options --setup and --telegram
 cannot be combined.` and exit status 1. `--help`, `--version`, `--doctor`, and
 `--install-features` keep precedence over it. Like the other modes, it first
-migrates the provider keys of `settings.json`. `zen --help` lists it as: Open
-the interactive setup and exit.
+moves the secrets out of `settings.json` (see
+[Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)) and migrates the
+provider keys of the file. `zen --help` lists it as: Open the interactive setup
+and exit.
+
+Before its menu, setup checks that API keys and sign-ins can be saved, so that
+you do not enter them in vain. When the secret store does not answer or does not
+take them, setup ends with the reason. One case is different: when the store
+holds nothing and does not take secrets that were never moved to it, setup goes
+on, warns, and keeps them in the file (see
+[Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)). When the saved
+ones can no longer be read or decrypted, setup asks `Start over without the
+saved API keys and sign-ins?` (default No). If they may still be recovered, it
+first says how.
 
 ### Quick Setup and Custom Setup
 
@@ -215,6 +227,12 @@ To reconfigure ZenCODE later, leave the chat (`/exit`) and run `zen --setup`.
 The TUI has no `/setup` command: it is an unknown command, and the in-place
 reconfiguration that restored the conversation no longer exists.
 
+A configured ZenCODE whose saved API keys and sign-ins cannot be read is not
+"not configured": every mode but ACP stops with the reason (with `--jsonl`, as an
+`error` record of category `configuration`), and `zen --setup` is the remedy
+only when the message says so. See
+[Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins).
+
 ACP is the only exception: `zen --acp`. See [ACP Mode](#acp-mode).
 
 ### Esc in Setup
@@ -244,16 +262,14 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
   returns to that menu with the step discarded and no message; and a download
   of the voice-message files is immediate and stays (see
   [voice.md](voice.md#voice-message-files-on-linux)).
-- The menus of **Data management**, **Telegram remote control**, and
-  **Scheduled prompts (ZenCRON)** have no **Back** entry: Esc leaves them and
-  returns to the main setup menu.
+- The menus of **Data management** and **Telegram remote control** have no
+  **Back** entry: Esc leaves them and returns to the main setup menu.
 - In a section that is a sequence of prompts (**Providers and models**,
   **Response language**, **Memory embeddings**, …), Esc anywhere discards that
   pass of the section and returns to the main setup menu, in general with
   `<section> cancelled; changes not saved.` Some
-  sections return without that line: **DS4 local runtime**, **Features**,
-  and **Scheduled prompts (ZenCRON)** go back silently or with
-  their own note, and **Agent model bindings** prints
+  sections return without that line: **DS4 local runtime** and **Features** go
+  back silently or with their own note, and **Agent model bindings** prints
   `Agent model bindings not saved.` Nested menus return to their parent
   instead: the OpenAI, Anthropic, and API provider preset menus to **Provider
   family**, the OpenRouter embedding model and the endpoint URL to **Memory
@@ -269,18 +285,18 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
 - An error inside a section, such as a failed `/models` request, a Telegram
   pairing that times out, or an instructions editor that fails, prints
   `<section> failed: …` and `Changes not saved.` and returns to the main setup
-  menu without applying that section. **Features** and **Scheduled prompts
-  (ZenCRON)** act as soon as an action is chosen, so their error prints
-  `Changes already applied are kept.` instead: a feature already installed or
-  toggled, or ZenCRON already installed, stays.
+  menu without applying that section. **Features** acts as soon as an action is
+  chosen, so its error prints `Changes already applied are kept.` instead: a
+  feature already installed or toggled stays.
 - In **Quick setup**, Esc in Providers and models returns to the choice between
   Quick and Custom setup with nothing staged. Esc in the response language or
   the agents, when Quick setup asks those questions (see
   [Quick Setup and Custom Setup](#quick-setup-and-custom-setup)), keeps the steps
   already completed and opens the main setup menu.
 - Only Esc on the first menu leaves setup, with nothing saved: the main setup
-  menu, the choice between Quick and Custom setup, and the question to rewrite
-  an invalid `settings.json`, which is then left untouched.
+  menu, the choice between Quick and Custom setup, the question to start over
+  without the saved API keys and sign-ins, and the question to rewrite an
+  invalid `settings.json`, which is then left untouched.
 
 **Data management** follows the same rule; see
 [Data Management](#data-management-backup-exportimport).
@@ -296,7 +312,8 @@ and paired beforehand with `zen --setup` (**Telegram** section). See
 
 Creates files under `~/.zencode/`:
 
-- `settings.json` — provider/model configuration, the names of the subscription accounts and the tokens of the further ones (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)).
+- `settings.json` — provider/model configuration, the names of the subscription accounts (`subscriptionAccounts`, see [Subscription Accounts](#subscription-accounts)), selected model, optional Telegram, voice (the switch of Telegram voice-message transcription), memory-embedding settings (endpoint, optional model), and the optional `usageStatisticsEnabled` and `diagnosticLogLevel` keys (see [Usage Statistics](#usage-statistics) and [Diagnostics](#diagnostics)). API keys and sign-ins are in it only on a system without a secret store, or while the store does not take secrets that were never moved (see [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)).
+- `settings.json.secrets` — Linux and WSL with systemd 256 or later: the API keys and sign-ins, encrypted.
 - `permissions.json` — what you approved with **Always** outside an ACP editor: the executables of `local.exec` (`localExecAllowedCommands`) and the exact operations of the other tools (`allowedOperations`). Remove an entry to be asked again, from the next request on.
 - `agents.json` — agent profiles, authorized model bindings, tools, and instructions.
 - `agents.json.invalid` — the copy setup keeps of an `agents.json` it could not read, when you choose to rewrite it. Only the latest one is kept, and **Reset configuration** removes it.
@@ -311,10 +328,125 @@ Creates files under `~/.zencode/`:
 - `worktrees/` — the Git worktrees of `zen --worktree NAME`, at `worktrees/<project key>/<NAME>/<repository folder name>`. See [Git Worktrees](#git-worktrees).
 - `features/` — generated Builder packages and installed optional feature packages.
 - `source/` — persistent ZenCODE checkout retained by the platform installer for later optional-feature builds.
-- `bin/` — `ZenCRON`, the program that cron runs for scheduled prompts, built and installed from `zen --setup` > **Scheduled prompts (ZenCRON)**. See [ZenCRON](#zencron-the-host-that-cron-runs).
-- `zencron/` — the working copy of the ZenCRON package that `zen --setup` builds, kept so that later builds are incremental.
+- `bin/ZenCRON` and `zencron/` — left by ZenCRON, the program that earlier versions built for scheduled prompts. **Clean support directory** deletes them (see [Entries written by earlier versions](#entries-written-by-earlier-versions)).
 - `voice/` — Linux only: the programs and models that transcribe Telegram voice messages, downloaded from `zen --setup` > **Telegram remote control** (plus any voice that an earlier version downloaded, which **Download voice-message files** deletes). They can be downloaded again at any time and are not part of backups. Setup deletes the folder when it finishes with Voice messages disabled (Telegram off included). See [voice.md](voice.md#voice-message-files-on-linux).
 - `embeddings/` — retired: versions 10.1.0 to 10.2.0 kept here the `llama-server` that setup built from llama.cpp, the downloaded embedding models, and the state, locks, key, and log of the local embedding server. ZenCODE no longer reads, writes, or deletes this folder, and it is not part of backups: delete it by hand. See [Docs/memory.md](memory.md#local-embeddings).
+
+## Saved API Keys and Sign-ins
+
+ZenCODE keeps these secrets outside `settings.json`: the API keys of the
+providers, the ChatGPT and Claude sign-ins of every account, the Telegram bot
+token, and a password written in the base URL of a provider.
+
+| System | Where |
+| --- | --- |
+| macOS | The login keychain, in one item named `ZenCODE` for each support directory. |
+| Linux and WSL with systemd 256 or later running | `settings.json.secrets` in the support directory, encrypted with `systemd-creds --user`. It needs no desktop and asks for nothing. |
+| Other Linux and WSL, for example Ubuntu 24.04 | In plain text in `settings.json`, as in earlier versions. |
+
+`zen --doctor` says which case applies, under **API keys and sign-ins**.
+
+On Linux `zen` first asks systemd to encrypt and decrypt a test value. Without
+the credential socket or without permission, the system counts as one without a
+store, except in the first 3 minutes after the computer starts. Any other
+failure of the test is temporary: `zen` tries again. A support directory that
+already has `settings.json.secrets` never counts as a system without a store.
+
+- **Moving them** is automatic, at the first start of this version.
+  `settings.json` stays at version 15 and gets a `secretsGeneration` key, which
+  is not a secret. If the store holds nothing for the directory and does not
+  take them, for example because the keychain is locked, `zen` says why and goes
+  on with the secrets in the file, in plain text. It tries again at every start
+  and save. Where they stayed in plain text for lack of a store, they move at
+  the first start with one.
+- **Never back.** Once they have moved, they never go to the file again: when
+  the store does not answer or does not take a change, the operation fails with
+  the reason.
+- **Keychain requests (macOS).** The `zen` that saved the item reads it without
+  asking, and so do its updates when they are signed with the same certificate
+  (see [Code Signing on macOS](#code-signing-on-macos)). macOS asks before it
+  gives the item to another program, such as `ZenCODE.app`, a `zen` signed ad
+  hoc, or a build of your own. Enter the password of your login keychain and
+  choose **Always Allow**. The terminal chat, `zen --setup`, `zen --ui`, and the
+  app wait for your answer. Headless runs, `--jsonl`, and Telegram mode do not:
+  they stop with the reason, and ACP refuses its requests with it. Open `zen`
+  once in a terminal. If macOS asks to give the item to a program that a command
+  of the model started, choose **Deny**.
+- **Over SSH** the login keychain of a Mac is locked. Run
+  `security unlock-keychain` first.
+- **Moving the support directory (macOS).** The keychain item belongs to the real
+  path of the directory. After you move or rename it, the secrets are not found.
+  Export a backup before and import it afterwards, or move the directory back.
+- **Another computer or user.** Copying the support directory does not copy the
+  secrets. Use [Export and Import](#data-management-backup-exportimport).
+- **Keys of the computer (Linux).** `settings.json.secrets` needs the key of the
+  system, `/var/lib/systemd/credential.secret`. On a computer with a TPM2 chip
+  it is also tied to the chip, and systemd 256 and 257 also tie it to the Secure
+  Boot state. If the key of the system is missing, or the chip refuses after a
+  change of Secure Boot, put the key back or undo the change. After the chip is
+  cleared or replaced, delete `settings.json.secrets`, then run `zen --setup` to
+  start over. Export a backup before such changes.
+- **Earlier versions of `zen`** find no API keys or sign-ins after the move. If
+  you go back to one, enter them and sign in again.
+
+When the secrets cannot be used, the message says which case it is:
+
+| Message | What to do |
+| --- | --- |
+| `The API keys and sign-ins cannot be read now, and nothing was changed. …` | The store is locked, still starting, refuses this program, or failed. Follow the rest of the message. Do not set ZenCODE up again. For a cleared or replaced security chip, see above. |
+| `The API keys and sign-ins of <path> cannot be read any more. …` | The store no longer has them, or they are damaged or belong to another computer or user. On a Mac, if you moved the directory, put it back. Otherwise run `zen --setup` and start over: providers, models, and the other settings stay; enter the API keys, sign in, and pair Telegram again. |
+| `The API keys and sign-ins of <path> cannot be used, and nothing was changed. …` | Linux: the key of the system is missing, or the security chip refuses, as after a change of Secure Boot. Put the key back or undo the change. Or run `zen --setup`, which says how to recover and lets you import a backup or start over (default No). |
+| `The API keys and sign-ins could not be saved, and nothing was changed. …` | The store did not take them, and nothing was written to a file instead. Follow the rest of the message. |
+
+**Reset configuration** deletes the secrets of the support directory (see
+[Data Management](#data-management-backup-exportimport)). If you delete the
+directory by hand on a Mac, the keychain item stays: delete `ZenCODE` in
+Keychain Access.
+
+ZenCODE also replaces the saved secrets, and the keys and tokens it takes from
+the environment, with `[redacted by ZenCODE]` in the results of tools. This is
+not a protection against every program: on Linux another program that runs as
+you can decrypt the file, and a command written for it can get around the
+filter. See [security.md](security.md).
+
+## Code Signing on macOS
+
+macOS recognizes a program by its signature. `Scripts/install.sh` signs `zen`
+with a certificate that it creates in your login keychain,
+`ZenCODE Local Code Signing`, and with the hardened runtime. The certificate is
+valid for 20 years, needs no trust setting, and is of no use on another Mac.
+With the same certificate, the Keychain and the privacy permissions recognize an
+update as the same program.
+
+- **Once per installation,** macOS asks to use the key. Enter the password of
+  your login keychain and choose **Allow**, not **Always Allow**: with
+  **Always Allow** any program, a command of the model included, could sign a
+  fake `zen` and read your saved tokens. The same request comes when `zen --ui`
+  builds `ZenCODE.app` after an update, and when setup signs a DS4 engine.
+- **Which certificate.** Any command of yours can create a certificate with the
+  same name. So the installer uses an existing one again only when it signed the
+  installed `zen` and your commands cannot have changed that `zen`: your user
+  neither owns nor can write it, its folder, or any folder above it. Otherwise it
+  creates a new one, unless your user owns or can write one of those folders (see
+  **Ad hoc**). It lists the certificates with that name that it does not use, and
+  never deletes them.
+- **Ad hoc.** The installer signs `zen` ad hoc when you refuse or do not answer
+  within 180 seconds, and where macOS cannot ask: over SSH, in CI, without a
+  graphical session, or when run as root (run it as your user; it calls `sudo`
+  when needed). It does the same when your user owns or can write the
+  installation folder or a folder above it, for example a `/usr/local/bin` that
+  Homebrew made yours. `zen` works, but macOS takes every build for a new
+  program: it can ask again for the keychain item and the privacy permissions,
+  and scheduled prompts can fail until you answer. To sign it, run the installer
+  again in a terminal of your Mac session, and install into a folder that your
+  user cannot change, nor any folder above it (`--prefix`). A build of
+  `swift build` and the macOS release archive are ad hoc too.
+- **Keep the path.** macOS records the privacy permissions for the path of `zen`.
+- **Keep the certificate.** If the installer warns that the certificate that
+  signed the installed `zen` is not in the keychain, and you did not delete or
+  replace it, refuse the request: another program did.
+- `ZENCODE_SIGNING_KEYCHAIN` names another existing keychain for the
+  certificate; `zen --ui` and DS4 setup read it too.
 
 ## Project Key
 
@@ -405,9 +537,12 @@ a provider serves the same configured models.
   change, or a new session; its sub-agents use the same account. A choice made
   in another process applies to the sessions that start afterwards.
 - **Existing configurations** keep working without a new sign-in: their account
-  is the first one, named `Default`, and keeps its tokens where they were.
-  Earlier versions of `zen` ignore `subscriptionAccounts`, but one that rewrites
-  `settings.json` drops it, with the further accounts and the names.
+  is the first one, named `Default`. Its tokens move to the secret store with the
+  others (see
+  [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)). Earlier versions
+  of `zen` ignore `subscriptionAccounts`, and one that rewrites `settings.json`
+  drops it. With a secret store, the further accounts come back from it, with
+  their names, at the next start of this version; without one, they are lost.
 
 ## Data Management (Backup Export/Import)
 
@@ -418,6 +553,13 @@ directory between machines in one step:
 - **Export backup** writes a single compressed `.tar.gz` archive containing
   every file under the support directory — including hidden files and
   nested directories such as `memory/`, `sessions/`, and `features/`.
+  **The archive holds your tokens in plain text:** its `settings.json` has every
+  API key and sign-in, also the ones kept in the secret store of the system (see
+  [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)). Protect it. The
+  encrypted `settings.json.secrets` of Linux is left out, because only this user
+  of this computer can read it. When the secrets cannot be read, the export
+  fails. An archive made by an earlier version of `zen` after the secrets moved
+  to the store does not hold them.
   Temporary coordination artifacts of the export itself are excluded, and
   the archive is never added to itself when saved inside `~/.zencode/`.
   The Linux `voice/` directory is excluded as well: its programs and models
@@ -465,7 +607,8 @@ directory between machines in one step:
   The build directories of the installed features are not in the archive
   either, so rebuild the features after an import: the optional ones from
   `zen --setup` > **Features** (Update installed), the Builder-generated ones
-  with `feature.build`.
+  with `feature.build`. The API keys and sign-ins of the archive replace those
+  of this computer, never mixed with them, and move to the secret store.
 - **Clean memory** lists the memory graphs under `~/.zencode/memory/` (the
   current project and the other projects, with size and modification date) in a multiple-selection list: `Space` or `X`
   ticks a graph, `A` ticks all, `N` none, and `Enter` confirms; with nothing
@@ -534,8 +677,9 @@ directory between machines in one step:
     group finds nothing.
   - *App build directory* (macOS): `app/build`; the installed app in
     `app/current` is kept.
-  - *ZenCRON build directory*: `zencron/package/.build`; the installed
-    `bin/ZenCRON` is kept.
+  - *ZenCRON*: `bin/ZenCRON` and `zencron/`, left by earlier versions, which
+    built ZenCRON for scheduled prompts. The group is skipped, with a message,
+    while a line of your crontab still names ZenCRON.
 
   The two browser groups are what `browser-tools` declares for its directory,
   and are offered whether or not it is installed. They are skipped, with a
@@ -548,9 +692,10 @@ directory between machines in one step:
   Symbolic links are never followed: a path that is, or goes through, a link
   is left in place. A report lists the exact paths and sizes of the chosen
   groups and their total; nothing is deleted until you confirm (default No).
-  No copy is kept: the features, the app and ZenCRON rebuild from scratch on
-  their next update. A path that cannot be deleted is reported without
-  stopping the others, and the summary shows the space freed.
+  No copy is kept: the features and the app rebuild from scratch on their next
+  update, and ZenCRON is not used any more. A path that cannot be deleted is
+  reported without stopping the others, and the summary shows the space
+  freed.
 - **Rebuild memory embeddings** gives a vector from the configured embedding
   model to every active entry that lacks one, in every memory graph under
   `~/.zencode/memory/`, and deletes the vectors of archived entries. It uses
@@ -564,7 +709,12 @@ directory between machines in one step:
   exit" when the embedding configuration changed. See
   [Docs/memory.md](memory.md#memory-re-embedding).
 - **Reset configuration** is the same reset previously found in the
-  main setup menu, now grouped here with the other data operations.
+  main setup menu, now grouped here with the other data operations. It also
+  deletes the API keys and sign-ins from the secret store of the system, also
+  those that can no longer be read or decrypted. When the store is locked, not
+  ready, or refuses, the files come back and nothing is reset. When a later step
+  fails after unreadable secrets were deleted, those do not come back, and the
+  message says so.
 - Esc on the Data management menu returns to the main setup
   menu. Esc on a prompt of an action (Export, Import, Clean support directory,
   Reset) returns to Data management with the data untouched; for Export,
@@ -583,10 +733,11 @@ directory between machines in one step:
   partly removed.
 
 Backups are **not encrypted**: they contain provider API keys, OAuth
-tokens, and permissions in plain text, exactly as stored on disk. Keep the
-archive private, and prefer a secure channel when moving it to another
-machine. After a successful import, setup restarts so the imported
-configuration is read from scratch.
+tokens, the Telegram bot token, and permissions in plain text. Anyone who can
+read the archive can use your accounts. Keep it private, move it to another
+machine over a secure channel, and delete it when you no longer need it. After a
+successful import, setup restarts so the imported configuration is read from
+scratch.
 
 The support directory actually used — including any `ZENCODE_SUPPORT_DIRECTORY`
 override — is the one exported and imported, and every prompt prints the
@@ -612,7 +763,9 @@ zen [--tui] [--telegram] [-p PROMPT] [-f PATH] [--jsonl] [--version] [--doctor] 
   and final response as JSON Lines. See the [JSONL protocol guide](jsonl.md).
 - `--version`: print the ZenCODE version and exit.
 - `--doctor`: print a redacted, read-only diagnostic report and exit. It never
-  starts setup, accesses a provider, creates configuration, or writes a log.
+  starts setup, accesses a provider, creates configuration, or writes a log. It
+  asks the secret store whether the saved API keys and sign-ins can be read, but
+  never opens a window for it and moves nothing.
 - `--setup`: open the interactive setup and exit. It is the only way to start
   setup: it always opens the setup menu (also when ZenCODE is already
   configured), never enters a chat, and exits with status 0 when a valid
@@ -1104,6 +1257,12 @@ the diagnostic-log status without printing API keys, OAuth tokens, or Telegram
 credentials. A missing setup is a warning, so the command remains convenient in
 scripts and clean installations.
 
+The check **API keys and sign-ins** says where the saved secrets are: in the
+login keychain, in `settings.json.secrets`, or in plain text in `settings.json`,
+with the reason why this system has no store for them. It fails when they cannot
+be read. It also warns when a `settings.json.invalid` copy exists, which may
+hold secrets. See [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins).
+
 The `Scheduled prompts` section reports on the tools behind
 [scheduled prompts](#scheduled-prompts-crontab): it warns about a missing
 `crontab` or `sendmail` and, on WSL, about the cron service. These are warnings
@@ -1354,7 +1513,7 @@ Commands start with `/`:
 
 **Scheduling:**
 - `/cron` / `/cron list` — show the `MAILTO` recipient and the scheduled prompts, each with its number, schedule, agent, working directory, output kind (`text` or `JSONL`), and prompt. See [Scheduled Prompts (crontab)](#scheduled-prompts-crontab).
-- `/cron add [-json] [-agent <name>] <schedule> [-f <path>] <prompt>` — schedule a prompt for the working directory of the session. With `-agent <name>`, the job runs with that agent profile; without it, with the default developer of the project (normally `Developer`), whatever agent is selected in the session. With `-f <path>`, the prompt is read from that absolute file at every run, and the prompt may be omitted (see [Schedules](#schedules)). By default the mail holds the final answer text; with the `-json` option right after `add`, the job runs with `--jsonl` and the mail holds the JSONL records of the run (see [Results and mail](#results-and-mail)). The schedule is five numeric cron fields — minute 0-59, hour 0-23, day-of-month 1-31, month 1-12, and day-of-week 0-7 (0 and 7 = Sunday), each `*`, `*/step`, or a list of `n`, `a-b`, and `a-b/step` — with no month or day names, or one of `@reboot`, `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`. The prompt must fit on one line. ZenCRON must be built first from `zen --setup` > **Scheduled prompts (ZenCRON)**, and `zen` must be installed in `/usr/local/bin` or another directory of the `PATH` of the ZenCODE crontab block; otherwise the command is refused and nothing is written (see [ZenCRON](#zencron-the-host-that-cron-runs)).
+- `/cron add [-json] [-agent <name>] <schedule> [-f <path>] <prompt>` — schedule a prompt for the working directory of the session. With `-agent <name>`, the job runs with that agent profile; without it, with the default developer of the project (normally `Developer`), whatever agent is selected in the session. With `-f <path>`, the prompt is read from that absolute file at every run, and the prompt may be omitted (see [Schedules](#schedules)). By default the mail holds the final answer text; with the `-json` option right after `add`, the job runs with `--jsonl` and the mail holds the JSONL records of the run (see [Results and mail](#results-and-mail)). The schedule is five numeric cron fields — minute 0-59, hour 0-23, day-of-month 1-31, month 1-12, and day-of-week 0-7 (0 and 7 = Sunday), each `*`, `*/step`, or a list of `n`, `a-b`, and `a-b/step` — with no month or day names, or one of `@reboot`, `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`. The prompt must fit on one line. `zen` must be installed in `/usr/local/bin` or another directory of the `PATH` of the ZenCODE crontab block; otherwise the command is refused and nothing is written (see [The `zen` that cron runs](#the-zen-that-cron-runs)).
 - `/cron remove <n>` — remove scheduled prompt `<n>`; the entries after it are renumbered.
 - `/cron run <n>` — run scheduled prompt `<n>` now, the way cron runs it, in the background, and show the result in the terminal instead of mailing it.
 - `/cron mailto [address|none|default]` — without an argument, show the address that receives scheduled-prompt results; with one, set it. `none` sends no mail; `default` removes the override and uses the local mailbox of the crontab owner.
@@ -1752,12 +1911,19 @@ folder. The one exception is `features/`, for an agent that may create features
 (the Builder). Without an operator, such as in a scheduled prompt, these calls are
 refused unless you approved them with **Always** before.
 
-No local tool can read, search, change, move, or delete `settings.json` and
-`permissions.json` in the support directory, nor the copies and temporary files
-ZenCODE makes of them, whatever path leads there: they hold your API keys and your
-approvals. This is not a consent, so neither **Always** nor Full access lifts it;
-searches skip those files. It does not cover `local.exec`, feature tools, or MCP
-servers: a shell command you approved, such as `cat`, can still read them.
+No local tool can read, search, change, move, or delete `settings.json`,
+`settings.json.secrets`, and `permissions.json` in the support directory, nor the
+copies and temporary files ZenCODE makes of them, whatever path leads there: they
+hold your configuration, your secrets, and your approvals. This is not a consent,
+so neither **Always** nor Full access lifts it; searches skip those files. It does
+not cover `local.exec`, feature tools, or MCP servers: a shell command you
+approved, such as `cat`, can still read them.
+
+In the result of every tool, ZenCODE replaces the saved API keys, sign-ins, and
+bot token, and the keys and tokens it takes from the environment, with
+`[redacted by ZenCODE]`. This filter is not a protection: a command written to
+hide a value, for example one that prints it in another encoding or in parts,
+gets around it (see [security.md](security.md#secrets-in-tool-results)).
 
 A feature tool asks for the consent its feature requires. A tool that declares a
 preflight is asked before every call, and the answer names the operation to
@@ -1800,14 +1966,15 @@ Delegated sub-agents ask for the same approvals as the coordinator. Their reques
 
 `/cron` runs prompts at set times, even when no ZenCODE session is open. Each
 scheduled prompt is an entry in the crontab of the system user who runs
-ZenCODE: when the entry is due, cron starts ZenCRON, which starts a headless
-`zen -p` or `zen -f` turn (see [ZenCRON](#zencron-the-host-that-cron-runs)), and
-its output is mailed (see [Results and mail](#results-and-mail));
+ZenCODE: when the entry is due, cron starts a headless `zen -p` or `zen -f`
+turn, and its output is mailed (see [Results and mail](#results-and-mail));
 with the `-json` option the turn also gets `--jsonl`, and the mail holds the
 JSONL records of the run. There is no daemon,
-no launchd or systemd unit, and no lock against overlapping runs: cron starts
-each entry when it is due, so if one run is still going when the next one is
-due, the next run starts anyway, as with any cron job.
+no installed launchd agent or systemd unit, and no lock against overlapping
+runs: cron starts each entry when it is due, so if one run is still going when
+the next one is due, the next run starts anyway, as with any cron job. On macOS
+`zen` moves each run into your login session, so you must be logged in to the
+Mac (see [The run in your session](#the-run-in-your-session-macos)).
 
 `/cron` is a command of the interactive terminal and of the macOS app (see
 [app.md](app.md#scheduled-prompts)), which run it the same way on the same
@@ -1817,11 +1984,6 @@ Telegram and ACP do not offer it, there is no `zen` subcommand for scheduling,
 and the model has no tool to create or change scheduled prompts.
 
 ### Quick start
-
-Build ZenCRON once, before the first `/cron add`: run `zen --setup`, choose
-**Scheduled prompts (ZenCRON)**, and choose **Build and install ZenCRON**. It
-needs a ZenCODE source checkout and a Swift toolchain, as the optional features
-do (see [ZenCRON](#zencron-the-host-that-cron-runs)). Then:
 
 ```text
 /cron add 0 9 * * 1-5 Summarize the open pull requests
@@ -1834,26 +1996,28 @@ do (see [ZenCRON](#zencron-the-host-that-cron-runs)). Then:
 /cron remove 1
 ```
 
-`/cron add` needs `crontab`, the ZenCRON that `zen --setup` built, and a `zen` that
-ZenCRON can find, normally the one that `Scripts/install.sh` and
-`Scripts/install-linux.sh` install in `/usr/local/bin` (see
-[The `zen` that cron runs](#the-zen-that-cron-runs)). Without ZenCRON it refuses
-and sends you to `zen --setup`. Results arrive by mail: through `sendmail`, or through
+`/cron add` needs `crontab` and a `zen` that cron can find, normally the one
+that `Scripts/install.sh` and `Scripts/install-linux.sh` install in
+`/usr/local/bin` (see [The `zen` that cron runs](#the-zen-that-cron-runs)).
+Results arrive by mail: through `sendmail`, or through
 Mail.app on macOS when `/cron mailto` holds an email address (see
 [Results and mail](#results-and-mail)). `zen --doctor` reports a missing
 `crontab` or `sendmail`.
 
 `/cron add` replies with the line it wrote, the working directory the job runs
-in (always the one of the session where you typed the command), the ZenCRON that
-cron will run, and the `zen` that ZenCRON will start:
+in (always the one of the session where you typed the command), and the `zen`
+that cron will run:
 
 ```text
 Scheduled prompt #1 added:
-  0 9 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --working-directory '/Users/me/Projects/app' -p 'Summarize the open pull requests'
+  0 9 * * 1-5 zen --working-directory '/Users/me/Projects/app' -p 'Summarize the open pull requests'
   dir: /Users/me/Projects/app (working directory of this session)
-  ZenCRON: /Users/me/.zencode/bin/ZenCRON (ZenCRON 1)
   zen: /usr/local/bin/zen (PATH=/usr/local/bin:/usr/bin:/bin)
 ```
+
+On macOS, when that `zen` is signed ad hoc, the reply ends with a warning: after
+every update macOS asks again for the privacy permissions and for the tokens in
+the Keychain (see [Code Signing on macOS](#code-signing-on-macos)).
 
 `/cron list`, or `/cron` alone, shows the mail recipient and one numbered row
 per scheduled prompt, including whether it mails the answer text (`output: text`)
@@ -1952,16 +2116,16 @@ checked before the crontab is read, so a rejected `/cron add` changes nothing.
 
 ### What a scheduled run does
 
-Each entry runs ZenCODE in headless mode, through ZenCRON:
+Each entry runs ZenCODE in headless mode:
 
 ```text
-[ZENCODE_SUPPORT_DIRECTORY='<value>' ]'<support directory>/bin/ZenCRON' [--agent '<name>'] --working-directory '<TUI session working directory>' [--jsonl] [-f '<path>'] [-p '<prompt>']
+[ZENCODE_SUPPORT_DIRECTORY='<value>' ]zen [--agent '<name>'] --working-directory '<TUI session working directory>' [--jsonl] [-f '<path>'] [-p '<prompt>']
 ```
 
-ZenCRON runs `zen` with everything after its own path, as in
-`zen [--agent '<name>'] --working-directory '<…>' …`. Entries written before
-ZenCRON existed start with a bare `zen` in place of the quoted ZenCRON path; they
-still work (see [Entries written before ZenCRON](#entries-written-before-zencron)).
+cron finds `zen` on the `PATH=` line of the ZenCODE block (see
+[The `zen` that cron runs](#the-zen-that-cron-runs)). Lines written by earlier
+versions can differ (see
+[Entries written by earlier versions](#entries-written-by-earlier-versions)).
 
 At least one of `-f` and `-p` is present, and `-f` comes first when both are.
 `--jsonl` is present for entries added with `-json` and for entries written by
@@ -2014,14 +2178,15 @@ scheduled prompt is two lines after them: a marker line,
 PATH=/usr/local/bin:/usr/bin:/bin
 MAILTO=me@example.com
 # zencode-cron id=3F2C9A7E-5B1D-4C8E-9A61-0D2E7B4F8C15 created=2026-10-25T07:30:00Z
-30 7 * * 1-5 '/Users/me/.zencode/bin/ZenCRON' --agent 'Assistant' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
-@daily '/Users/me/.zencode/bin/ZenCRON' --working-directory '/Users/me/Projects/app' --jsonl -p 'Summarize the open pull requests'
+30 7 * * 1-5 zen --agent 'Assistant' --working-directory '/Users/me/Projects/app' -p 'Summarize the open issues and unread mail'
+@daily zen --working-directory '/Users/me/Projects/app' --jsonl -p 'Summarize the open pull requests'
 # <<< ZenCODE cron <<<
 ```
 
-Lines outside the block stay byte-identical and in their original order. The
-block is always written at the end of the crontab, after a blank line; lines
-found after it, for example after a manual edit, are moved above it. Variable
+Lines outside the block stay byte-identical and in their original order.
+`/cron add`, `/cron remove`, and `/cron mailto` write the block at the end of
+the crontab, after a blank line; lines found after it, for example after a
+manual edit, are moved above it. Variable
 assignments that come before the block, such as `SHELL=` or your own
 `MAILTO=`, also apply to ZenCODE entries, except `PATH`, which the block sets,
 and `MAILTO` once the block has its own.
@@ -2032,7 +2197,7 @@ The crontab can also be edited by hand:
   a command that ZenCODE did not write, `/cron list` shows it as
   `command: …`, and it can still be run and removed. A line edited to run
   `zen` by a quoted absolute path, such as `'/opt/zen/bin/zen'`, is still read
-  as a ZenCODE entry, like the lines that run ZenCRON by its quoted path.
+  as a ZenCODE entry.
 - Any other line inside the block is listed as `(unrecognized)`. It has a
   number and can be removed, but not run.
 - A begin marker without its end marker, or a second block, makes every `/cron`
@@ -2042,134 +2207,86 @@ The crontab can also be edited by hand:
 - A crontab that is not valid UTF-8 is never rewritten; convert it to UTF-8
   with `crontab -e` first.
 
-### ZenCRON: the host that cron runs
-
-Every cron line that `/cron add` writes starts `ZenCRON`, a small program
-installed at `~/.zencode/bin/ZenCRON` (at `$ZENCODE_SUPPORT_DIRECTORY/bin/ZenCRON`
-when that variable is set). ZenCRON starts `zen` with the arguments of the line
-and ends the way `zen` ended. `/cron add` needs it on macOS and Linux alike.
-
-On macOS, the privacy permissions of a cron job (Desktop, Documents, Downloads,
-Calendar, Reminders, Contacts, and so on) go to the first program that cron
-starts, and they stay with it for every program it starts in turn, such as the
-features that `zen` launches. `zen` is signed only ad hoc, so its identity
-changes with every installation, and macOS asks for the same permissions again
-after each update. ZenCRON does not change from one ZenCODE update to the next,
-so macOS asks once, for ZenCRON.
-
-What ZenCRON does:
-
-- cron runs it by absolute path, with the arguments of the line.
-- It looks for `zen` on the `PATH` it receives, which under cron is the `PATH=`
-  line of the ZenCODE block, with the same rule as `/cron add` (see
-  [The `zen` that cron runs](#the-zen-that-cron-runs)).
-- It starts `zen` as a child and never replaces itself with `zen`: after that,
-  macOS would attribute the permissions to `zen` again. The child gets the same
-  arguments, environment, and standard streams. ZenCRON waits for it and ends
-  with its exit status, or by the same signal. SIGTERM, SIGINT, SIGHUP, and
-  SIGQUIT are forwarded to `zen`.
-- When it finds no `zen`, it writes `ZenCRON: no executable zen in PATH=<value>`
-  to standard error and exits with status 127. Cron mails that message.
-- `ZenCRON --zencron-version` prints `ZenCRON 1`. The number changes only when
-  the behaviour of ZenCRON changes.
-
+<a id="zencron-the-host-that-cron-runs"></a>
 <a id="build-zencron-from-setup"></a>
 
-#### Build ZenCRON from `zen --setup`
+### The run in your session (macOS)
 
-The installers and the release archives do not contain ZenCRON. Run `zen --setup`
-and choose **Scheduled prompts (ZenCRON)**; no model has to be configured. The
-section shows one of these lines:
+cron runs its jobs outside your login session. There the login keychain, which
+holds your API keys and sign-ins, is locked, and macOS cannot ask for a privacy
+permission. So when cron starts a `zen` that nobody types in, it asks launchd to
+start it again in your session, and waits for it. Nothing changes for cron: the
+run has the same arguments, environment, working directory, and standard
+streams, and `zen` ends with the same exit status or signal. It forwards
+`SIGTERM`, `SIGINT`, `SIGHUP`, and `SIGQUIT`. The launchd job is removed when
+the run ends.
 
-```text
-ZenCRON: not installed (expected at /Users/me/.zencode/bin/ZenCRON)
-ZenCRON: ZenCRON 1 installed at /Users/me/.zencode/bin/ZenCRON
-ZenCRON: installed at /Users/me/.zencode/bin/ZenCRON, but it does not start (it exited with status 1)
-```
+- **Which runs move.** A run that cron started, also through a script of yours:
+  a headless prompt (`-p` or `-f`), `--telegram`, `--acp`, or the chat without a
+  terminal, which reads a pipe or a file. A run from a terminal, SSH, launchd,
+  or `/cron run` stays where it is, and so does the chat in a terminal.
+- **You must be logged in to the Mac.** Between the start of the Mac and your
+  login, and after you log out, there is no session, and the run fails with
+  `Log in to the Mac: what cron starts needs your session. This run did not
+  start.` cron mails that line itself, not through Mail.app. With `--jsonl` it
+  is an `error` record of category `runtime`, with the same message (see
+  [jsonl.md](jsonl.md)). An `@reboot` entry, such as `@reboot zen --telegram`,
+  normally runs before you log in, so it fails.
+- **The crontab of root does not work:** root has no login session.
+- **Privacy permissions** of a scheduled prompt (Documents, Desktop, Downloads,
+  Calendar, Reminders, Contacts, and so on) are asked for `zen`, also for the
+  features it starts. macOS records them for the path of `zen`, and keeps them
+  across updates while `zen` is signed with the local certificate (see
+  [Code Signing on macOS](#code-signing-on-macos)).
+- **Full Disk Access,** when you need it, goes to `zen` (`/usr/local/bin/zen`),
+  not to `/usr/sbin/cron`.
 
-Then choose **Build and install ZenCRON** (**Rebuild and update ZenCRON** when it
-is installed), or press Esc to leave without doing anything. The build:
+### Entries written by earlier versions
 
-- uses the ZenCODE source checkout of the optional features (the checkout
-  `zen` was built from, the installer copy in `~/.zencode/source`, or the current
-  directory), which must contain `Sources/ZenCRON/Package.swift`, and needs a
-  Swift toolchain;
-- works on a copy of the package in `~/.zencode/zencron/package`, whose `.build`
-  directory is kept, so builds after the first are incremental;
-- runs `swift build -c release --product ZenCRON` with a timeout of 900 seconds,
-  printing progress lines that start with `•`, and `Still building ZenCRON…` with
-  the elapsed seconds every 15 seconds;
-- installs the binary as it was built, without sudo, at `~/.zencode/bin/ZenCRON`.
+Lines that start with a bare `zen` work as they are. Some earlier versions wrote
+lines that run ZenCRON, a small program that `zen --setup` built, which then
+started `zen`. It is not used any more.
 
-What happens to a ZenCRON that is already installed depends on the platform:
-
-- On macOS, an installed ZenCRON that reports the same version as the new build
-  is kept, because replacing the binary makes macOS ask for the permissions
-  again. A different version, or one that does not report its version, is
-  replaced.
-- On Linux, an installed ZenCRON is always replaced. The Swift runtime it uses is
-  linked dynamically to the toolchain, so after a change of the Swift toolchain
-  an earlier ZenCRON may no longer start: build it again from `zen --setup`.
-
-The section ends with one of these messages. `<path>` is the path of the
-installed file and `<reason>` the cause that the system reports:
-
-| Message | Meaning |
-| --- | --- |
-| `Installed ZenCRON 1 at <path>.` | First installation. |
-| `Replaced ZenCRON at <path> with ZenCRON 1.` | An installed ZenCRON was replaced. |
-| `ZenCRON 1 is already installed at <path>; it was kept so that macOS keeps the privacy permissions of scheduled prompts.` | macOS: the installed version equals the new build. Nothing changed. |
-| `ZenCRON cannot be built: no ZenCODE source checkout was found. Building it needs a ZenCODE source checkout and a Swift toolchain, as for the optional features.` | No checkout. Start `zen` from a ZenCODE checkout, or keep the installer copy in `~/.zencode/source`. |
-| `ZenCRON cannot be built: <checkout>/Sources/ZenCRON/Package.swift does not exist. Building it needs a ZenCODE source checkout and a Swift toolchain, as for the optional features.` | The checkout is older than ZenCRON. Update it. |
-| `ZenCRON could not be built: swift build exited with status <n>.` | The last lines of the build output (at most 40 lines or 4,000 characters) follow. |
-| `ZenCRON could not be built: swift build did not finish within 900 seconds.` | Run the section again; the working copy keeps what was already built. |
-| `ZenCRON could not be built: swift could not be run: <reason>` | No usable Swift toolchain. |
-| `ZenCRON could not be built: the package could not be copied to <path>: <reason>` | The working copy in `~/.zencode/zencron/package` cannot be written. |
-| `ZenCRON could not be built: swift build succeeded, but the executable <path> was not produced.` | The build did not leave the expected file. |
-| `The ZenCRON built at <path> does not report its version (<reason>); nothing was installed.` | The new binary does not answer `--zencron-version` as `ZenCRON <number>`. The installed one is untouched. |
-| `Could not install ZenCRON at <path>: <reason>` | The file or its directory cannot be written. |
-
-`/cron add` checks the installed file every time. It must exist, be executable,
-and answer `--zencron-version` with a single `ZenCRON <number>` line within 10
-seconds. Otherwise it refuses without reading or writing the crontab (see
-[Errors and fixes](#errors-and-fixes)).
-
-#### Entries written before ZenCRON
-
-Earlier versions of `/cron add` wrote lines that start with a bare `zen`. They
-stay valid: `/cron list` shows them, `/cron run` and `/cron remove` handle them,
-and cron still runs them with the `PATH=` line of the block. ZenCODE does not
-rewrite them. On macOS, though, the permissions of such a line belong to `zen`,
-so the prompts come back after every update. To move an entry to ZenCRON, build
-ZenCRON, then run `/cron remove <n>` and `/cron add` again with the same
-schedule and prompt.
+- The first `/cron` command that reads the crontab, in the terminal or in the
+  macOS app, and `zen --setup` convert the lines of the ZenCODE block that run
+  ZenCRON. Only the program of the line changes, and the block stays where it
+  is. ZenCODE says, for example,
+  `Converted 1 scheduled prompt: cron now starts zen itself, and ZenCRON is no
+  longer needed.` On macOS it adds that macOS asks for the privacy permissions
+  once more, for `zen`.
+- Until a line is converted, it keeps working as long as ZenCRON is there.
+- A line that you edited, and every line outside the block, is left as it is:
+  change it with `crontab -e`. When the crontab cannot be written, ZenCODE says
+  so and leaves the lines as they are.
+- `bin/ZenCRON` and `zencron/` stay in the support directory until you delete
+  them with **Clean support directory** (see
+  [Data Management](#data-management-backup-exportimport)), which keeps them
+  while a line of your crontab names ZenCRON.
 
 ### The `zen` that cron runs
 
-ZenCRON looks for `zen` on the `PATH` that cron gives it: the `PATH=` line of the
+cron looks for `zen` on the `PATH` of the job: the `PATH=` line of the
 ZenCODE block. Cron gives its jobs only `PATH=/usr/bin:/bin`, which does not
 include `/usr/local/bin`, where `Scripts/install.sh` and
 `Scripts/install-linux.sh` install `zen` by default. So the block starts with
-`PATH=/usr/local/bin:/usr/bin:/bin`. The block is always the last part of the
-crontab and cron applies a variable assignment only to the lines after it, so
-this `PATH` affects the ZenCODE entries and nothing else. The commands that the
-agent runs during a scheduled prompt see `/usr/local/bin` in their `PATH` as
-well.
+`PATH=/usr/local/bin:/usr/bin:/bin`. `/cron` writes the block as the last part
+of the crontab and cron applies a variable assignment only to the lines after
+it, so this `PATH` affects the ZenCODE entries and nothing else. The commands
+that the agent runs during a scheduled prompt see `/usr/local/bin` in their
+`PATH` as well.
 
 `zen` must therefore be installed in `/usr/local/bin` or in another directory of
-the block's `PATH`. ZenCRON runs the first executable `zen` it finds there; it
-reads the directories in order and ignores empty and relative ones. `/cron add`
-applies the same rule and, when there is no `zen`, refuses to schedule and writes
-nothing to the crontab. When it succeeds, its confirmation names both programs,
-for example `ZenCRON: /Users/me/.zencode/bin/ZenCRON (ZenCRON 1)` and
-`zen: /usr/local/bin/zen (PATH=/usr/local/bin:/usr/bin:/bin)`.
+the block's `PATH`. `/cron add` looks for the first executable `zen` in the
+absolute directories of that line and, when there is none, refuses to schedule
+and writes nothing to the crontab. When it succeeds, its confirmation names it,
+for example `zen: /usr/local/bin/zen (PATH=/usr/local/bin:/usr/bin:/bin)`.
 
 The `PATH=` line can be edited by hand, for example to add `/opt/homebrew/bin` or
 the directory where you keep a private build; use absolute directories, because
 cron does not expand `~` or `$HOME`. ZenCODE keeps a customized `PATH=` line when
 it rewrites the block, and `/cron add` and `/cron run` use it. A block without a
 `PATH=` line, such as one written by hand, gets the default line the next time
-ZenCODE writes the crontab; until then ZenCRON receives the `PATH` of cron, which
+ZenCODE writes the crontab; until then the job has the `PATH` of cron, which
 does not include `/usr/local/bin`. Entries that run `zen` by an absolute path keep
 working. A block with no entry and no `MAILTO=` line, for example after the last
 entry is removed, is deleted whole, customized `PATH=` included.
@@ -2190,8 +2307,7 @@ holds the [JSONL records](jsonl.md) of the run: `run.started`, the tool
 records, the final answer in `message.completed`, and `run.completed`, or an
 `error` record when the run fails. They land in the mail body as they are. In
 JSONL mode `zen` writes nothing to standard error, so standard error only
-carries messages from ZenCRON or the shell, for example when ZenCRON cannot find
-`zen`. Entries
+carries messages from the shell, for example when it cannot find `zen`. Entries
 written earlier, with `--jsonl` in their line, keep their JSONL output.
 
 Cron sends a mail whenever a run prints anything, which is every run in
@@ -2223,9 +2339,13 @@ standard output not connected to a terminal and `MAILTO` holds an address with
 `@` (which is how cron starts a job of the ZenCODE block after
 `/cron mailto <address>`), `zen` does not leave the mail to cron. It captures
 what it would have printed and sends it as one message from the default account
-of Mail.app, through the mail service that the feature catalog declares: the `macos.mail`
-tool of `macos-tools`, which must be installed
-(`zen --install-features macos-tools`) and enabled (`/tools`). Then it
+of Mail.app, under the sender name `ZenCODE`, through the mail service that the
+feature catalog declares: the `macos.mail` tool of `macos-tools`, which must be
+installed (`zen --install-features macos-tools`) and enabled (`/tools`). The
+name needs both an updated `zen` and an updated `macos-tools`
+(`zen --setup` > **Features**, Update installed); an earlier `macos-tools` sends
+under the name of the account. Mail keeps its own sender when it does not accept
+the name. Then `zen`
 prints nothing, so cron sends no second message. The exit status stays that of
 the run. Without `MAILTO`, with a bare user name, or after `/cron mailto none`,
 nothing changes and cron handles the output as described above.
@@ -2284,11 +2404,10 @@ goes through cron's `sendmail`.
 `/cron run <n>` runs entry `<n>` at once, the way cron would: with `/bin/sh -c`,
 a minimal environment (`HOME`, `LOGNAME`, `USER`, `SHELL=/bin/sh`, and `PATH`),
 the working directory set to `HOME`, and empty stdin. `PATH` is the one of the
-ZenCODE block (`/usr/local/bin:/usr/bin:/bin` unless you edited it), so ZenCRON
-finds `zen` exactly as under cron (and the shell finds the bare `zen` of an older
-line). Other variable assignments elsewhere in the crontab
-are not applied. The run happens in the background, so the TUI stays responsive.
-At most one `/cron run` can be in progress per session; a second request is
+ZenCODE block (`/usr/local/bin:/usr/bin:/bin` unless you edited it), so the
+shell finds `zen` exactly as under cron. Other variable assignments elsewhere in
+the crontab are not applied. The run happens in the background, so the TUI stays
+responsive. At most one `/cron run` can be in progress per session; a second request is
 refused until the first one finishes.
 
 Unlike cron, `/cron run` sends no mail: ZenCODE reads the output itself and
@@ -2305,17 +2424,17 @@ Two pull requests are open; both pass CI.
 ```
 
 The first line gives the duration and the exit status: `0` for success, `1`
-when the run failed, `127` when ZenCRON found no `zen` (or, for an older line,
-the shell found none), and 128 plus the
+when the run failed, `127` when the shell found no `zen`, and 128 plus the
 signal number when a signal stopped it. Then comes the result. For a text entry
 it is the text that the run printed on standard output, trimmed, or
 `No output on stdout.` when there is none. For a JSONL entry, and for an entry
 with a command that ZenCODE did not write, it is the text of the last
 `message.completed` record; without one, `Error (<category>): <message>` from
 the last `error` record, or `No JSONL result on stdout.`. The last 20 lines of
-standard error follow, when there are any. Use it to check that ZenCRON finds
-`zen` and that the working directory and the approvals work in the cron
-environment.
+standard error follow, when there are any. Use it to check that the shell finds
+`zen` and that the working directory and the approvals work with the environment
+of cron. On macOS it runs in the session you are in, so it does not test the move
+into your session or the privacy permissions of `zen`.
 The report is shown only in the terminal (in the macOS app, in the window that
 started the run); it is not forwarded to Telegram.
 
@@ -2326,17 +2445,17 @@ report. In the macOS app, quitting the app does the same.
 ### Platform notes
 
 - macOS and Linux are fully supported.
-- macOS attributes the privacy permissions of a scheduled prompt to ZenCRON, so
-  they survive updates of `zen` and of the features as long as ZenCRON is not
-  replaced (see [ZenCRON](#zencron-the-host-that-cron-runs)). macOS protects
+- On macOS, a scheduled prompt runs in your login session, and its privacy
+  permissions are asked for `zen` (see
+  [The run in your session](#the-run-in-your-session-macos)). macOS protects
   Documents, Desktop, and Downloads. When the working directory, or a prompt
-  file added with `-f`, is in one of them, macOS asks once to allow ZenCRON, or
-  you can grant Full Disk Access to ZenCRON (`~/.zencode/bin/ZenCRON`) in System
-  Settings > Privacy & Security > Full Disk Access. Grant it to ZenCRON, not to
-  `/usr/sbin/cron`. Entries written before ZenCRON still belong to `zen` (see
-  [Entries written before ZenCRON](#entries-written-before-zencron)).
-- Linux replaces ZenCRON at every build from `zen --setup`. After a change of the
-  Swift toolchain, build it again there.
+  file added with `-f`, is in one of them, macOS asks once to allow `zen`, or
+  you can grant Full Disk Access to `zen` in System Settings > Privacy &
+  Security > Full Disk Access.
+- On Linux cron runs `zen` directly. With systemd 256 or later it reads the saved
+  keys from `settings.json.secrets`, without a desktop session. Right after the
+  computer starts, systemd may not answer yet: `zen` waits up to 10 seconds, and
+  then the run fails.
 - WSL does not start the cron service by itself. Start it with
   `sudo service cron start`, or enable systemd in `/etc/wsl.conf`.
 
@@ -2345,9 +2464,8 @@ reports a missing `crontab`, looked for in `/usr/bin` and `/bin`, or a missing
 `sendmail`, looked for in `/usr/sbin` and `/usr/lib`; `/cron` uses the same
 locations and does not search `PATH`. On WSL it always reminds you to start
 the cron service. These are warnings only; the exit code stays 0. See
-[Diagnostics](#diagnostics). The doctor does not check that ZenCRON is installed
-or that `zen` is on the block's `PATH`, which `/cron add` does, nor Full Disk
-Access on macOS.
+[Diagnostics](#diagnostics). The doctor does not check that `zen` is on the
+block's `PATH`, which `/cron add` does, nor Full Disk Access on macOS.
 
 ### Errors and fixes
 
@@ -2356,11 +2474,13 @@ Access on macOS.
 | `crontab is not installed; see zen --doctor` | No executable `crontab` in `/usr/bin` or `/bin`. Install cron. |
 | `crontab failed with exit status …` | `crontab` refused the operation; the rest of the message is its error. A common cause is a user who is not allowed to use cron (`cron.allow`, `cron.deny`). |
 | `The ZenCODE block in your crontab is malformed: …` | The block has no end marker, or there are two blocks. Fix it with `crontab -e`. |
-| ``ZenCRON runs `zen` with PATH=…, but no executable zen was found there. …`` | Install `zen` in `/usr/local/bin`, or add its directory to the block's `PATH=` line. Nothing was written. |
-| `ZenCRON is not installed at <path>. Build it from zen --setup › Scheduled prompts (ZenCRON), then retry.` | There is no ZenCRON at that path. Build it as described in [Build ZenCRON from `zen --setup`](#build-zencron-from-setup). The crontab was neither read nor written. |
-| `ZenCRON at <path> does not start (<reason>). Rebuild it from zen --setup › Scheduled prompts (ZenCRON), then retry.` | The file exists but did not answer `--zencron-version` with a single `ZenCRON <number>` line. `<reason>` is `it is not executable`; `it could not be launched: …`; `it did not answer --zencron-version within 10 seconds`; `it exited with status <n>`, followed by `: ` and its error output when it printed any; `it printed no version`; `it printed more than one line instead of a single version line`; or `it printed '…' instead of 'ZenCRON <number>'`. Rebuild it from `zen --setup`, for example after a change of the Swift toolchain on Linux. The crontab was neither read nor written. |
-| `ZenCRON: no executable zen in PATH=…` | Printed by ZenCRON when a scheduled prompt runs, with exit status 127: cron mails it, and `/cron run` shows it in the report. No `zen` was found in the block's `PATH=` line; install `zen` there or fix the line. |
-| `ZenCRON: cannot run <path>: …` | Printed by ZenCRON with exit status 127, like the previous one: it found `zen` at `<path>` but the system could not start it; the rest is the reason it reports. |
+| ``cron runs `zen` with PATH=…, but no executable zen was found there. …`` | Install `zen` in `/usr/local/bin`, or add its directory to the block's `PATH=` line. Nothing was written. |
+| `Log in to the Mac: what cron starts needs your session. This run did not start.` | macOS: cron started the run while you had no login session. Log in to the Mac; the next run works. With `--jsonl` the `error` record has the same message. |
+| `The run that cron started could not start in your session: <reason>.` | macOS: launchd did not start `zen` in your session. The reason says why. |
+| `The run that cron started was interrupted in your session, and nothing says how it ended.` | macOS: the run was stopped in your session without reporting an exit status. |
+| `… scheduled prompt … ZenCRON, because the crontab could not be changed: …` | The lines of an earlier version could not be converted; the rest of the message is the error of `crontab`. |
+| `zen: command not found`, or a similar message of the shell | cron mails it, with exit status 127: no `zen` was found on the `PATH=` line of the block. Install `zen` there or fix the line. |
+| `The API keys and sign-ins … cannot be read …`, or `… cannot be used …` | See [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins). |
 | `Invalid cron schedule (<field>): …` | See [Schedules](#schedules). Nothing was written. |
 | `The prompt cannot be scheduled: …` | The prompt is empty or has a line break. Nothing was written. |
 | `Invalid MAILTO value '…'. …` | The address has a space or a double quote. To disable mail, use `/cron mailto none`, as the message says. |
@@ -2377,12 +2497,12 @@ When a scheduled prompt seems never to run, or its mail never arrives:
 - on Linux, check that an MTA provides `sendmail`; without one, cron discards
   the output;
 - on WSL, check that the cron service is running;
+- on macOS, check that you were logged in to the Mac at that time;
 - on macOS, a working directory in Documents, Desktop, or Downloads needs the
-  permission for ZenCRON: allow it when macOS asks, or grant Full Disk Access to
-  `~/.zencode/bin/ZenCRON`;
-- on macOS, permission prompts that come back after every update belong to an
-  entry written before ZenCRON: remove it and add it again (see
-  [Entries written before ZenCRON](#entries-written-before-zencron)).
+  permission for `zen`: allow it when macOS asks, or grant Full Disk Access to
+  `/usr/local/bin/zen`;
+- on macOS, permission prompts that come back after every update mean that `zen`
+  is signed ad hoc (see [Code Signing on macOS](#code-signing-on-macos)).
 
 ## Tool Selection
 
@@ -3237,6 +3357,11 @@ stream, and stdout still contains only JSON-RPC messages:
   only read, rename, and delete the saved sessions (see
   [Session History](#session-history)).
 
+When ZenCODE is configured but the saved API keys and sign-ins cannot be read,
+ACP behaves the same way, and the `auth_required` message is
+`Authentication required: ` followed by the reason (see
+[Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)).
+
 The configuration is not reloaded while the agent runs. After setup, the client
 must restart the agent; the `zencode-setup` flow does this by itself. If setup
 is cancelled, ZenCODE stays unconfigured and those requests keep returning
@@ -3399,6 +3524,7 @@ differs as follows.
   `content`. A `terminal_update` gives the `command` and the `cwd`,
   `terminal_output_chunk` the output as the process writes it, and a last
   `terminal_update` the `exitStatus`: the exit code, or the name of the signal.
+  The secrets of ZenCODE are replaced in this output, as in a tool result.
   The process never waits for the client: when it writes faster than the output
   can be sent, a `terminal_update` replaces what the client holds with the last
   256 KB. Until the process ends its `capabilities` have `cancel`, and
@@ -3556,8 +3682,9 @@ the chat. A SIGINT or SIGTERM while the menu is open cancels it and stops the
 process as described under [Stopping](#stopping).
 
 Any error during the startup ends the process with status `1`, and the mode
-does not retry: a missing pairing, an invalid configuration, Telegram that
-cannot be reached, a model that cannot be loaded. Restarting is left to
+does not retry: a missing pairing, an invalid configuration, saved API keys and
+sign-ins that cannot be read, Telegram that cannot be reached, a model that
+cannot be loaded. Restarting is left to
 whatever launches the process, for example systemd (see below).
 
 After the startup, long polling retries by itself, with waits that grow up to
@@ -3617,6 +3744,10 @@ survives, since SIGHUP is ignored and the writes to a terminal that has gone
 are ignored. Read the log from the file, and stop the process with `kill`
 (SIGTERM).
 
+On a Mac the login keychain is locked over ssh: run `security unlock-keychain`
+first, in the same session (see
+[Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins)).
+
 ### Example: a systemd user unit
 
 Save this as `~/.config/systemd/user/zen-telegram.service`, and adjust the
@@ -3664,6 +3795,9 @@ tries again. It does not restart it after an intentional stop (status `0`).
 ## Troubleshooting
 
 - **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it (it asks when it opens for `settings.json`, and from Agents for `agents.json`), which keeps the previous file with the `.invalid` suffix.
+- **`The API keys and sign-ins … cannot be read …`, or `… cannot be used …`**: the message says what to do; see [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins).
+- **macOS asks again for the keychain password or for privacy permissions after every update**: `zen` is signed ad hoc. Run the installer again in a terminal of your Mac session, and install into a folder that your user cannot change, nor any folder above it; see [Code Signing on macOS](#code-signing-on-macos).
+- **DS4 does not load its engine**: see the troubleshooting table in [ds4.md](ds4.md#troubleshooting).
 - **An ACP client reports "Authentication required: ZenCODE is not configured"**: start the client's **Set up ZenCODE** method, or run `zen --setup` in a terminal, complete setup, and restart the agent in the client. See [ACP Mode](#acp-mode).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).

@@ -12,6 +12,45 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- API keys and sign-ins are no longer saved in plain text in `settings.json`
+  where the system can keep them: in the login keychain on macOS, and in
+  `settings.json.secrets`, encrypted with `systemd-creds --user`, on Linux and
+  WSL with systemd 256 or later. They move there by themselves at the first
+  start. A store that does not take them yet leaves them in the file, with a
+  warning, and `zen` tries again at every start and save; once moved, they never
+  go back to the file. Older Linux systems, such as Ubuntu 24.04, keep them in
+  plain text as before, and `zen --doctor` says so. **Backups made with Export
+  backup are still not encrypted and hold your tokens in plain text: protect
+  them.** Limits:
+  - on Linux, another program that runs as your user can decrypt the file;
+  - on a Mac over SSH the keychain is locked: run `security unlock-keychain`;
+  - after you move or rename the support directory on a Mac the secrets are not
+    found: put it back, or export a backup first and import it afterwards;
+  - on Linux, a missing system key, or a change of Secure Boot with a TPM2 chip
+    and systemd 256 or 257, can make the file unreadable: `zen --setup` says how
+    to recover, and offers to start over;
+  - a backup exported by an earlier `zen` after the move does not hold the API
+    keys and sign-ins.
+
+  See "Saved API Keys and Sign-ins" in `Docs/zen.md`.
+- In the results of tools, and in the output of the background processes that
+  ACP clients show, the saved API keys, sign-ins, and Telegram bot token, and
+  the keys and tokens that ZenCODE takes from environment variables, are
+  replaced with `[redacted by ZenCODE]`, so that they do not reach the model or
+  the saved sessions. A command written to hide a value, for example by printing
+  it in parts or in hexadecimal, gets around this filter.
+- **macOS:** `Scripts/install.sh` signs `zen` with a certificate that it creates
+  in your login keychain, so that the Keychain and the privacy permissions
+  recognize every update. At each installation macOS asks to use its key: choose
+  **Allow**, not **Always Allow**. The certificate is used again only when your
+  user cannot write the installed `zen` or its folder. Over SSH, in CI, without
+  an answer, or when your user can write the installation folder, for example a
+  `/usr/local/bin` that Homebrew made yours, `zen` is signed ad hoc, and macOS
+  may ask again for permissions after each update. See "Code Signing on macOS"
+  in `Docs/zen.md`.
+- **Embedders:** `AgentSettingsManifestStore.prepareSecrets(operatorIsPresent:warningSink:)`
+  and `AgentSettingsSecretsError`. A host that uses the saved settings calls it
+  before it reads them. See "Saved API Keys and Sign-ins" in `Docs/embedding.md`.
 - **macOS app:** **Remove Project…**, in the context menu of a project's header
   in the sidebar, removes a project. It takes the folder out of
   `<support>/projects` and never deletes the folder, its saved sessions, or its
@@ -99,6 +138,29 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- **Breaking:** where the system has a secret store, `settings.json` no longer
+  holds API keys or sign-ins. It stays at version 15, with a new
+  `secretsGeneration` key. An earlier `zen`, or another program that reads the
+  file, finds none: if you go back to an earlier version, enter the keys and sign
+  in again.
+- Scheduled prompts run `zen` itself. On macOS a `zen` that cron started, for a
+  scheduled prompt, `--telegram`, `--acp`, or a chat that reads a pipe, moves
+  into your login session, so **you must be logged in to the Mac**, and the
+  crontab of root does not work. `/cron` and `zen --setup` convert the lines that
+  ran ZenCRON, changing only the program; lines that you edited, or wrote outside
+  the ZenCODE block, stay as they are. macOS asks for the privacy permissions
+  once more, for `zen`: grant Full Disk Access, if you need it, to `zen`.
+  `/cron add` no longer needs anything to be built first.
+- **macOS:** DS4 loads only an engine signed with the certificate of `zen`. Setup
+  signs the engines it builds. Sign an engine built before from `zen --setup` >
+  **DS4 local runtime** > **Manage DS4 models** > **Done**, or rebuild it.
+- **macOS app:** `zen --ui` signs `ZenCODE.app` with the certificate of `zen`,
+  so it keeps its permissions from one build to the next. macOS asks to use the
+  key (choose **Allow**), and may ask for the keychain password the first time the
+  app reads your saved keys.
+- Scheduled prompt mail sent through Mail.app comes from **ZenCODE**. Update both
+  `zen` and `macos-tools` (`zen --setup` > **Features**, Update installed).
+  `macos.mail` has a new `from_name` argument for the display name of the sender.
 - **Breaking:** the `Assistant` behaves like every other agent. `agent.create`
   delegates by profile name in every session, with `profile`, `model`,
   `taskID`, `prompt`, `name`, and `workingDirectory`. The Assistant reads the
@@ -171,6 +233,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Removed
 
+- **Breaking:** ZenCRON, the program that cron ran for scheduled prompts, with
+  its package `Sources/ZenCRON` and the **Scheduled prompts (ZenCRON)** section of
+  `zen --setup`. **Clean support directory** deletes `bin/ZenCRON` and
+  `zencron/` once no line of your crontab names ZenCRON.
 - **Breaking:** the delegated coordinator. No sub-agent creates, waits for, or
   closes other sub-agents, and `agent.create` has no `coordinator` or
   `profileRole`, in its schema or in the runtime: a call that still passes one
@@ -211,6 +277,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `macos.mail` refuses an attachment that it cannot read before it creates the
+  message, which Mail would keep as a draft.
 - `agent.list`, `agent.get`, `agent.wait`, `agent.close`, and the recipients of
   `agent.message` reach only the agents of the calling root session. Several ACP
   sessions could see, wait for, message, and close each other's agents.

@@ -44,6 +44,8 @@ package enum ZenCronMailDelivery {
     /// The kind of the feature service that sends a message (see
     /// ``SwiftFeatureHostDeclaration/Service``).
     nonisolated static let mailServiceKind = "mail.send"
+    /// The display name of the sender of a delivered message.
+    nonisolated static let senderName = "ZenCODE"
     /// Maximum length of an inline prompt used as subject label, ellipsis
     /// included.
     nonisolated static let labelCharacterLimit = 60
@@ -196,9 +198,11 @@ package enum ZenCronMailDelivery {
     }
 
     /// The arguments of a ``mailServiceKind`` call: the fixed ones of
-    /// `service` and then the message, which wins. No sender is given, so the
-    /// default account is used. `attachments`, the paths of the files to
-    /// attach, is present only when there is at least one.
+    /// `service` and then the message, which wins. No sender address is given,
+    /// so the default account is used; `from_name` names that sender
+    /// ``senderName``, and a feature that does not know the argument ignores
+    /// it. `attachments`, the paths of the files to attach, is present only
+    /// when there is at least one.
     nonisolated static func sendArguments(
         service: SwiftFeatureHostDeclaration.Service,
         recipient: String,
@@ -207,6 +211,7 @@ package enum ZenCronMailDelivery {
         attachments: [URL] = []
     ) -> [String: JSONValue] {
         var arguments = service.arguments
+        arguments["from_name"] = .string(senderName)
         arguments["to"] = .array([.string(recipient)])
         arguments["subject"] = .string(subject)
         arguments["body"] = .string(body)

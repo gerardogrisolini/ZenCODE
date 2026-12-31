@@ -32,6 +32,10 @@ import Foundation
 ///   id are rewritten at JSON level, so profiles that fail strict decoding are
 ///   preserved too.
 ///
+/// It works on the settings with their API keys, wherever those are: call
+/// `AgentSettingsManifestStore.prepareSecrets` before. When they cannot be read
+/// it changes nothing, and leaves the error to whoever loads the settings.
+///
 /// Idempotent: a file at the current version whose provider ids are all known
 /// keys is never touched (and neither is `agents.json`).
 public enum AgentProviderKeyMigration {
@@ -123,8 +127,16 @@ public enum AgentProviderKeyMigration {
                 try SensitiveFilePermissions.hardenExistingFile(at: url, fileManager: fileManager)
                 return try Data(contentsOf: url)
             }
-            guard let settingsData = try dataIfPresent(at: settingsURL),
-                  let result = try migratedData(
+            let settingsData: Data
+            do {
+                settingsData = try AgentSettingsSecretsStore(settingsURL: settingsURL).contents().data
+            } catch AgentSettingsManifestStoreError.invalidFile {
+                // The regular loader reports it.
+                return .unchanged
+            } catch is AgentSettingsSecretsError {
+                return .unchanged
+            }
+            guard let result = try migratedData(
                       settingsData: settingsData,
                       agentsData: try dataIfPresent(at: agentsURL)
                   ) else {

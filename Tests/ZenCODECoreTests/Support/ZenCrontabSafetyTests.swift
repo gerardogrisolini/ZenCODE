@@ -4,8 +4,26 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import ZenCODERuntime
+
+/// Stands in for the crontab of the user.
+final class InMemoryCrontab: CrontabClient {
+    private let state: Mutex<(text: String, writes: Int)>
+
+    init(_ text: String = "") {
+        state = Mutex((text, 0))
+    }
+
+    var writes: Int { state.withLock { $0.writes } }
+
+    func readCrontab() -> String { state.withLock { $0.text } }
+
+    func writeCrontab(_ text: String) {
+        state.withLock { $0 = (text, $0.writes + 1) }
+    }
+}
 
 /// `/cron` rewrites the user's whole crontab: what it did not write must come
 /// back as it was. No test reads or writes the real one.
@@ -17,7 +35,7 @@ struct ZenCrontabSafetyTests {
     func addingAndRemovingPromptsKeepsEveryOtherLine() throws {
         let before = ["# jobs", "SHELL=/bin/zsh", "  0 3 * * *\t/usr/bin/backup --full   ", "", "0 1 * * * /bin/true"]
         let after = ["@reboot echo 'started'"]
-        // Written before ZenCRON existed, with a PATH edited by hand.
+        // With a PATH edited by hand.
         let block = [
             begin,
             "PATH=/opt/zen/bin:/usr/bin:/bin",
@@ -27,7 +45,7 @@ struct ZenCrontabSafetyTests {
         ]
         var document = try ZenCrontabDocument.parse(text(before + block + [end] + after))
         let job = ZenCronJobCommand(
-            executable: "/Users/me/.zencode/bin/ZenCRON",
+            executable: ZenCronJobCommand.zenExecutable,
             workingDirectory: "/Users/me/it's here",
             outputFormat: .text,
             prompt: "100% done, don't stop"
@@ -52,6 +70,62 @@ struct ZenCrontabSafetyTests {
         try reread.removeItem(number: 1)
         reread.setMailTo(nil)
         #expect(reread.render() == text(before + after))
+    }
+
+    /// Earlier versions wrote lines that run ZenCRON: only that word of them
+    /// changes, and only where ZenCODE wrote the line. The block stays where it
+    /// is: its `PATH` and `MAILTO` reach the lines of the user that follow it.
+    @Test
+    func linesThatRunZenCRONRunZenAndNothingElseChanges() throws {
+        let zenCRON = "'/Users/it'\\''s me/.zencode/bin/ZenCRON'"
+        let own = "15 4 * * * '/Users/me/.zencode/bin/ZenCRON' -p 'mine, outside the block'"
+        let marker = "# zencode-cron id=11111111-1111-1111-1111-11111111111"
+        // After the block: a line that needs its `PATH` and `MAILTO`, an exact
+        // copy of the second entry, and no newline at the end.
+        let after = [
+            "",
+            "30 5 * * * report.sh \r",
+            "\(marker)2 created=2026-10-02T12:00:00Z",
+            "@daily ZENCODE_SUPPORT_DIRECTORY='/s p' \(zenCRON) --working-directory '/w' --jsonl -f '/a b.md'\r"
+        ].joined(separator: "\n")
+        func crontab(executable: String, userLines: [String]) -> String {
+            text(userLines + [
+                "",
+                begin,
+                "PATH=/opt/zen/bin:/usr/bin:/bin",
+                "MAILTO=ops@example.com",
+                "\(marker)1 created=2026-10-01T12:00:00Z",
+                "0  9 * * 1-5\t \(executable) --agent 'È lei' --working-directory '/w' -p '100\\% di '\\''ZenCRON'\\'' e \(zenCRON.dropFirst())  ",
+                "\(marker)2 created=2026-10-02T12:00:00Z",
+                "@daily ZENCODE_SUPPORT_DIRECTORY='/s p' \(executable) --working-directory '/w' --jsonl -f '/a b.md'\r",
+                "# a note of the user",
+                "\(marker)3 created=2026-10-03T12:00:00Z",
+                "0 1 * * * zen --working-directory '/w' -p 'already zen'",
+                "\(marker)4 created=2026-10-04T12:00:00Z",
+                "0 2 * * * \(zenCRON) --working-directory /edited -p 'by hand' | tee /tmp/log",
+                "\(marker)5 created=2026-10-05T12:00:00Z",
+                "0 3 * * * '/opt/other/zen' --working-directory '/w' -p 'another zen'",
+                end
+            ]) + after
+        }
+        let client = InMemoryCrontab(crontab(executable: zenCRON, userLines: ["SHELL=/bin/zsh", own]))
+
+        let (document, notice) = try ZenCrontabDocument.readConvertingZenCRON(from: client)
+
+        let expected = crontab(executable: "zen", userLines: ["SHELL=/bin/zsh", own])
+        #expect(Data(client.readCrontab().utf8) == Data(expected.utf8))
+        #expect(try ZenCrontabDocument.parse(client.readCrontab()) == document)
+        #expect(notice?.contains("2 scheduled prompts") == true)
+        // Once is enough.
+        #expect(try ZenCrontabDocument.readConvertingZenCRON(from: client).notice == nil)
+        #expect(client.writes == 1)
+
+        // Its files stay while a line needs them; a prompt that names it does not.
+        #expect(RetiredZenCRON.reasonToKeepFiles(crontab: client) != nil)
+        let ours = try #require(client.readCrontab().components(separatedBy: "\(marker)3").first)
+        #expect(RetiredZenCRON.reasonToKeepFiles(crontab: InMemoryCrontab(ours + end + "\n")) != nil)
+        let onlyPrompts = ours.replacingOccurrences(of: own + "\n", with: "# ZenCRON was here\n")
+        #expect(RetiredZenCRON.reasonToKeepFiles(crontab: InMemoryCrontab(onlyPrompts + end + "\n")) == nil)
     }
 
     /// Without a readable block nothing says which lines are ZenCODE's.

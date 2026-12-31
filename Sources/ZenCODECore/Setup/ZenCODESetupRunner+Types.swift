@@ -55,9 +55,11 @@ struct SetupSession {
         case noModels
     }
 
-    init(originalManifest: AgentSettingsManifest?) {
+    /// `mustWriteSettings` writes settings.json even when nothing changes.
+    init(originalManifest: AgentSettingsManifest?, mustWriteSettings: Bool = false) {
         self.originalManifest = originalManifest
         self.manifest = originalManifest
+        didChangeSettings = mustWriteSettings
     }
 
     /// Records the manifest produced by quick setup, which always counts as a
@@ -106,7 +108,6 @@ enum SetupSection: Equatable, Hashable {
     case providersAndModels
     case telegram, features, agents, agentModels, responseLanguage, memoryEmbedding
     case ds4Runtime
-    case scheduledPrompts
     case usageStatistics
     case diagnosticLogging
     case dataManagement
@@ -127,7 +128,6 @@ enum SetupSection: Equatable, Hashable {
         .responseLanguage: .init(title: "Response language", category: .recommended, requiresConfiguredModels: false),
         .memoryEmbedding: .init(title: "Memory embeddings", category: .recommended, requiresConfiguredModels: false),
         .ds4Runtime: .init(title: "DS4 local runtime (in-process engine)", category: .optional, requiresConfiguredModels: false),
-        .scheduledPrompts: .init(title: "Scheduled prompts (ZenCRON)", category: .optional, requiresConfiguredModels: false),
         .usageStatistics: .init(title: "Usage statistics", category: .optional, requiresConfiguredModels: false),
         .diagnosticLogging: .init(title: "Diagnostic logging", category: .optional, requiresConfiguredModels: false),
         .dataManagement: .init(title: "Data management", category: .optional, requiresConfiguredModels: false),
@@ -141,13 +141,12 @@ enum SetupSection: Equatable, Hashable {
     var requiresConfiguredModels: Bool { descriptor.requiresConfiguredModels }
 
     /// Whether the section only stages its changes in the setup session, so
-    /// that an error inside it discards all of them. Features and Scheduled
-    /// prompts act as soon as an action is chosen (a feature installed or
-    /// toggled, ZenCRON built and installed): an error there may come after
-    /// some of those actions, which stay applied.
+    /// that an error inside it discards all of them. Features acts as soon as
+    /// an action is chosen (a feature installed or toggled): an error there may
+    /// come after some of those actions, which stay applied.
     var stagesSettings: Bool {
         switch self {
-        case .features, .scheduledPrompts:
+        case .features:
             return false
         case .providersAndModels, .telegram, .agents, .agentModels, .responseLanguage,
              .memoryEmbedding, .ds4Runtime, .usageStatistics, .diagnosticLogging,

@@ -95,6 +95,7 @@ extension ZenCODESetupRunner {
             ) {
             case let .built(url):
                 emit("DS4 engine already built (\(target.displayName)): \(url.path)")
+                try await offerToSignDS4Engine(url, target: target, engine: engine, emit: emit)
             case .missing:
                 pending.append((target, target.buildRequest(supportDirectory: supportDirectory)))
             case .stale:
@@ -186,6 +187,37 @@ extension ZenCODESetupRunner {
             } catch {
                 reportDS4EngineBuildFailure(error, target: target, request: request, emit: emit)
             }
+        }
+    }
+
+    /// An engine built before zen was signed, or whose signing the user did not
+    /// confirm, is not loaded. It can be signed as it is, without compiling it
+    /// again: the user declares it trusted, so the default answer is No.
+    private static func offerToSignDS4Engine(
+        _ library: URL,
+        target: DS4EngineTarget,
+        engine: DS4SetupEngineOptions,
+        emit: @escaping @Sendable (String) -> Void
+    ) async throws {
+        guard engine.builder.needsSigning(library) else {
+            return
+        }
+        let shouldSign = try promptYesNo(
+            "Sign this DS4 engine without compiling it again?",
+            defaultValue: false,
+            help: "This zen loads only an engine signed with its own certificate, and \(library.path) is not. Signing it declares that you trust what the file contains now: ZenCODE cannot check that, and any program running as you, a command of the model included, could have replaced it. If in doubt, answer No and choose \"Rebuild the DS4 engine\", which compiles it again from your DS4 folder and signs it."
+        )
+        guard shouldSign else {
+            emit("DS4 engine not signed (\(target.displayName)): DS4 does not start until you sign or rebuild it.")
+            return
+        }
+        do {
+            try await engine.builder.sign(library, output: emit)
+            emit("DS4 engine signed (\(target.displayName)): \(library.path)")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            emit("DS4 engine not signed (\(target.displayName)): \(error.localizedDescription)")
         }
     }
 

@@ -45,26 +45,24 @@ public final class ChannelCronCommand {
     let crontabClient: any CrontabClient
     /// Runs a scheduled prompt at once for `/cron run`.
     let jobRunner: any CronJobRunning
-    /// Finds the `zen` that ZenCRON will start, given the `PATH` of the
-    /// ZenCODE block, for `/cron add`.
+    /// Finds the `zen` that cron will start, given the `PATH` of the ZenCODE
+    /// block, for `/cron add`.
     let zenLocator: @Sendable (String) -> String?
-    /// Checks the ZenCRON host the lines of `/cron add` run: installed by
-    /// `zen --setup` and answering `--zencron-version`; throws a
-    /// `ZenCrontabError` otherwise.
-    let zenCRONLocator: @Sendable () async throws -> ZenCRONInstallation.InstalledExecutable
+    /// What `/cron add` tells about the signature of that `zen`, if anything.
+    let zenWarning: @Sendable (String) -> String?
     /// The `/cron run` in flight. Only its own task clears it, once the
     /// report is sent; ``cancelActiveRun()`` cancels the task without
     /// clearing it.
     private var activeRun: (number: Int, task: Task<Void, Never>)?
 
     /// A command on the user's crontab, the system's cron environment, and
-    /// the installed ZenCRON.
+    /// the installed `zen`.
     public nonisolated convenience init() {
         self.init(
             crontabClient: SystemCrontabClient(),
             jobRunner: SystemCronJobRunner(),
             zenLocator: { ZenCronJobCommand.locateZen(onPath: $0) },
-            zenCRONLocator: { try await ZenCRONInstallation.checkedInstalledExecutable() }
+            zenWarning: { ZenCronJobCommand.signatureWarning(forZenAt: $0) }
         )
     }
 
@@ -75,12 +73,12 @@ public final class ChannelCronCommand {
         crontabClient: any CrontabClient,
         jobRunner: any CronJobRunning,
         zenLocator: @escaping @Sendable (String) -> String?,
-        zenCRONLocator: @escaping @Sendable () async throws -> ZenCRONInstallation.InstalledExecutable
+        zenWarning: @escaping @Sendable (String) -> String?
     ) {
         self.crontabClient = crontabClient
         self.jobRunner = jobRunner
         self.zenLocator = zenLocator
-        self.zenCRONLocator = zenCRONLocator
+        self.zenWarning = zenWarning
     }
 
     /// The number of the `/cron run` in flight; `nil` when none runs.
@@ -119,7 +117,7 @@ public final class ChannelCronCommand {
                     await writer.failure(TerminalChat.cronUsageMessage)
                     return
                 }
-                await writer.message(TerminalChat.renderCronList(try await readDocument()))
+                await writer.message(TerminalChat.renderCronList(try await readDocument(writer: writer)))
             case "add":
                 try await addEntry(arguments: remainder, controller: controller, writer: writer)
             case "remove":
@@ -178,11 +176,8 @@ public final class ChannelCronCommand {
         } else {
             agentName = nil
         }
-        // The line runs ZenCRON by absolute path: refuse before the crontab
-        // is read or written when it is not installed or does not start.
-        let zenCRON = try await zenCRONLocator()
         let job = ZenCronJobCommand(
-            executable: zenCRON.path,
+            executable: ZenCronJobCommand.zenExecutable,
             supportDirectory: ProcessInfo.processInfo
                 .environment[AppStorageDirectory.supportDirectoryEnvironmentKey]?.nilIfBlank,
             agentName: agentName,
@@ -192,9 +187,9 @@ public final class ChannelCronCommand {
             prompt: prompt
         )
 
-        var document = try await readDocument()
-        // ZenCRON finds `zen` through the block's `PATH=`; refuse to schedule
-        // a job whose `zen` it could not start, before writing anything.
+        var document = try await readDocument(writer: writer)
+        // cron finds `zen` through the block's `PATH=`; refuse to schedule a
+        // job that it could not start.
         let path = document.effectivePath
         guard let zenPath = zenLocator(path) else {
             throw ZenCrontabError.zenNotOnPath(path: path)
@@ -208,8 +203,10 @@ public final class ChannelCronCommand {
             message += "  \(entry.cronLine)\n"
         }
         message += "  dir: \(job.workingDirectory) (working directory of this session)\n"
-        message += "  ZenCRON: \(zenCRON.path) (\(zenCRON.version))\n"
         message += "  zen: \(zenPath) (PATH=\(path))\n"
+        if let warning = zenWarning(zenPath) {
+            message += "\(warning)\n"
+        }
         await writer.message(message)
     }
 
@@ -218,7 +215,7 @@ public final class ChannelCronCommand {
             await writer.failure(TerminalChat.cronUsageMessage)
             return
         }
-        var document = try await readDocument()
+        var document = try await readDocument(writer: writer)
         try document.removeItem(number: number)
         try await writeDocument(document)
         await writer.message("Scheduled prompt #\(number) removed.")
@@ -233,7 +230,7 @@ public final class ChannelCronCommand {
             await writer.failure(TerminalChat.cronUsageMessage)
             return
         }
-        let document = try await readDocument()
+        let document = try await readDocument(writer: writer)
         let items = document.block?.items ?? []
         guard number >= 1, number <= items.count else {
             throw ZenCrontabError.noSuchEntry(number)
@@ -306,7 +303,7 @@ public final class ChannelCronCommand {
 
     private func mailTo(arguments: String, writer: ChannelCommandWriter) async throws {
         guard !arguments.isEmpty else {
-            let document = try await readDocument()
+            let document = try await readDocument(writer: writer)
             await writer.message("MAILTO: \(TerminalChat.cronMailToDescription(document.block?.mailTo))")
             return
         }
@@ -321,7 +318,7 @@ public final class ChannelCronCommand {
             value = try ZenCrontabDocument.validatedCronMailTo(arguments)
         }
 
-        var document = try await readDocument()
+        var document = try await readDocument(writer: writer)
         document.setMailTo(value)
         try await writeDocument(document)
         await writer.message("MAILTO for scheduled prompts: \(TerminalChat.cronMailToDescription(value))")
@@ -329,11 +326,19 @@ public final class ChannelCronCommand {
 
     // MARK: - Crontab access
 
+    /// The user's crontab, whose scheduled prompts are first converted when an
+    /// earlier version wrote them to run ZenCRON; `writer` says so.
+    ///
     /// `Process` blocks, so every crontab call runs outside the actor.
-    private func readDocument() async throws -> ZenCrontabDocument {
+    private func readDocument(writer: ChannelCommandWriter) async throws -> ZenCrontabDocument {
         let client = crontabClient
-        let text = try await Task.detached { try client.readCrontab() }.value
-        return try ZenCrontabDocument.parse(text)
+        let (document, notice) = try await Task.detached {
+            try ZenCrontabDocument.readConvertingZenCRON(from: client)
+        }.value
+        if let notice {
+            await writer.message(notice)
+        }
+        return document
     }
 
     private func writeDocument(_ document: ZenCrontabDocument) async throws {

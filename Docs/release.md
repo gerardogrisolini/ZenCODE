@@ -59,9 +59,8 @@ not be considered validated until those gates succeed.
 GitHub cancels a macOS job that does not get a runner within 15 minutes
 (actions/runner-images#15291), and the run fails although nothing failed; no
 workflow setting extends that wait. To make it less likely, a CI run has a single
-macOS job, `macos`, which also tests and builds ZenCRON, checks the standalone
-features one after the other, and builds ZenApp. A Release run has one too, its
-macOS gate. When a job got no runner (it is cancelled and has no steps), use
+macOS job, `macos`, which also checks the standalone features one after the
+other, and builds ZenApp. A Release run has one too, its macOS gate. When a job got no runner (it is cancelled and has no steps), use
 **Re-run failed jobs** by hand; in a Release run, `publish-release` follows as
 soon as the macOS gate passes.
 
@@ -129,8 +128,12 @@ retry message replaces it. This works around a failure observed with Swift
 trigger a retry.
 Optional feature builds (`zen --setup`, `zen --install-features`, and
 `feature.build`) apply the same single retry, within the same build timeout.
-On Linux, `zen --setup` also applies it when building ZenCRON.
-The macOS installer and Swiftly bootstrap are unchanged.
+The retry does not apply to the macOS installer and the Swiftly bootstrap.
+
+The macOS archive is signed only ad hoc and has no embedded `Info.plist`. macOS
+takes every version of it for a new program: it asks again for the Keychain item,
+and scheduled prompts may not get their privacy permissions. On macOS, install
+with `Scripts/install.sh`.
 
 The Linux archives link the Swift runtime dynamically, so they need the Swift
 6.4 runtime libraries on the system.
@@ -170,6 +173,14 @@ Both installers keep `main` as the convenient default for development, but
 print a warning when a moving branch/ref is selected. The `--ref` option
 overrides `ZENCODE_INSTALLER_REF`; tags and full commit IDs are the supported
 immutable choices for a release install.
+
+On macOS, `install.sh` signs `zen` with a certificate that it creates in the
+login keychain. macOS asks to use its key at every installation: choose
+**Allow**, not **Always Allow**. The certificate is used again only when the
+user cannot write the installed `zen` or its folder. Over SSH, in CI, without a
+graphical session, without an answer, or when the user can write the
+installation folder, `zen` is signed ad hoc (see
+[Code Signing on macOS](zen.md#code-signing-on-macos)).
 
 The installers build and install only `zen`; they no longer build or copy a
 `zen-features/` directory of bundled executables. They remove that legacy

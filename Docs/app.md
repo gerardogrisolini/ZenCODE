@@ -15,8 +15,14 @@ standalone SwiftPM package `Sources/ZenApp`.
   provider keys, and the saved sessions from the support directory that `zen`
   writes
   (`~/.zencode`, or the directory in `ZENCODE_SUPPORT_DIRECTORY`; see
-  [zen.md](zen.md)). It has no setup of its own: run `zen --setup` once in a
-  terminal to configure ZenCODE. When ZenCODE is not configured, `zen --ui`
+  [zen.md](zen.md)). The API keys and sign-ins are in the secret store of the
+  system (see
+  [Saved API Keys and Sign-ins](zen.md#saved-api-keys-and-sign-ins)). `ZenCODE.app`
+  is not the same program as `zen`, so macOS may ask for the password of your
+  login keychain the first time the app reads them: choose **Always Allow**.
+  When the app cannot read them, its window says why. It has no setup of its
+  own: run `zen --setup` once in a terminal to configure ZenCODE. When ZenCODE
+  is not configured, `zen --ui`
   does not open the app and does not start the setup: it stops with
   ``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen
   again.`` and exit status 1. If the app itself finds no configuration (for
@@ -95,8 +101,14 @@ swift run --package-path /path/to/ZenCODE/Sources/ZenApp ZenCODE
 
 From a checkout of ZenCODE, `swift run --package-path Sources/ZenApp ZenCODE`
 opens the checkout itself as the workspace. Unlike `ZenCODE.app`, every
-`swift run`, and every run from Xcode, is an instance of its own. A release
-build:
+`swift run`, and every run from Xcode, is an instance of its own.
+
+Such a build is signed ad hoc and reads the settings of `~/.zencode`: macOS asks
+to let it read your saved keys, and a first start would move them to the
+keychain under its own signature. While you develop, set
+`ZENCODE_SUPPORT_DIRECTORY` to a directory for tests.
+
+A release build:
 
 ```bash
 swift build -c release --package-path Sources/ZenApp --product ZenCODE
@@ -125,8 +137,13 @@ or replaces it, and prints
 `Updated /Applications/ZenCODE.app.`). The bundle is a self-contained copy of
 `app/current`: the executable in `Contents/MacOS`, the resource bundles in
 `Contents/Resources`, and the ZenCODE icon as `Contents/Resources/ZenCODE.icns`,
-with the bundle identifier `com.zencode.app`, signed ad hoc on the Mac that
-built it. Its `Info.plist` holds the reasons macOS shows with the permission
+with the bundle identifier `com.zencode.app`. `zen --ui` signs it with the
+hardened runtime and the certificate that signed `zen` (see
+[Code Signing on macOS](zen.md#code-signing-on-macos)). macOS then asks to use
+the key: enter the password of your login keychain and choose **Allow**, not
+**Always Allow**. When `zen` has no certificate, the app is signed ad hoc. It is
+also signed ad hoc, with a warning, when you refuse or do not answer within 180
+seconds. Its `Info.plist` holds the reasons macOS shows with the permission
 requests, among them `ZenCODE listens to the microphone in live voice.` for the
 microphone and `ZenCODE turns Telegram voice messages into text.` for speech
 recognition.
@@ -147,8 +164,9 @@ as Documents), and the Calendars, Reminders, Contacts, and Automation (Mail,
 Messages, Notes, Photos) access of the `macos.*` tools, which the `Assistant`
 profile uses on macOS. Permissions you gave to your terminal do not count:
 macOS asks for them again. Grant them to `ZenCODE` under *System Settings >
-Privacy & Security*; being signed ad hoc, it may ask them again after a
-rebuild.
+Privacy & Security*. Signed with the certificate of `zen`, the app keeps them
+from one build to the next; signed ad hoc, macOS may ask them again after a
+rebuild, and for your saved keys too.
 
 Adding the bundle never stops `zen --ui`. It cannot use `ZenCODE.app` when the
 bundle cannot be added or replaced (for example when `/Applications` is not
@@ -1503,8 +1521,11 @@ the same `list`, `add`, `remove`, `run`, and `mailto`, with the same checks and
 messages, on the same ZenCODE block of the crontab, so the app and the terminal
 see and change the same entries. `/cron add` schedules the prompt in the
 session's folder, and `-agent` names one of the agents the session offers.
-ZenCRON must be built first, from `zen --setup`, as for the terminal. It is
-offered with every agent, and does not run while a turn runs.
+As in the terminal, `/cron` converts the lines that run ZenCRON (see
+[Entries written by earlier versions](zen.md#entries-written-by-earlier-versions)).
+The runs of cron start `zen`, not the app, so the privacy permissions of
+scheduled prompts are those of `zen`. `/cron` is offered with every agent, and
+does not run while a turn runs.
 
 `/cron run <n>` starts the entry as cron would and answers at once; its report
 is a message of the session that started it when the job ends, and the session

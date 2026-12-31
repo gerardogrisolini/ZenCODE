@@ -7,11 +7,20 @@
 
 import Foundation
 import ZenCODECore
+import ZenCODERuntime
 import ZenPackageMetadata
 
 @main
 struct ZenCODEMain {
     static func main() async {
+        #if os(macOS)
+        // `zen --cron-session <socket>`, that launchd starts for whatever cron
+        // started: it reads nothing of ZenCODE, and only starts the run.
+        if let socketPath = ZenCronSessionHost.socketPath(in: CommandLine.arguments) {
+            Foundation.exit(ZenCronSessionHost.run(socketPath: socketPath))
+        }
+        #endif
+
         let arguments = ZenCODECommandLineArgumentSanitizer.sanitized(CommandLine.arguments)
 
         // This must run before the configuration gate. Optional features are
@@ -67,6 +76,7 @@ struct ZenCODEMain {
                 AgentOutput.standardError.writeString("ZenCODE: \(error.localizedDescription)\n")
                 Foundation.exit(1)
             }
+            prepareSecretsOrExit(operatorIsPresent: TerminalRawInput.supportsInteractiveInput(), jsonl: false)
             AgentProviderKeyMigration.migrateIfNeededReportingFailures()
             if ZenCODESetupRequirement.isRequired() {
                 exitNotConfigured(jsonl: false)
@@ -75,15 +85,40 @@ struct ZenCODEMain {
         }
         #endif
 
+        let configuration: AgentConfiguration
         do {
-            try AgentConfiguration.validateArguments(arguments)
+            configuration = try AgentConfiguration.withoutPersistedConfiguration(arguments: arguments)
         } catch {
-            if runsJSONL(arguments) {
-                writeJSONLError(error)
-            } else {
-                AgentOutput.standardError.writeString("ZenCODE: \(error.localizedDescription)\n")
+            exitWithError(error, jsonl: runsJSONL(arguments))
+        }
+
+        #if os(macOS)
+        // Before the secrets and the settings: where cron runs `zen` the login
+        // keychain is locked. The run in the session does all that follows.
+        if ZenCronSession.isNeeded(
+            runMode: configuration.runMode,
+            hasInteractiveTerminal: TerminalRawInput.supportsInteractiveInput()
+        ) {
+            do {
+                try ZenCronSession.run(arguments: Array(CommandLine.arguments.dropFirst())).endProcess()
+            } catch {
+                exitWithError(error, jsonl: runsJSONL(arguments))
             }
-            Foundation.exit(1)
+        }
+        #endif
+
+        // The API keys and sign-ins are in the secret store of the system, which
+        // may have to ask the user, for example after an update. Only the chat
+        // has somebody in front of it; every other mode stops with an error that
+        // says to open `zen` once. ACP goes on, to answer `initialize`: it tells
+        // the client the same error (`ZenCODEACPBridge`).
+        if ZenCODESetupRequirement.gateApplies(arguments: arguments) {
+            prepareSecretsOrExit(
+                operatorIsPresent: configuration.runMode == .tui && TerminalRawInput.supportsInteractiveInput(),
+                jsonl: runsJSONL(arguments)
+            )
+        } else {
+            try? AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: false)
         }
 
         // Settings v15 identify providers by stable keys. Migrate older
@@ -113,8 +148,23 @@ struct ZenCODEMain {
         ZenCODECommandLineRunner.jsonlIsActive(arguments: arguments)
     }
 
-    private static func writeJSONLError(_ error: Error) {
-        ZenCODEHeadlessJSONLProtocol.writeFramedError(error)
+    private static func exitWithError(_ error: Error, jsonl: Bool) -> Never {
+        if jsonl {
+            ZenCODEHeadlessJSONLProtocol.writeFramedError(error)
+        } else {
+            AgentOutput.standardError.writeString("ZenCODE: \(error.localizedDescription)\n")
+        }
+        Foundation.exit(1)
+    }
+
+    /// Makes the API keys and sign-ins ready to be read, or stops the run with the
+    /// reason: ZenCODE is configured, so the setup gate must not speak for it.
+    private static func prepareSecretsOrExit(operatorIsPresent: Bool, jsonl: Bool) {
+        do {
+            try AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: operatorIsPresent)
+        } catch {
+            exitWithError(error, jsonl: jsonl)
+        }
     }
 
     /// `zen --setup`: validates that no other option is given (apart from the
@@ -130,6 +180,9 @@ struct ZenCODEMain {
             AgentOutput.standardError.writeString("ZenCODE: \(error.localizedDescription)\n")
             Foundation.exit(1)
         }
+        // What still cannot be read is reported by the setup, which can start
+        // over without it.
+        try? AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: TerminalRawInput.supportsInteractiveInput())
         AgentProviderKeyMigration.migrateIfNeededReportingFailures()
         do {
             Foundation.exit(try await ZenCODESetupCommand.run() ? 0 : 1)

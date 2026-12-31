@@ -6,11 +6,13 @@
 //
 //  Builds `libzencode-ds4.{dylib,so}` on the user's machine: extracts the
 //  embedded shim sources and `build-ds4-engine.sh` into `<support>/ds4/shim/`,
-//  runs the script against the user's DS4 checkout, then checks that the
-//  library loads and reports the expected ABI version.
+//  runs the script against the user's DS4 checkout, signs the library when
+//  zen is signed with a certificate (see `DS4EngineTrust`), then checks that
+//  it loads and reports the expected ABI version.
 //
 
 import Foundation
+import ToolCore
 
 /// What to build: the DS4 checkout, the backend and the GPU architecture.
 package struct DS4EngineBuildRequest: Sendable, Equatable {
@@ -47,6 +49,7 @@ package enum DS4EngineBuildError: LocalizedError, Equatable, Sendable {
     case libraryLoadFailed(path: String, reason: String)
     case abiSymbolMissing(path: String)
     case abiVersionMismatch(path: String, found: Int32, expected: Int32)
+    case signingFailed(path: String, reason: String)
 
     package var errorDescription: String? {
         switch self {
@@ -68,15 +71,23 @@ package enum DS4EngineBuildError: LocalizedError, Equatable, Sendable {
             return "The DS4 engine library \(path) does not export zencode_ds4_abi_version."
         case let .abiVersionMismatch(path, found, expected):
             return "The DS4 engine library \(path) has ABI version \(found), but this ZenCODE needs version \(expected). Rebuild it."
+        case let .signingFailed(path, reason):
+            return "The DS4 engine \(path) was not signed like this zen, so ZenCODE will not load it: \(reason). Run `zen --setup` again and sign or rebuild it in \"DS4 local runtime\"."
         }
     }
 }
 
 package struct DS4EngineBuilder {
     private let processRunner = DS4EngineProcessRunner()
-    private let verifier = DS4EngineDynamicLibraryVerifier()
+    /// What this zen may load: the engine is signed to match.
+    private let trust: DS4EngineTrust
 
     package init() {
+        self.init(trust: .current)
+    }
+
+    init(trust: DS4EngineTrust) {
+        self.trust = trust
     }
 
     /// Builds the engine library and returns its URL. `output` receives the
@@ -104,7 +115,7 @@ package struct DS4EngineBuilder {
             shimDirectory: shimDirectory,
             outputURL: outputURL
         )
-        let manualCommand = Self.manualCommand(for: request)
+        let manualCommand = Self.manualCommand(for: request, trust: trust)
 
         let exitCode: Int32
         do {
@@ -127,9 +138,10 @@ package struct DS4EngineBuilder {
         guard FileManager.default.fileExists(atPath: outputURL.path) else {
             throw DS4EngineBuildError.libraryNotProduced(path: outputURL.path)
         }
+        try await sign(outputURL, output: output)
 
         output("==> Verifying \(outputURL.lastPathComponent) (dlopen + zencode_ds4_abi_version)")
-        let version = try verifier.abiVersion(ofLibraryAt: outputURL)
+        let version = try DS4EngineDynamicLibraryVerifier(trust: trust).abiVersion(ofLibraryAt: outputURL)
         guard version == DS4EngineABI.expectedVersion else {
             throw DS4EngineBuildError.abiVersionMismatch(
                 path: outputURL.path,
@@ -141,10 +153,76 @@ package struct DS4EngineBuilder {
         return outputURL
     }
 
+    /// Whether `library` is one this zen does not load until it is signed.
+    package func needsSigning(_ library: URL) -> Bool {
+        guard case .signedWith = trust else { return false }
+        return (try? trust.check(libraryAtPath: library.path)) == nil
+    }
+
+    /// Signs `library` with the certificate of this zen, so that it loads it;
+    /// macOS asks the user to confirm the use of the key. Does nothing when
+    /// zen loads any library.
+    package func sign(_ library: URL, output: @escaping @Sendable (String) -> Void) async throws {
+        let certificate: String
+        switch trust {
+        case .anyLibrary:
+            return
+        case let .nothing(reason):
+            throw DS4EngineTrustError.unverifiable(reason: reason)
+        case let .signedWith(value):
+            certificate = value
+        }
+        #if os(macOS)
+        // codesign follows links: sign only what zen would then load.
+        try DS4EngineTrust.requireOwnFile(library.path)
+        output("==> Signing \(library.lastPathComponent) with the certificate of zen")
+        output(
+            "macOS now asks to use the key that signs zen (\"ZenCODE Local Code Signing\"): enter the "
+                + "password of your login keychain and choose \"Allow\", never \"Always Allow\"."
+        )
+        let exitCode = try await processRunner.run(
+            executable: URL(fileURLWithPath: ZenAppInstallation.codesignExecutablePath),
+            arguments: Self.signingArguments(library: library, certificate: certificate),
+            output: output
+        )
+        try Task.checkCancellation()
+        guard exitCode == 0 else {
+            throw DS4EngineBuildError.signingFailed(
+                path: library.path,
+                reason: "codesign exited with status \(exitCode)"
+            )
+        }
+        do {
+            try trust.check(libraryAtPath: library.path)
+        } catch {
+            throw DS4EngineBuildError.signingFailed(path: library.path, reason: error.localizedDescription)
+        }
+        #else
+        throw DS4EngineTrustError.unverifiable(reason: "no certificate \(certificate) on this system")
+        #endif
+    }
+
+    #if os(macOS)
+    /// Arguments of `codesign` that sign the engine; the same keychain variable
+    /// as `Scripts/install.sh`.
+    private static func signingArguments(library: URL, certificate: String) -> [String] {
+        let keychain = ProcessInfo.processInfo.environment[ZenCodeSigning.keychainEnvironmentKey]?.nilIfBlank
+        return ["--force", "--sign", certificate]
+            + (keychain.map { ["--keychain", $0] } ?? [])
+            + ["--identifier", DS4EngineTrust.signingIdentifier, "--timestamp=none", library.path]
+    }
+    #endif
+
     /// A complete shell command that repeats the build by hand, for error messages.
     /// It needs the sources extracted by a previous `build`, which has always
     /// happened by the time a build error is reported.
     package static func manualCommand(for request: DS4EngineBuildRequest) -> String {
+        manualCommand(for: request, trust: .current)
+    }
+
+    /// With a certificate the command also signs the library, or zen would not
+    /// load what it builds.
+    static func manualCommand(for request: DS4EngineBuildRequest, trust: DS4EngineTrust) -> String {
         let shimDirectory = DS4EngineLibraryLocator.shimDirectory(supportDirectory: request.supportDirectory)
         let scriptURL = shimDirectory.appendingPathComponent(DS4EngineShimSources.buildScriptFileName)
         let rootDirectory = (try? AgentDS4PathGuard.canonicalRootDirectory(request.rootDirectory))
@@ -164,7 +242,15 @@ package struct DS4EngineBuilder {
             shimDirectory: shimDirectory,
             outputURL: outputURL
         )
-        return (["/bin/bash", scriptURL.path] + arguments).map(shellQuoted).joined(separator: " ")
+        let command = (["/bin/bash", scriptURL.path] + arguments).map(shellQuoted).joined(separator: " ")
+        #if os(macOS)
+        if case let .signedWith(certificate) = trust {
+            let signing = [ZenAppInstallation.codesignExecutablePath]
+                + signingArguments(library: outputURL, certificate: certificate)
+            return command + " && " + signing.map(shellQuoted).joined(separator: " ")
+        }
+        #endif
+        return command
     }
 
     /// Arguments of `build-ds4-engine.sh` for a request, without the script path.

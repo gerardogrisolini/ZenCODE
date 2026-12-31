@@ -12,7 +12,7 @@
 
 - [ ] `swift build --target ZenCODECore`
 - [ ] `swift test`
-- [ ] `Scripts/test-all.sh` (when ZenCRON changes)
+- [ ] `Scripts/test-all.sh` (when a feature package with tests changes)
 - [ ] `swift build --package-path Sources/ZenApp` (when ZenApp changes)
 - [ ] `swift build -c release --product zen`
 - [ ] `bash -n Scripts/*.sh`

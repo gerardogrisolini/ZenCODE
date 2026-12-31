@@ -46,15 +46,19 @@ remote model providers. Reports are especially relevant for:
 
 ## Credential storage
 
-ZenCODE persists provider API keys, subscription credentials, and durable
-approvals in its application-support manifests, protected by a centralized
-filesystem boundary (`0700` directories, `0600` files, atomic writes, symlink
-refusal).
+ZenCODE keeps provider API keys, subscription sign-ins, and the Telegram bot
+token in the secret store of the system: the login keychain on macOS, and a file
+encrypted with `systemd-creds --user` on Linux with systemd 256 or later. A
+system without such a store keeps them in plain text in `settings.json`. So does
+ZenCODE, with a warning, while a store does not take secrets that were never
+moved to it. Durable approvals and the other settings are in application-support
+manifests, protected by a centralized filesystem boundary (`0700` directories,
+`0600` files, atomic writes, symlink refusal). Backup archives hold the tokens
+in plain text.
 
-This is filesystem hardening, **not** encryption and not an OS credential vault:
-manifest payloads remain plaintext for the owning user and for any principal
-that can act as that user or as root. The full threat model, its explicit
-limits, and the migration seam for a future vault are documented in
+The file permissions are hardening, **not** encryption, and the secret store does
+not protect against every program that runs as your user or against root. The
+full threat model and its explicit limits are documented in
 [Docs/security.md](Docs/security.md). Reports pointing out weaknesses *within*
 that stated model are in scope; the documented limits themselves are known.
 

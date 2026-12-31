@@ -40,7 +40,7 @@ struct SupportDirectoryCleanupSetupTests {
         #if os(macOS)
         titles.append("App build directory")
         #endif
-        return titles + ["ZenCRON build directory"]
+        return titles + ["ZenCRON"]
     }()
 
     struct Fixture {
@@ -102,7 +102,16 @@ struct SupportDirectoryCleanupSetupTests {
         ) -> [ZenCODESetupRunner.SupportCleanupGroupInventory] {
             ZenCODESetupRunner.supportCleanupInventory(
                 supportDirectoryURL: supportURL,
-                supportDirectories: declarations
+                supportDirectories: declarations,
+                crontab: InMemoryCrontab()
+            )
+        }
+
+        func apply(
+            _ groups: [ZenCODESetupRunner.SupportCleanupGroupInventory]
+        ) -> ZenCODESetupRunner.SupportCleanupResult {
+            ZenCODESetupRunner.applySupportDirectoryCleanup(
+                groups, supportDirectoryURL: supportURL, crontab: InMemoryCrontab()
             )
         }
 
@@ -176,7 +185,7 @@ struct SupportDirectoryCleanupSetupTests {
                     "features/alpha/.build/out/Intermediates.noindex",
                     "features/alpha/.build/out/build.db"
                 ].map(path),
-                "ZenCRON build directory": [path("zencron/package/.build")]
+                "ZenCRON": ["bin/ZenCRON", "zencron"].map(path)
             ]
             #if os(macOS)
             expected["App build directory"] = [path("app/build")]
@@ -199,8 +208,6 @@ struct SupportDirectoryCleanupSetupTests {
             "features/.zencode-feature-staging-2/.build/checkouts/dep/Package.swift",
             "features/.zencode-feature-backup-3/.build/out/build.db",
             "app/current/ZenCODE",
-            "zencron/package/Package.swift",
-            "bin/ZenCRON",
             "settings.json",
             "memory/global/memory.graph.json"
         ]
@@ -279,10 +286,12 @@ struct SupportDirectoryCleanupSetupTests {
         try fixture.file("zencron/package/.build/release/ZenCRON")
 
         // The default declarations are those of the catalog.
-        let inventory = Runner.supportCleanupInventory(supportDirectoryURL: fixture.supportURL)
+        let inventory = Runner.supportCleanupInventory(
+            supportDirectoryURL: fixture.supportURL, crontab: InMemoryCrontab()
+        )
 
         #expect(inventory.map(\.group.title) == [
-            "Browser on-device AI model", "Browser caches", "ZenCRON build directory"
+            "Browser on-device AI model", "Browser caches", "ZenCRON"
         ])
         #expect(Array(inventory.map(\.group.detail).prefix(2)) == [
             "Chrome downloads it again when needed (Gemini Nano, ~4 GB)",
@@ -295,17 +304,14 @@ struct SupportDirectoryCleanupSetupTests {
 
         let pid = ProcessInfo.processInfo.processIdentifier
         try fixture.link("browser/SingletonLock", to: "my-host-\(pid)")
-        let blocked = Runner.applySupportDirectoryCleanup(inventory, supportDirectoryURL: fixture.supportURL)
+        let blocked = fixture.apply(inventory)
         let message = "Chrome (pid \(pid)) is using the browser profile \(fixture.path("browser")); "
             + "close it and run the cleanup again."
         #expect(blocked.skipped.map(\.reason) == [message, message])
-        #expect(blocked.deleted.map(\.url.path) == [fixture.path("zencron/package/.build")])
+        #expect(blocked.deleted.map(\.url.path) == [fixture.path("zencron")])
 
         try FileManager.default.removeItem(at: fixture.url("browser/SingletonLock"))
-        let result = Runner.applySupportDirectoryCleanup(
-            Array(inventory.prefix(2)),
-            supportDirectoryURL: fixture.supportURL
-        )
+        let result = fixture.apply(Array(inventory.prefix(2)))
         #expect(result.failures.isEmpty)
         #expect(result.deleted.map(\.url.path) == (model + caches).map(fixture.path))
         for path in kept {
@@ -360,7 +366,7 @@ struct SupportDirectoryCleanupSetupTests {
         let inventory = fixture.inventory()
 
         #expect(Self.pathsByTitle(inventory) == ["Sample caches": [fixture.path("sample/shared.bin")]])
-        let result = Runner.applySupportDirectoryCleanup(inventory, supportDirectoryURL: fixture.supportURL)
+        let result = fixture.apply(inventory)
         #expect(result.failures.isEmpty)
         #expect(FileManager.default.fileExists(atPath: outsideCache.appendingPathComponent("data").path))
         #expect(fixture.exists("memory/global/memory.graph.json"))
@@ -468,7 +474,7 @@ struct SupportDirectoryCleanupSetupTests {
         // The owner starts between the inventory and the confirmation.
         try fixture.link("sample/InUse", to: "my-host-\(ProcessInfo.processInfo.processIdentifier)")
 
-        let result = Runner.applySupportDirectoryCleanup(inventory, supportDirectoryURL: fixture.supportURL)
+        let result = fixture.apply(inventory)
 
         #expect(result.skipped.map(\.group.title) == ["Sample model", "Sample caches"])
         #expect(result.skipped.allSatisfy { $0.reason.contains("Sample (pid") })
@@ -477,7 +483,7 @@ struct SupportDirectoryCleanupSetupTests {
             #expect(FileManager.default.fileExists(atPath: path), "\(path)")
         }
         #expect(!fixture.exists("features/alpha/.build/repositories"))
-        #expect(!fixture.exists("zencron/package/.build"))
+        #expect(!fixture.exists("zencron"))
     }
 
     @Test
@@ -503,7 +509,7 @@ struct SupportDirectoryCleanupSetupTests {
         let inventory = fixture.inventory()
         let selected = inventory.filter { $0.group.title != "Sample model" }
 
-        let result = Runner.applySupportDirectoryCleanup(selected, supportDirectoryURL: fixture.supportURL)
+        let result = fixture.apply(selected)
 
         #expect(result.failures.isEmpty)
         #expect(result.skipped.isEmpty)
@@ -544,17 +550,14 @@ struct SupportDirectoryCleanupSetupTests {
         try fixture.link("features/alpha/.build/checkouts", to: fixture.outsideURL.path)
         try Data("keep".utf8).write(to: fixture.outsideURL.appendingPathComponent("keep"))
         let forged = Runner.SupportCleanupGroupInventory(
-            group: .zencronBuild,
+            group: .retiredZenCRON,
             items: [Runner.SupportCleanupItem(url: fixture.outsideURL, bytes: 4)],
             skipReason: nil
         )
         // A path already gone is ignored.
         try FileManager.default.removeItem(at: fixture.url("features/beta/.build/repositories"))
 
-        let result = Runner.applySupportDirectoryCleanup(
-            inventory + [forged],
-            supportDirectoryURL: fixture.supportURL
-        )
+        let result = fixture.apply(inventory + [forged])
 
         #expect(result.deleted.map(\.url.path) == [fixture.path("features/alpha/.build/repositories")])
         #expect(result.failures.map(\.url.path) == [
@@ -585,7 +588,7 @@ struct SupportDirectoryCleanupSetupTests {
         let descriptor = open(layout.installLockFile.path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
         #expect(descriptor >= 0)
         #expect(flock(descriptor, LOCK_EX) == 0)
-        let blocked = Runner.applySupportDirectoryCleanup(inventory, supportDirectoryURL: fixture.supportURL)
+        let blocked = fixture.apply(inventory)
         ZenAppInstallation.releaseInstallLock(descriptor)
 
         #expect(blocked.deleted.isEmpty)
@@ -593,7 +596,7 @@ struct SupportDirectoryCleanupSetupTests {
         #expect(blocked.skipped.first?.reason.contains("zen --ui is installing") == true)
         #expect(fixture.exists("app/build/release/ZenCODE"))
 
-        let result = Runner.applySupportDirectoryCleanup(inventory, supportDirectoryURL: fixture.supportURL)
+        let result = fixture.apply(inventory)
         #expect(result.skipped.isEmpty)
         #expect(!fixture.exists("app/build"))
         #expect(fixture.exists("app/current/ZenCODE"))

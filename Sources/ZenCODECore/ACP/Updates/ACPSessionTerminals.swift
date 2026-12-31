@@ -18,12 +18,13 @@ import ZenCODERuntime
 /// the client has, and an update is built from the process when its turn to be
 /// written comes: a client that reads slowly, a snapshot between two chunks, and
 /// output the runtime already dropped cost no memory and never repeat or skip a
-/// byte unnoticed. One writer takes the updates (see
+/// byte unnoticed. The secrets of ZenCODE are hidden in it
+/// (`DirectExecJobRecord.output`). One writer takes the updates (see
 /// `ZenCODEACPBridge+SessionTerminals.swift`), so what is taken is written.
 struct ACPSessionTerminals: Sendable {
-    /// The most raw bytes one `terminal_output_chunk` carries.
+    /// The most bytes of the process one `terminal_output_chunk` stands for.
     static let maximumChunkBytes = 64 * 1_024
-    /// The most raw bytes a snapshot of the output carries: its end.
+    /// The most bytes of the process a snapshot of the output stands for: its end.
     static let maximumSnapshotBytes = 256 * 1_024
 
     private struct Terminal: Sendable {
@@ -150,7 +151,7 @@ struct ACPSessionTerminals: Sendable {
             return snapshot(at: index, isFollowed: exit != nil)
         }
         if !output.data.isEmpty {
-            terminals[index].nextOffset += output.data.count
+            terminals[index].nextOffset = output.nextOffset
             return Update(
                 json: .object([
                     "sessionUpdate": .string("terminal_output_chunk"),
@@ -182,7 +183,7 @@ struct ACPSessionTerminals: Sendable {
         let output = job.outputTail(maximumBytes: Self.maximumSnapshotBytes)
         terminals[index].isAnnounced = true
         terminals[index].needsSnapshot = false
-        terminals[index].nextOffset = output.offset + output.data.count
+        terminals[index].nextOffset = output.nextOffset
         return Update(
             json: Self.update(ofJob: job, output: output.data),
             agentID: terminals[index].agentID,

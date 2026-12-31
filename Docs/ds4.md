@@ -14,7 +14,7 @@ The architecture and persistence contract behind this guide is in
 | --- | --- | --- |
 | Engine library | `libzencode-ds4.dylib` (macOS) or `libzencode-ds4.so` (Linux): a ZenCODE C shim (ABI v5) compiled against the `ds4.h` of your checkout and linked with the objects of the DS4 Makefile | `<support>/ds4/engines/<backend>-<hash16>/` |
 | Build | `Scripts/build-ds4-engine.sh`, run by `zen --setup` or by hand | Writes the library and `build.json` next to it |
-| Runtime | Loaded at runtime with `dlopen` (`RTLD_NOW` and `RTLD_LOCAL`); every engine call runs on one dedicated thread | One engine per `zen` process |
+| Runtime | Loaded at runtime with `dlopen` (`RTLD_NOW` and `RTLD_LOCAL`); every engine call runs on one dedicated thread. On macOS a `zen` signed with a certificate loads only an engine signed with the same one (see [Engine signature](#engine-signature-macos)) | One engine per `zen` process |
 | Provider | The DS4 provider, with a `ds4Runtime` on each of its models | `settings.json` |
 
 `<support>` is the ZenCODE support directory (`~/.zencode` by default). Setup
@@ -114,6 +114,37 @@ Their canonical copies are
 generates the embedded copy (`DS4EngineShimSources.generated.swift`). Run it with
 `--check` to confirm that the copy is current.
 
+### Engine signature (macOS)
+
+The engine is a file that you, and any program that runs as you, can write. Code
+in a replaced library would read what the Keychain gives to `zen`. So a `zen`
+signed with the local certificate (see
+[Code Signing on macOS](zen.md#code-signing-on-macos)) loads only an engine
+signed with the same certificate, checked on a private copy of the file.
+
+- Setup signs each engine that it builds or rebuilds. macOS asks to use the key
+  of `zen`: enter the password of your login keychain and choose **Allow**, never
+  **Always Allow**.
+- An engine built before, or one whose signature you did not confirm, is not
+  loaded. In the DS4 section of setup, choose **Manage DS4 models**, then
+  **Done**: setup asks `Sign this DS4 engine without compiling it again?`
+  (default No). Signing declares that you trust what the file holds now, which
+  ZenCODE cannot check. If in doubt, choose **Rebuild the DS4 engine**.
+- The build script does not sign. After a build by hand, sign the library with the
+  certificate of `zen`, or use the command that setup prints after a build
+  error, which does both. `codesign -d -r- "$(command -v zen)"` prints the
+  certificate as `certificate leaf = H"<sha1>"`:
+
+  ```sh
+  codesign --force --sign <sha1> --identifier zencode-ds4-engine \
+    --timestamp=none <output-file>
+  ```
+
+- A `zen` signed ad hoc, such as a build of `swift build`, loads any engine. A
+  `zen` signed with another certificate, for example an Apple one, loads none and
+  cannot build one: use a `zen` installed by `Scripts/install.sh`.
+- On Linux nothing changes.
+
 ## Setup
 
 1. Run `zen --setup` and select **DS4 local runtime (in-process engine)**, or
@@ -166,6 +197,9 @@ generates the embedded copy (`DS4EngineShimSources.generated.swift`). Run it wit
      architecture, or an error while extracting the shim, there is no manual
      command: setup tells you to fix the problem and run the DS4 setup again.
    - In every case the staged configuration is kept.
+
+   On macOS setup signs what it builds, and offers to sign a built engine that
+   this `zen` does not load (see [Engine signature](#engine-signature-macos)).
 
    The library state (built, missing, or rebuild required) is shown in the setup
    detail of the provider.
@@ -569,6 +603,9 @@ use the ds4 values, these defaults differ from the defaults of ds4-agent.
 | Message or observation | Meaning | Action |
 | --- | --- | --- |
 | `libzencode-ds4 is not built for the <backend> backend` | No library for this backend and checkout | Run the DS4 setup and accept the build, or run the script |
+| `ZenCODE did not load the DS4 engine <path>: …` | macOS: the engine is not signed with the certificate of this `zen`, or was changed after it was signed | Run `zen --setup`, open **DS4 local runtime**, then sign the engine from **Manage DS4 models** > **Done**, or rebuild it |
+| `ZenCODE did not load the DS4 engine: it cannot establish how this zen is signed` | This `zen` is signed in a way it cannot check, for example with an Apple certificate | Use a `zen` installed by `Scripts/install.sh`, or an ad hoc build |
+| `The DS4 engine <path> was not signed like this zen, …` | The signature was refused, not answered, or failed | Run `zen --setup` again and sign or rebuild the engine in a terminal of your Mac session |
 | `DS4 engine build skipped` | The build was declined during setup | Run the DS4 setup again |
 | ABI mismatch or missing symbol in the engine library | The library is stale or was built from other sources | Rebuild it with the command shown in the message |
 | `libzencode-ds4 at <path> was built from other sources, another DS4 root or another architecture` | The library does not match this checkout or architecture | Build it again for this checkout |

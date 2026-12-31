@@ -183,6 +183,12 @@ package enum SupportDirectoryArchive {
     /// unreadable file still fails the export. Coordination artifacts (lock,
     /// journal, import staging) and an archive written inside the source
     /// directory are never included.
+    ///
+    /// The archived `settings.json` has every API key and sign-in in it, also
+    /// where the file has none because they are in the secret store of the
+    /// system, which cannot be copied to another computer: the backup alone
+    /// must be enough to go on there. Not being able to read them fails the
+    /// export.
     static func writeArchive(
         sourceURL: URL,
         archiveURL: URL,
@@ -194,7 +200,15 @@ package enum SupportDirectoryArchive {
             additionalExcludedArchiveURL: additionalExcludedArchiveURL,
             fileManager: .default
         )
-        let entries = collection.entries
+        let completeSettings = try CompleteSettingsCopy(
+            sourceURL: sourceURL,
+            isArchived: collection.entries.contains { $0.path == AgentSettingsManifestStore.settingsFilename }
+        )
+        defer { completeSettings?.remove() }
+        let entries = collection.entries.map { entry in
+            guard let completeSettings, entry.path == completeSettings.entry.path else { return entry }
+            return completeSettings.entry
+        }
 
         let manifest = Manifest(version: manifestVersion, entries: entries)
         let encoder = JSONEncoder()
@@ -237,9 +251,7 @@ package enum SupportDirectoryArchive {
             try FileManager.default.createPrivateDirectory(at: payloadRootURL)
 
             var fileList = Data()
-            fileList.append(Data(manifestEntryPath.utf8))
-            fileList.append(0)
-            for entry in entries {
+            for entry in entries where entry != completeSettings?.entry {
                 let memberPath = Manifest.archivePath(forPayloadPath: entry.path)
                 let stagedFileURL = stagingURL.appendingPathComponent(memberPath)
                 try FileManager.default.createPrivateDirectory(at: stagedFileURL.deletingLastPathComponent())
@@ -255,7 +267,9 @@ package enum SupportDirectoryArchive {
                 fileList.append(0)
             }
 
-            // `--no-recursion` + an explicit list archives exactly the collected files.
+            // `--no-recursion` + an explicit list archives exactly the collected
+            // files. A `-C` after the first member moves to another directory for
+            // the ones that follow, with both GNU tar and bsdtar.
             _ = try runTar(
                 [
                     "--create",
@@ -264,8 +278,11 @@ package enum SupportDirectoryArchive {
                     "--directory=\(stagingURL.path)",
                     "--no-recursion",
                     "--null",
-                    "--files-from=-"
-                ],
+                    "--files-from=-",
+                    manifestEntryPath
+                ] + (completeSettings.map {
+                    ["-C", $0.directoryURL.path, Manifest.archivePath(forPayloadPath: $0.entry.path)]
+                } ?? []),
                 standardInput: fileList,
                 fileManager: .default
             )
@@ -284,6 +301,58 @@ package enum SupportDirectoryArchive {
             totalBytes: try Manifest.totalSize(of: entries),
             skippedSymbolicLinks: collection.skippedSymbolicLinks
         )
+    }
+
+    /// The complete `settings.json` that an export adds to the archive, for as
+    /// long as tar needs a file to read it from.
+    ///
+    /// It is in the support directory, whose permissions keep others out, and
+    /// not next to the archive: whatever stops an export, the next start of
+    /// `zen` finds it there and deletes it (``removeAbandonedSettingsCopies(in:)``).
+    private struct CompleteSettingsCopy {
+        static let directoryNamePrefix = importStagingNamePrefix + "settings-"
+
+        let directoryURL: URL
+        let entry: ManifestEntry
+
+        /// `nil` when the file itself is complete, or is not archived.
+        init?(sourceURL: URL, isArchived: Bool) throws {
+            guard isArchived else { return nil }
+            let settingsURL = sourceURL.appendingPathComponent(AgentSettingsManifestStore.settingsFilename)
+            guard let data = try AgentSettingsSecretsStore(settingsURL: settingsURL).completeData() else {
+                return nil
+            }
+            entry = ManifestEntry(
+                path: AgentSettingsManifestStore.settingsFilename,
+                sha256: data.sha256Hex(),
+                size: UInt64(data.count)
+            )
+            directoryURL = sourceURL.appendingPathComponent(
+                "\(Self.directoryNamePrefix)\(UUID().uuidString)",
+                isDirectory: true
+            )
+            let fileURL = directoryURL.appendingPathComponent(Manifest.archivePath(forPayloadPath: entry.path))
+            do {
+                try FileManager.default.createPrivateDirectory(at: fileURL.deletingLastPathComponent())
+                try SensitiveFilePermissions.write(data, to: fileURL)
+            } catch {
+                remove()
+                throw error
+            }
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: directoryURL)
+        }
+    }
+
+    /// Deletes what an export that was stopped left of ``CompleteSettingsCopy``.
+    /// The caller holds the lock that every export holds.
+    static func removeAbandonedSettingsCopies(in supportDirectoryURL: URL) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: supportDirectoryURL.path)) ?? []
+        for name in names where name.hasPrefix(CompleteSettingsCopy.directoryNamePrefix) {
+            try? FileManager.default.removeItem(at: supportDirectoryURL.appendingPathComponent(name))
+        }
     }
 
     /// Prefix of `exportReplacingExisting` temporaries; in the reserved
