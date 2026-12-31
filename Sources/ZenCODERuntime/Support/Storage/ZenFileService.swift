@@ -86,12 +86,16 @@ public enum ZenFileService {
         )
     }
 
+    /// `replacingUnreadableSecrets` is the choice of a user whose secret store
+    /// will never give the secrets back, to start over with the ones of
+    /// `settingsManifest`.
     @discardableResult
     package static func ensureRequiredFiles(
         settingsManifest: AgentSettingsManifest?,
         overwriteSettings: Bool,
         stagedAgentProfiles agentProfiles: [AgentProfile]?,
-        expectedBaseline: SetupManifestBaseline? = nil
+        expectedBaseline: SetupManifestBaseline? = nil,
+        replacingUnreadableSecrets: Bool = false
     ) throws -> ZenFileResult {
         guard let settingsManifest else {
             return try ensureBaseFiles(fileManager: FileManager.default)
@@ -128,9 +132,22 @@ public enum ZenFileService {
                 guard FileManager.default.fileExists(atPath: url.path) else { return nil }
                 return try Data(contentsOf: url)
             }
+            // The settings with their secrets, not the bytes of the file, which
+            // change also when another process moves the secrets to the store.
+            // The bytes decide where the settings could not be loaded.
+            func settingsChanged(since baseline: SetupManifestBaseline) throws -> Bool {
+                let isSameFile = try currentData(at: settingsFileURL) == baseline.settingsData
+                guard let settings = baseline.settings else { return !isSameFile }
+                do {
+                    let store = AgentSettingsSecretsStore(settingsURL: settingsFileURL)
+                    return try store.contents().settings != settings
+                } catch where !isSameFile {
+                    return true
+                }
+            }
             if (settingsWasWritten || shouldWriteAgents),
                let expectedBaseline,
-               try currentData(at: settingsFileURL) != expectedBaseline.settingsData {
+               try settingsChanged(since: expectedBaseline) {
                 throw ZenCODESupportFileServiceError.manifestChangedConcurrently(
                     settingsFileURL
                 )
@@ -188,7 +205,8 @@ public enum ZenFileService {
 
             try commitManifests(
                 writes,
-                fileManager: FileManager.default
+                fileManager: FileManager.default,
+                replacingUnreadableSecrets: replacingUnreadableSecrets
             )
 
             var createdFilenames: [String] = []
@@ -236,7 +254,7 @@ public enum ZenFileService {
     /// migrations (``AgentProviderKeyMigration``) reuse the journaled commit.
     struct CoordinatedManifestWrite {
         let url: URL
-        let data: Data
+        var data: Data
     }
 
     private struct CoordinatedManifestSnapshot {
@@ -245,11 +263,30 @@ public enum ZenFileService {
 
     /// Commits `writes` with a rollback-first recovery journal. The caller must
     /// hold `SensitiveManifestCoordination.withExclusiveLock`.
+    ///
+    /// The settings among them have their secrets, which go to the secret store
+    /// first: neither the file nor the journal gets them, unless they are still in
+    /// the file (``AgentSettingsSecretsStore``). The store keeps the ones of the
+    /// previous file until the commit, so putting that file back puts its secrets
+    /// back too, whoever does it and whenever.
     static func commitManifests(
         _ writes: [CoordinatedManifestWrite],
-        fileManager: FileManager
+        fileManager: FileManager,
+        replacingUnreadableSecrets: Bool = false
     ) throws {
         guard !writes.isEmpty else { return }
+
+        var writes = writes
+        var finishSecrets: () -> Void = {}
+        for index in writes.indices
+        where writes[index].url.lastPathComponent == AgentSettingsManifestStore.settingsFilename {
+            let staged = try AgentSettingsSecretsStore(settingsURL: writes[index].url).stageForTransaction(
+                writes[index].data,
+                replacingUnreadableSecrets: replacingUnreadableSecrets
+            )
+            writes[index].data = staged.fileData
+            finishSecrets = staged.finish
+        }
 
         var snapshots: [String: CoordinatedManifestSnapshot] = [:]
         for write in writes {
@@ -303,6 +340,7 @@ public enum ZenFileService {
                 supportDirectoryURL: supportDirectoryURL,
                 fileManager: fileManager
             )
+            finishSecrets()
         } catch {
             let commitError = error
             var rollbackFailures: [String] = []

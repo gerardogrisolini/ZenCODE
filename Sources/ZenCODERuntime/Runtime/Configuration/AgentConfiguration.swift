@@ -40,6 +40,10 @@ public struct AgentConfiguration: Sendable {
     /// The Git worktree requested with `--worktree`, whose directory is
     /// `workingDirectory`; `nil` when none was requested.
     public let worktree: AgentWorktree?
+    /// The absolute path of `--session-link`: the invitation
+    /// (``SessionLinkInvitation``) of the `zen` that opened this one, which then
+    /// guides its terminal chat. An internal option, not in the help.
+    package let sessionLinkPath: String?
     public let initialSkillSelection: String?
     public let maxToolRounds: Int
     public let maxOutputTokens: Int?
@@ -120,7 +124,8 @@ public struct AgentConfiguration: Sendable {
         var shouldPrintDoctor = false
         var requestedModeFlag: String?
         var explicitlyRequestedInlinePrompt = false
-        /// A mode flag and `--worktree` exclude every headless option.
+        /// A mode flag and the options of the terminal chat (`--worktree`,
+        /// `--session-link`) exclude every headless option.
         func requireNoHeadlessOption(with argument: String) throws {
             guard !explicitlyRequestedInlinePrompt else {
                 throw AgentConfigurationError.conflictingOptions(argument, "-p/--prompt")
@@ -133,6 +138,17 @@ public struct AgentConfiguration: Sendable {
             }
         }
         var requestedWorktreeName: String?
+        var rawSessionLinkPath: String?
+        /// The options of the terminal chat exclude every other mode, and are
+        /// named first whatever the order.
+        func requireNoTerminalChatOption(with argument: String) throws {
+            guard requestedWorktreeName == nil else {
+                throw AgentConfigurationError.conflictingOptions("--worktree", argument)
+            }
+            guard rawSessionLinkPath == nil else {
+                throw AgentConfigurationError.conflictingOptions("--session-link", argument)
+            }
+        }
 
         var index = 1
         while index < arguments.count {
@@ -163,9 +179,8 @@ public struct AgentConfiguration: Sendable {
                     throw AgentConfigurationError.conflictingOptions(argument, seenModeFlag)
                 }
                 try requireNoHeadlessOption(with: argument)
-                // A worktree is for the terminal chat only.
-                guard argument == "--tui" || requestedWorktreeName == nil else {
-                    throw AgentConfigurationError.conflictingOptions("--worktree", argument)
+                if argument != "--tui" {
+                    try requireNoTerminalChatOption(with: argument)
                 }
                 requestedModeFlag = argument
                 switch argument {
@@ -181,18 +196,14 @@ public struct AgentConfiguration: Sendable {
                         ? AgentConfigurationError.conflictingOptions(argument, modeFlag)
                         : AgentConfigurationError.conflictingOptions(modeFlag, argument)
                 }
-                guard requestedWorktreeName == nil else {
-                    throw AgentConfigurationError.conflictingOptions("--worktree", argument)
-                }
+                try requireNoTerminalChatOption(with: argument)
                 rawJSONL = true
                 requestedRunMode = .headless
             case "-p", "--prompt":
                 if let modeFlag = requestedModeFlag {
                     throw AgentConfigurationError.conflictingOptions(modeFlag, "-p/--prompt")
                 }
-                guard requestedWorktreeName == nil else {
-                    throw AgentConfigurationError.conflictingOptions("--worktree", "-p/--prompt")
-                }
+                try requireNoTerminalChatOption(with: "-p/--prompt")
                 guard !explicitlyRequestedInlinePrompt else {
                     throw AgentConfigurationError.conflictingOptions(argument, "-p/--prompt")
                 }
@@ -214,9 +225,7 @@ public struct AgentConfiguration: Sendable {
                 if let modeFlag = requestedModeFlag {
                     throw AgentConfigurationError.conflictingOptions(modeFlag, argument)
                 }
-                guard requestedWorktreeName == nil else {
-                    throw AgentConfigurationError.conflictingOptions("--worktree", argument)
-                }
+                try requireNoTerminalChatOption(with: argument)
                 guard rawHeadlessPromptFile == nil else {
                     throw AgentConfigurationError.conflictingOptions(argument, argument)
                 }
@@ -243,10 +252,9 @@ public struct AgentConfiguration: Sendable {
                 }
                 rawWorkingDirectory = arguments[index]
                 hasExplicitWorkingDirectory = true
-            case "--worktree":
+            case "--worktree", "--session-link":
                 // The terminal chat only: no ACP, Telegram or headless run.
-                // `--worktree` is named first whatever the order. Repeating
-                // it is allowed and the last name wins.
+                // Repeating one is allowed and the last value wins.
                 if let modeFlag = requestedModeFlag, modeFlag != "--tui" {
                     throw AgentConfigurationError.conflictingOptions(argument, modeFlag)
                 }
@@ -255,11 +263,16 @@ public struct AgentConfiguration: Sendable {
                 guard index < arguments.count else {
                     throw AgentConfigurationError.missingValue(argument)
                 }
-                let name = arguments[index]
-                guard Self.isValidWorktreeName(name) else {
-                    throw AgentConfigurationError.invalidValue(argument, name)
+                let value = arguments[index]
+                let isWorktree = argument == "--worktree"
+                guard isWorktree ? Self.isValidWorktreeName(value) : ZenCODEPromptFile.isAbsolutePath(value) else {
+                    throw AgentConfigurationError.invalidValue(argument, value)
                 }
-                requestedWorktreeName = name
+                if isWorktree {
+                    requestedWorktreeName = value
+                } else {
+                    rawSessionLinkPath = value
+                }
             case "--skills":
                 index += 1
                 guard index < arguments.count else {
@@ -347,6 +360,7 @@ public struct AgentConfiguration: Sendable {
         self.headlessPromptFile = rawHeadlessPromptFile
         self.workingDirectory = workingDirectory
         self.worktree = worktree
+        self.sessionLinkPath = rawSessionLinkPath
         self.initialSkillSelection = rawInitialSkillSelection?.nilIfBlank
         self.maxToolRounds = AgentToolRoundPolicy.normalizedMaxToolRounds(maxToolRounds)
         self.maxOutputTokens = maxOutputTokens
@@ -402,6 +416,7 @@ public struct AgentConfiguration: Sendable {
         self.headlessPromptFile = nil
         self.workingDirectory = workingDirectory
         self.worktree = nil
+        self.sessionLinkPath = nil
         self.initialSkillSelection = initialSkillSelection?.nilIfBlank
         self.maxToolRounds = AgentToolRoundPolicy.normalizedMaxToolRounds(maxToolRounds)
         self.maxOutputTokens = maxOutputTokens.map { max(1, $0) }

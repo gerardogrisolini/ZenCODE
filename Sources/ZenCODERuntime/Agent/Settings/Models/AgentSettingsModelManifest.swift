@@ -20,7 +20,6 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
         case context
         case generation
         case thinking
-        case ds4Runtime
     }
 
     private struct ContextManifest: Codable, Hashable, Sendable {
@@ -89,10 +88,6 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
     public let apiKey: String?
     public let thinkingOptions: [AgentThinkingSelection]?
     public let defaultThinkingSelection: AgentThinkingSelection?
-    /// Model-level runtime metadata. It is authoritative for this model: one
-    /// DS4 provider may serve several GGUFs, each recorded on its own model.
-    /// When absent, the linked provider's runtime is used.
-    public let ds4Runtime: AgentDS4RuntimeConfiguration?
 
     public init(
         id: String? = nil,
@@ -106,8 +101,7 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
         generationParameterOverrides: AgentGenerationParameterOverrides? = nil,
         apiKey: String? = nil,
         thinkingOptions: [AgentThinkingSelection]? = nil,
-        defaultThinkingSelection: AgentThinkingSelection? = nil,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        defaultThinkingSelection: AgentThinkingSelection? = nil
     ) {
         let normalizedModelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedLLMID = llmID?.nilIfBlank
@@ -138,7 +132,6 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
         self.apiKey = apiKey?.nilIfBlank
         self.thinkingOptions = normalizedThinkingOptions.isEmpty ? nil : normalizedThinkingOptions
         self.defaultThinkingSelection = normalizedDefaultThinkingSelection
-        self.ds4Runtime = ds4Runtime ?? provider?.ds4Runtime
     }
 
     public init(from decoder: Decoder) throws {
@@ -164,11 +157,7 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
             generationParameterOverrides: generation?.overrides,
             apiKey: nil,
             thinkingOptions: thinking?.options,
-            defaultThinkingSelection: thinking?.defaultSelection,
-            ds4Runtime: try container.decodeIfPresent(
-                AgentDS4RuntimeConfiguration.self,
-                forKey: .ds4Runtime
-            )
+            defaultThinkingSelection: thinking?.defaultSelection
         )
     }
 
@@ -204,9 +193,6 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
         if !thinking.isEmpty {
             try container.encode(thinking, forKey: .thinking)
         }
-        // DS4 metadata also round-trips standalone model manifests. The top
-        // level provider manifest keeps the authoritative copy in settings.
-        try container.encodeIfPresent(ds4Runtime, forKey: .ds4Runtime)
     }
 
     public var displayTitle: String {
@@ -269,20 +255,8 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
               !modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        var resolvedProvider = provider
+        let resolvedProvider = provider
             ?? providerID.flatMap { providersByID[$0]?.remoteProvider(modelID: modelID) }
-        let providerIDForRuntime: String? = resolvedProvider?.id ?? providerID
-        // A model-level runtime is authoritative: one DS4 provider may serve
-        // several GGUFs, each recorded on its own model manifest. The provider
-        // runtime is only the fallback for models that carry none.
-        let resolvedRuntime = ds4Runtime
-            ?? resolvedProvider?.ds4Runtime
-            ?? providerIDForRuntime.flatMap { providersByID[$0]?.ds4Runtime }
-        if let existingProvider = resolvedProvider,
-           resolvedRuntime != nil,
-           existingProvider.ds4Runtime != resolvedRuntime {
-            resolvedProvider = existingProvider.withDS4Runtime(resolvedRuntime)
-        }
         if kind == .remoteAPI,
            resolvedProvider == nil {
             return nil
@@ -299,8 +273,7 @@ public struct AgentSettingsModelManifest: Codable, Hashable, Sendable {
             generationParameterOverrides: generationParameterOverrides,
             apiKey: apiKey,
             thinkingOptions: thinkingOptions,
-            defaultThinkingSelection: defaultThinkingSelection,
-            ds4Runtime: resolvedRuntime
+            defaultThinkingSelection: defaultThinkingSelection
         )
     }
 

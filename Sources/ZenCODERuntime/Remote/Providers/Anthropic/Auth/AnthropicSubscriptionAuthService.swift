@@ -100,6 +100,9 @@ public enum AnthropicSubscriptionAuthError: LocalizedError {
 
 public enum AnthropicSubscriptionAuthService {
     private static let refreshCoordinator = AnthropicSubscriptionRefreshCoordinator()
+    private static let credentialRenewal = SubscriptionCredentialRenewal<AnthropicSubscriptionCredentials>(
+        providerTitle: AgentRemoteProvider.anthropicSubscriptionDisplayTitle
+    )
     private static let clientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 
     private static let authorizeURL = URL(string: "https://claude.ai/oauth/authorize")!
@@ -166,18 +169,16 @@ public enum AnthropicSubscriptionAuthService {
             // spending a consumed refresh token. Environment credentials are
             // never re-read.
             return try await SubscriptionRefreshLock.withLock { () async throws -> AnthropicSubscriptionCredentials in
-                var stored: AnthropicSubscriptionCredentials?
-                if environmentAccessToken() == nil {
-                    stored = try? loadCredentials(accountID: accountID)
+                try await credentialRenewal.renew(credentials, accountID: accountID) {
+                    guard environmentAccessToken() == nil else { return nil }
+                    let id = accountID ?? AgentSubscriptionAccountsManifest.primaryAccountID
+                    return try AgentSettingsManifestStore.loadBeforeCredentialRenewal()?
+                        .anthropicSubscriptionAccounts.first { $0.id == id && $0.credentials.isComplete }?.credentials
+                } save: {
+                    try saveCredentials($0, accountID: accountID)
+                } request: {
+                    try await refreshed(from: $0)
                 }
-                if let stored,
-                   stored.accessToken != credentials.accessToken,
-                   !stored.isExpiredOrNearlyExpired {
-                    return stored
-                }
-                let renewedCredentials = try await refreshed(from: stored ?? credentials)
-                try saveCredentials(renewedCredentials, accountID: accountID)
-                return renewedCredentials
             }
         }
         return refreshedCredentials

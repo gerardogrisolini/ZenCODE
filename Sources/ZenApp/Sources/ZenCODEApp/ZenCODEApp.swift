@@ -7,8 +7,6 @@
 //  The entry point of the ZenCODE app: the one window that hosts every
 //  session, the Worktree window, and the menu bar commands. `--write-app-icon
 //  PATH` writes the icon of the app bundle instead, for `zen --ui`, and exits.
-//  Started from the link of a Live bridge, the executable is a feature of the
-//  Core and no app.
 //
 
 import AppKit
@@ -19,13 +17,11 @@ import ZenAppSession
 /// The entry point: `ZenCODE --write-app-icon PATH` writes the icon of the
 /// `ZenCODE.app` bundle (``ZenAppIconExport``) and exits; any other command
 /// line starts the app, whose output goes to its log when it runs from the
-/// bundle (``ZenAppLog``). The process the Core starts for the tools of a Live
-/// session (`ZenLiveFeatureProcess`) goes no further than the first line.
+/// bundle (``ZenAppLog``).
 @main
 enum ZenCODEMain {
     @MainActor
     static func main() {
-        ZenLiveFeatureProcess.runIfStartedFromLink()
         if let status = ZenAppIconExport.run(arguments: CommandLine.arguments) {
             exit(status)
         }

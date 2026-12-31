@@ -40,7 +40,21 @@ public actor TerminalWorkspaceToolAccessStore {
             return true
         }
 
-        guard Self.requestTerminalConsent(for: normalizedWorkspaceURL) else {
+        // The question does not block the actor: one at a time reads the
+        // terminal, and one cancelled while it waits is never asked.
+        let inputOwnership = TerminalConsentInputOwnership.shared
+        guard await inputOwnership.beginConsent() else {
+            return false
+        }
+        defer { inputOwnership.endConsent() }
+        // Trusted by the question asked before this one.
+        if hasAccess(for: workspaceURL, userDefaults: userDefaults) {
+            return true
+        }
+
+        // A question cancelled, as when the user answered it from Telegram,
+        // saves nothing, whatever key came with the cancellation.
+        guard await Self.requestTerminalConsent(for: normalizedWorkspaceURL), !Task.isCancelled else {
             return false
         }
         userDefaults.set(true, forKey: terminalConsentKey(for: normalizedWorkspaceURL))
@@ -53,7 +67,8 @@ public actor TerminalWorkspaceToolAccessStore {
         "workspaceToolAccessConsent:" + normalizedDirectoryURL(workspaceURL).path
     }
 
-    private static func requestTerminalConsent(for workspaceURL: URL) -> Bool {
+    /// Asks on the terminal; cancelling the task closes the question, `false`.
+    private static func requestTerminalConsent(for workspaceURL: URL) async -> Bool {
         let prompt =
             """
             ZenCODE requires permission to read, edit, and execute files here.
@@ -63,7 +78,7 @@ public actor TerminalWorkspaceToolAccessStore {
 
             """
             + "Trust this folder? [Y/n]: "
-        let answer = TerminalInteractiveLineReader().readSingleKey(
+        let answer = await LocalExecPermissionAuthorizer.readTerminalKey(
             prompt: prompt
         )
         guard let answer else {

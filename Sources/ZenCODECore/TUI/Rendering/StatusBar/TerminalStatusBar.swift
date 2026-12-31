@@ -41,12 +41,14 @@ public actor TerminalStatusBar {
         var artifactsUnread = 0
     }
 
-    /// One chip of the composer's top border: what it counts, the count, and
-    /// the colour of the accent the chip is drawn in.
+    /// One chip of the composer's top border: what it counts, the count, the
+    /// colour of the accent the chip is drawn in, and the most it shows (a
+    /// larger count reads `<limit>+`; `nil` is no limit).
     struct ComposerBadge: Equatable, Sendable {
         let label: String
         let unreadCount: Int
         let color: String
+        var countLimit: Int?
     }
 
     /// The process-wide resize broker owns SIGWINCH. Keeping only its
@@ -89,6 +91,9 @@ public actor TerminalStatusBar {
         /// status bar's indicator. It survives agent and session switches, so
         /// ``reset`` keeps it.
         var voiceModeState = VoiceModeSessionState.off
+        /// Another session guides this terminal (``TerminalSessionLink``). It
+        /// survives agent and session switches, so ``reset`` keeps it.
+        var isGuided = false
         var latestAgentName: String?
         var latestModelID: String?
         var latestThinkingSelection: AgentThinkingSelection?
@@ -402,6 +407,16 @@ public actor TerminalStatusBar {
         )
     }
 
+    /// Shows or hides ``guidedGlyph``: whether another session guides this
+    /// terminal.
+    func update(isGuided: Bool) {
+        guard state.isGuided != isGuided else {
+            return
+        }
+        state.isGuided = isGuided
+        _ = renderIfStarted()
+    }
+
     /// Redraws the status row when the bar is started; `false` when it is not.
     private func renderIfStarted() -> Bool {
         guard state.isStarted else { return false }
@@ -442,22 +457,12 @@ public actor TerminalStatusBar {
 
     @discardableResult
     public func update(metrics: DirectAgentGenerationMetrics) -> Bool {
-        if metrics.isLiveProgress {
-            // An in-flight throughput update is not the first metrics event of
-            // the request: the previous counters stay visible until the
-            // round's final snapshot, which still replaces them.
-            state.latestMetrics = mergedMetrics(
-                current: state.latestMetrics,
-                update: metrics
-            )
-        } else {
-            let currentMetrics = state.shouldReplaceMetricsOnNextUpdate ? nil : state.latestMetrics
-            state.shouldReplaceMetricsOnNextUpdate = false
-            state.latestMetrics = mergedMetrics(
-                current: currentMetrics,
-                update: metrics
-            )
-        }
+        let currentMetrics = state.shouldReplaceMetricsOnNextUpdate ? nil : state.latestMetrics
+        state.shouldReplaceMetricsOnNextUpdate = false
+        state.latestMetrics = mergedMetrics(
+            current: currentMetrics,
+            update: metrics
+        )
         return renderIfStarted()
     }
 

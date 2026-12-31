@@ -37,7 +37,9 @@ import Foundation
 /// (`+Artifacts`), voice notes (`+Voice`), the shared-chat relay and its
 /// replies (`+SharedChatRelay`), the `/chat` mention picker
 /// (`+MentionPicker`), and the `/models` `/think` `/agents` selection menus
-/// (`+SelectionMenus`) and the `/sessions` menus (`+SessionsMenu`). The
+/// (`+SelectionMenus`) and the `/sessions` menus (`+SessionsMenu`). For a
+/// session that guides others, the chat also asks what only the user decides in
+/// those, and the turns that tell of them start here (`+GuidedSessions`). The
 /// ingress is in `TelegramChannel+Ingress.swift`; the
 /// task-graph observer the channel runs on an ACP session's slot, and on the
 /// slot of a session started by `zen --telegram`, is in
@@ -99,7 +101,13 @@ public final class TelegramChannel: ChatInteractionHost {
     /// Last validated route binding. Shared-chat relay and receipts are
     /// fenced by this exact generation and topic. In topic mode it stays the
     /// session's topic (see `TelegramChannel+Topics.swift`).
-    var activeRouteLease: TerminalTelegramRouteLease?
+    var activeRouteLease: TerminalTelegramRouteLease? {
+        didSet {
+            if activeRouteLease != oldValue {
+                guidedSessionsRouteDidChange()
+            }
+        }
+    }
     /// The session's own topic while the link is in topic mode; `nil` in
     /// legacy mode and while detached.
     public internal(set) var sessionTopic: SessionTopic?
@@ -356,6 +364,17 @@ public final class TelegramChannel: ChatInteractionHost {
     /// The menu waiting for a tap, when the controller asked for a choice
     /// (see `TelegramChannel+ChoiceMenus.swift`).
     var pendingChoiceReader: PendingChoiceReader?
+    /// Which request may ask its menu now.
+    var choiceMenuTurns = ChoiceMenuTurns()
+
+    // MARK: - Guided sessions
+
+    /// The requests of the guided sessions that the chat asks, by id: shown, or
+    /// waiting their turn (see `TelegramChannel+GuidedSessions.swift`).
+    var guidedRequestTasks: [UUID: Task<Void, Never>] = [:]
+    /// Whether the source of the notices may have some that no turn told: from
+    /// its signal, or the start of the drive, until the source is asked.
+    var mayHaveNotices = false
 
     /// A controller question answered by the next message of the chat.
     struct PendingReader<Answer: Sendable> {

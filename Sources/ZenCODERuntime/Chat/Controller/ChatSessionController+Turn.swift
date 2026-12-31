@@ -272,8 +272,6 @@ extension ChatSessionController {
         switch event {
         case let .status(status):
             await turn.presenter.presentStatus(status)
-        case let .engineStarting(command):
-            await turn.presenter.presentSessionNotice(.engineStarting(command: command))
         case let .diagnostic(diagnostic):
             await turn.presenter.presentDiagnostic(diagnostic)
         case let .thought(message):
@@ -314,6 +312,14 @@ extension ChatSessionController {
             turn.observedHistory = snapshot.history
         case let .turnEnded(outcome):
             await turn.presenter.presentTurnEnded(outcome)
+        }
+    }
+
+    /// Whether the model wrote something, or called a tool, after the last
+    /// prompt of the ``transcript``. Reasoning is no answer.
+    package var didAnswerLastPrompt: Bool {
+        transcript.reversed().prefix { $0.role != .user }.contains {
+            !$0.content.isEmpty || !$0.toolCalls.isEmpty
         }
     }
 }

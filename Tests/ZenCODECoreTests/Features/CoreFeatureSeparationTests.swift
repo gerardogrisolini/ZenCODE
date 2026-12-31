@@ -16,10 +16,10 @@ import ZenPackageMetadata
 struct CoreFeatureSeparationTests {
     private static let coreSourceDirectories = [
         "ZenCODERuntime", "ZenCODECore", "ToolCore", "FeatureKit",
-        "FeatureMCPBridgeKit", "LocalToolsSupport", "zen", "ZenCRON"
+        "FeatureMCPBridgeKit", "LocalToolsSupport", "zen"
     ].map { "Sources/\($0)" }
 
-    private static let coreManifests = ["Package.swift", "Sources/ZenCRON/Package.swift"]
+    private static let coreManifests = ["Package.swift"]
 
     private static let featuresDirectory = "Sources/Features"
 
@@ -212,7 +212,7 @@ struct CoreFeatureSeparationTests {
     }
 
     /// Every file and symbolic link of the core source directories, build
-    /// products and ZenCRON's tests aside.
+    /// products aside.
     private static func coreEntries(in root: URL) throws -> [URL] {
         try coreSourceDirectories.flatMap { directory -> [URL] in
             let url = root.appendingPathComponent(directory, isDirectory: true)
@@ -221,7 +221,7 @@ struct CoreFeatureSeparationTests {
             while let path = enumerator.nextObject() as? String {
                 let components = path.split(separator: "/")
                 let isDirectory = enumerator.fileAttributes?[.type] as? FileAttributeType == .typeDirectory
-                if components.last == ".build" || directory.hasSuffix("ZenCRON") && path == "Tests" {
+                if components.last == ".build" {
                     if isDirectory {
                         enumerator.skipDescendants()
                     }

@@ -63,6 +63,12 @@ public struct TerminalMarkdownStreamFormatter {
     var renderWidth: Int {
         fixedRenderWidth ?? Self.detectTerminalWidth()
     }
+    /// Columns left free at the right of structured Markdown: one for the chat
+    /// inset when the width is the terminal's, none when the caller injected
+    /// the exact width of its content, as the detail panels do.
+    var reservedInsetWidth: Int {
+        fixedRenderWidth == nil ? 1 : 0
+    }
     var pendingLine = ""
     var activeCodeFence: CodeFence?
     var blockLines: [String] = []

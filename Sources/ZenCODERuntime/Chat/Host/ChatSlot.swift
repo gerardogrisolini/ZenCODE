@@ -102,14 +102,27 @@ public struct ChatSlotDescriptor: Sendable {
     /// the host's ``ChatSessionHost/runner``: a sibling the host creates when
     /// it opens the slot, sharing the process-wide resources (tool
     /// authorization handler, MCP runtime, feature runtime, backend factory,
-    /// task-graph store, memory and DS4 registries) with its own backend,
-    /// sessions, leases, access mode (starting in
-    /// ``AgentLocalExecAccessMode/standard``), shared chat, and task
-    /// orchestrator, so a model, agent, or thinking change in the slot never
-    /// interrupts the sessions of another slot. The host shuts it down, keeping
-    /// the external tools, when the slot closes. See
-    /// ``ChatSessionHost/runner(in:)``. `false` by default.
-    public var usesDedicatedRunner: Bool
+    /// task-graph store, memory registry), with its own backend, sessions,
+    /// leases, access mode (starting in ``AgentLocalExecAccessMode/standard``),
+    /// shared chat, and task orchestrator, so a model, agent, or thinking
+    /// change in the slot never interrupts the sessions of another slot. The
+    /// host shuts it down, keeping the external tools, when the slot closes.
+    /// See ``ChatSessionHost/runner(in:)``. `false` by default, and always
+    /// `true` with a ``sessionToolHost``.
+    public var usesDedicatedRunner: Bool {
+        get { asksDedicatedRunner || sessionToolHost != nil }
+        set { asksDedicatedRunner = newValue }
+    }
+    private var asksDedicatedRunner: Bool
+    /// Who runs the `sessions.*` tools of the sessions of the slot, whose
+    /// dedicated runner is built with it; `nil`, the default, leaves them the
+    /// host of ``ChatSessionHost/runner``, if it has one.
+    public var sessionToolHost: SessionToolHost?
+    /// Whether what is asked on ``ChatSlotInteraction/host(_:)`` is also
+    /// published in the snapshot, where a `sessions.*` call reads it and may
+    /// answer: every incarnation gets a ``ChatPendingRequestHost`` that asks
+    /// the channel's host too. Requires ``publishesState``.
+    package var mirrorsRequests = false
 
     /// The ``sessionIDPrefix`` of a slot that names none: `chat`
     /// (`chat-<uuid>`).
@@ -129,7 +142,8 @@ public struct ChatSlotDescriptor: Sendable {
         publishesState: Bool = true,
         sessionIDPrefix: String = ChatSlotDescriptor.defaultSessionIDPrefix,
         keepsSelectionOnNewSession: Bool = false,
-        usesDedicatedRunner: Bool = false
+        usesDedicatedRunner: Bool = false,
+        sessionToolHost: SessionToolHost? = nil
     ) {
         self.identity = identity
         self.workingDirectory = workingDirectory
@@ -144,7 +158,8 @@ public struct ChatSlotDescriptor: Sendable {
         self.publishesState = publishesState
         self.sessionIDPrefix = sessionIDPrefix
         self.keepsSelectionOnNewSession = keepsSelectionOnNewSession
-        self.usesDedicatedRunner = usesDedicatedRunner
+        asksDedicatedRunner = usesDedicatedRunner
+        self.sessionToolHost = sessionToolHost
     }
 }
 
@@ -187,6 +202,8 @@ final class ChatSlot {
     let keepsSelectionOnNewSession: Bool
     /// See ``ChatSlotDescriptor/usesDedicatedRunner``.
     let usesDedicatedRunner: Bool
+    /// See ``ChatSlotDescriptor/mirrorsRequests``.
+    let mirrorsRequests: Bool
     /// The runner every session of the slot runs on: the slot's own when it
     /// uses a dedicated runner, the host's otherwise.
     let runner: AgentCoreSessionRunner
@@ -250,12 +267,22 @@ final class ChatSlot {
     /// (``waitForTelegramActivation()``) instead of handing the slot over a
     /// second time.
     var isActivatingTelegram = false
+
+    // MARK: Guided sessions
+
+    /// The requests of the sessions that the slot's session guides, oldest
+    /// first (see ``ChatSessionHost/addGuidedRequest(_:of:named:in:answer:)``).
+    var guidedRequests: [ChatGuidedRequest] = []
+    /// See ``ChatSessionHost/setNoticeSource(_:in:)``.
+    var noticeSource: SessionToolNoticeSource?
+
     private var telegramActivationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(id: ChatSlotID, descriptor: ChatSlotDescriptor, runner: AgentCoreSessionRunner) {
         self.id = id
         self.runner = runner
         usesDedicatedRunner = descriptor.usesDedicatedRunner
+        mirrorsRequests = descriptor.mirrorsRequests
         identity = descriptor.identity
         workingDirectory = descriptor.workingDirectory
         presenter = descriptor.presenter
@@ -295,11 +322,12 @@ final class ChatSlot {
     }
 
     /// The host of the primary channel for the incarnation the slot runs: the
-    /// channel's own, or the pending-request host of the incarnation.
+    /// pending-request host of the incarnation, which asks the channel's own
+    /// too when the slot mirrors its requests, or the channel's own.
     var primaryInteractionHost: any ChatInteractionHost {
         switch interaction {
         case let .host(host):
-            return host
+            return incarnation?.pendingRequestHost ?? host
         case .pendingRequests:
             return incarnation?.pendingRequestHost ?? ChatRefusingInteractionHost()
         }

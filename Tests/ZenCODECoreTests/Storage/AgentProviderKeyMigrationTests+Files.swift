@@ -19,7 +19,7 @@ extension AgentProviderKeyMigrationTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let settingsURL = root.appendingPathComponent(AgentSettingsManifestStore.settingsFilename)
         let agentsURL = root.appendingPathComponent(AgentProfileStore.manifestFilename)
-        try Self.legacySettingsData(ds4Root: root).write(to: settingsURL)
+        try Self.legacySettingsData().write(to: settingsURL)
         try Self.legacyAgentsData().write(to: agentsURL)
 
         var warnings: [String] = []

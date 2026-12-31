@@ -103,7 +103,9 @@ public struct ZenDoctorReport: Sendable, Equatable {
 /// `ZenDoctor` never writes files, never starts setup, never performs network
 /// access, and never reveals secrets. It inspects the support directory,
 /// settings, agents, and permissions manifests and the runtime environment,
-/// reporting actionable remedies. It is safe to run in any mode.
+/// reporting actionable remedies. It asks the secret store of the system for the
+/// saved secrets, to tell whether ZenCODE can read them, but never opens a
+/// window for it. It is safe to run in any mode.
 public enum ZenDoctor {
     /// Builds a diagnostic report without mutating any state.
     ///
@@ -121,13 +123,13 @@ public enum ZenDoctor {
         )
         let toolchain = cronToolchain ?? ZenCronToolchain.locate(fileManager: fileManager)
         // settings.json is read once per report, so both sections describe the same read.
-        let settingsRead = readSettingsManifest(at: paths.settings, fileManager: fileManager)
+        let settings = readSettings(at: paths.settings, fileManager: fileManager)
         return ZenDoctorReport(sections: [
             environmentSection(environment: environment),
             supportFilesSection(paths: paths, fileManager: fileManager),
-            configurationSection(paths: paths, fileManager: fileManager, settingsRead: settingsRead),
+            configurationSection(paths: paths, fileManager: fileManager, settings: settings),
             permissionsSection(paths: paths, fileManager: fileManager),
-            diagnosticsSection(settingsRead: settingsRead, environment: environment),
+            diagnosticsSection(settingsRead: settings.manifest, environment: environment),
             schedulingSection(toolchain: toolchain)
         ])
     }
@@ -211,13 +213,58 @@ public enum ZenDoctor {
         return .value(decoded)
     }
 
-    static func readSettingsManifest(
-        at url: URL,
-        fileManager: FileManager
-    ) -> ManifestReadOutcome<AgentSettingsManifest> {
-        readManifest(at: url, fileManager: fileManager) { manifest in
-            manifest.version >= AgentSettingsManifest.minimumSupportedVersion
-                && manifest.version <= AgentSettingsManifest.currentVersion
+    /// Where the API keys and sign-ins are.
+    enum SecretsLocation {
+        case nowhere
+        /// In plain text in settings.json; `storeProblem` is why this system has
+        /// no store for them, `nil` when it has one and they only have to move.
+        case file(storeProblem: String?)
+        case store
+        /// In the store, which does not give them.
+        case unavailable(AgentSettingsSecretsError)
+    }
+
+    struct SettingsRead {
+        /// With the secrets, unless they are `unavailable`.
+        let manifest: ManifestReadOutcome<AgentSettingsManifest>
+        let secrets: SecretsLocation
+    }
+
+    static func readSettings(at url: URL, fileManager: FileManager) -> SettingsRead {
+        guard fileManager.fileExists(atPath: url.path) else {
+            return SettingsRead(manifest: .missing, secrets: .nowhere)
+        }
+        func manifest(in data: Data) -> ManifestReadOutcome<AgentSettingsManifest> {
+            guard let manifest = try? JSONDecoder().decode(AgentSettingsManifest.self, from: data),
+                  manifest.version >= AgentSettingsManifest.minimumSupportedVersion,
+                  manifest.version <= AgentSettingsManifest.currentVersion else {
+                return .invalid
+            }
+            return .value(manifest)
+        }
+        let store = AgentSettingsSecretsStore(settingsURL: url)
+        guard let data = try? Data(contentsOf: url) else {
+            return SettingsRead(manifest: .invalid, secrets: .nowhere)
+        }
+        var storeProblem: String?
+        do {
+            let contents = try store.contents(of: data) {
+                let holding = try store.holding(fresh: true)
+                if case let .unsupported(reason) = holding { storeProblem = reason }
+                return holding
+            }
+            let secrets: SecretsLocation = if contents.fileHoldsSecrets {
+                .file(storeProblem: storeProblem)
+            } else if contents.usedGenerations.contains(where: { !$0.secrets.isEmpty }) {
+                .store
+            } else {
+                .nowhere
+            }
+            return SettingsRead(manifest: manifest(in: contents.data), secrets: secrets)
+        } catch let error as AgentSettingsSecretsError {
+            return SettingsRead(manifest: manifest(in: data), secrets: .unavailable(error))
+        } catch {
+            return SettingsRead(manifest: .invalid, secrets: .nowhere)
         }
     }
 

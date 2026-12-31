@@ -7,53 +7,14 @@
 //  The slash commands of an app window: the shared ones, with `/artifacts`,
 //  the bare `/memory`, and the bare `/tasks` and its list actions run by the
 //  window, `/feature` after `/tools`, and `/cron` after `/review`, then
-//  `/telegram`, `/voice`, and `/exit`. The Live session has fewer.
+//  `/telegram`, `/voice`, and `/exit`.
 //
 
 import Foundation
 import ZenCODECore
 
-/// The slash commands of a session: those of every window (``window``), or
-/// those of the Live session (``live``).
-public struct ZenAppCommands: Sendable {
-    /// The commands of every window.
-    static let window = ZenAppCommands()
-    /// The commands of the Live session: those of a window without the ones
-    /// that change what Live chooses itself (its model, agent, and tools), and
-    /// without saved sessions, Telegram, and scheduled prompts. A line that
-    /// names one of them, the `/session` alias included, is an unknown command.
-    static let live = ZenAppCommands(excluding: [
-        "/models", "/agents", "/tools", "/sessions", telegram.command, cron.command,
-    ])
-
-    /// The shared commands (``artifacts``, ``memory``, and ``tasks`` in place
-    /// of the shared `/artifacts`, `/memory`, and `/tasks`) with
-    /// ``channelGroups`` placed among them.
-    let registry: ChatCommandRegistry
-    /// Every command of ``registry``, in display order, hidden ones included:
-    /// the placement of ``ChatCommandRegistry/init(shared:channel:)``.
-    let descriptors: [ChatCommandDescriptor]
-
-    private init(excluding excluded: Set<String> = []) {
-        let shared = Self.sharedDescriptors.filter { !excluded.contains($0.command) }
-        let channel = Self.channelGroups.map { group in
-            (after: group.after, descriptors: group.descriptors.filter { !excluded.contains($0.command) })
-        }
-        registry = ChatCommandRegistry(shared: shared, channel: channel)
-        let sharedCommands = Set(shared.map(\.command))
-        var descriptors: [ChatCommandDescriptor] = []
-        for descriptor in shared {
-            descriptors.append(descriptor)
-            for group in channel where group.after == descriptor.command {
-                descriptors.append(contentsOf: group.descriptors)
-            }
-        }
-        for group in channel where !sharedCommands.contains(group.after) {
-            descriptors.append(contentsOf: group.descriptors)
-        }
-        self.descriptors = descriptors
-    }
-
+/// The slash commands of a window.
+public enum ZenAppCommands {
     /// The settings enable Telegram (`telegram.isEnabled` of the settings
     /// manifest): the operator sees ``telegram``. A fact of the app, from bit
     /// 16 up, as ``ChatCommandContext`` asks of a channel's facts.
@@ -157,11 +118,13 @@ public struct ZenAppCommands: Sendable {
     /// the terminal runs it: `on`, `off`, `pause`, `resume`, and bare
     /// `/voice`, which pauses or resumes. Live voice is one for the whole
     /// app and follows the active window; the window that runs the command
-    /// becomes that window first. On other models `on` enables local speech.
+    /// becomes that window first, unless live voice stays on a session with the
+    /// `sessions.*` tools: then only `on` moves it. On other models `on` enables
+    /// local speech.
     public static let voice = ChatCommandDescriptor(
         command: "/voice",
         summary: "live voice or text-to-speech",
-        help: "/voice on reads intermediate messages and final answers aloud using local text-to-speech, without the microphone. On live models the provider listens and speaks instead, starting automatically. /voice off stops voice, /voice pause and /voice resume suspend and resume it, and /voice alone toggles pause/resume. Esc stops the current answer. Voice follows the active window.",
+        help: "/voice on reads intermediate messages and final answers aloud using local text-to-speech, without the microphone. On live models the provider listens and speaks instead, starting automatically. /voice off stops voice, /voice pause and /voice resume suspend and resume it, and /voice alone toggles pause/resume. Esc stops the current answer. Voice follows the session on screen; live voice stays on a session with the Sessions tools until /voice on in another one.",
         scope: .channel,
         availableDuringGeneration: true
     )
@@ -188,8 +151,33 @@ public struct ZenAppCommands: Sendable {
         (after: "", descriptors: [telegram, voice, exit]),
     ]
 
+    /// The registry of every window: the shared commands (``artifacts``,
+    /// ``memory``, and ``tasks`` in place of the shared `/artifacts`, `/memory`,
+    /// and `/tasks`) with ``channelGroups`` placed among them.
+    public static let registry = ChatCommandRegistry(
+        shared: sharedDescriptors,
+        channel: channelGroups
+    )
+
+    /// Every command of ``registry``, in display order, hidden ones included:
+    /// the placement of ``ChatCommandRegistry/init(shared:channel:)``.
+    public static let descriptors: [ChatCommandDescriptor] = {
+        let sharedCommands = Set(sharedDescriptors.map(\.command))
+        var descriptors: [ChatCommandDescriptor] = []
+        for descriptor in sharedDescriptors {
+            descriptors.append(descriptor)
+            for group in channelGroups where group.after == descriptor.command {
+                descriptors.append(contentsOf: group.descriptors)
+            }
+        }
+        for group in channelGroups where !sharedCommands.contains(group.after) {
+            descriptors.append(contentsOf: group.descriptors)
+        }
+        return descriptors
+    }()
+
     /// The commands the operator sees in `context`, in display order.
-    func visibleDescriptors(in context: ChatCommandContext) -> [ChatCommandDescriptor] {
+    public static func visibleDescriptors(in context: ChatCommandContext) -> [ChatCommandDescriptor] {
         descriptors.filter { context.isSuperset(of: $0.availability) }
     }
 
@@ -231,8 +219,8 @@ public struct ZenAppCommands: Sendable {
 
     /// `true` when `line` runs one of ``statusFactCommands`` (the `/session`
     /// alias included).
-    func changesStatusFacts(_ line: String) -> Bool {
+    public static func changesStatusFacts(_ line: String) -> Bool {
         guard let command = registry.descriptor(forLine: line)?.command else { return false }
-        return Self.statusFactCommands.contains(command)
+        return statusFactCommands.contains(command)
     }
 }

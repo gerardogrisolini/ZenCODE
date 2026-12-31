@@ -109,8 +109,6 @@ public struct StatusLineFragment: Equatable, Sendable, Identifiable {
         case duration
         /// Cached / prompt / generated token counts.
         case tokenCounts
-        /// Prefill and generation throughput.
-        case throughput
         /// Subscription usage percentages.
         case subscriptionUsage
         /// Git working-tree summary.

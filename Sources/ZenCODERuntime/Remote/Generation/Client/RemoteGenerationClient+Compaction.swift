@@ -4,7 +4,7 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  Automatic context compaction of the HTTP (non-DS4) remote path: a preflight
+//  Automatic context compaction of the HTTP remote path: a preflight
 //  before every request, sized with the prompt tokens the provider reported
 //  for the previous one, and the single retry after a context-length
 //  rejection. The policy is the shared deterministic one; no model is called.
@@ -41,10 +41,10 @@ extension RemoteGenerationClient {
     }
 
     /// Budget for compacting `runtimeMessages`. `exactTokenCount` is the size
-    /// of the prompt the provider would count for them (the DS4 engine
-    /// tokenizer, or the calibrated projection of an HTTP provider); the
-    /// budget converts between the shared estimator and real tokens with
-    /// their ratio. `nil` keeps the estimator-only budget.
+    /// of the prompt the provider would count for them (the calibrated
+    /// projection of its last usage report); the budget converts between the
+    /// shared estimator and real tokens with their ratio. `nil` keeps the
+    /// estimator-only budget.
     func compactionBudget(
         for runtimeMessages: [AgentRuntimeMessage],
         exactTokenCount: Int?
@@ -89,8 +89,7 @@ extension RemoteGenerationClient {
         messages: [[String: Any]],
         usage: RemoteGenerationUsage?
     ) {
-        guard ds4Generation == nil,
-              configuration.configuredContextWindowLimit != nil,
+        guard configuration.configuredContextWindowLimit != nil,
               sessionGenerations[lease.id] == lease.generation,
               let reportedPromptTokens = usage?.promptTokens,
               reportedPromptTokens > 0 else {

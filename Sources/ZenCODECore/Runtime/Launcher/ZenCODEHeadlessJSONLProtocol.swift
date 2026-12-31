@@ -57,6 +57,22 @@ public enum ZenCODEHeadlessJSONLProtocol {
         /// configuration yet (``ZenCODESetupRequirement/NotConfiguredError``).
         public static let notConfigured = ZenCODESetupRequirement.notConfiguredMessage
 
+        /// ZenCODE is configured, but the secret store of the system does not give
+        /// it the API keys and sign-ins now, or not to this program
+        /// (`AgentSettingsSecretsError.unavailable` and `.notSaved`).
+        public static let secretsUnavailable =
+            "The saved API keys and sign-ins cannot be read. Open `zen` once in a terminal to allow it, or run `zen --doctor`."
+
+        /// The secret store cannot give them back (`.unreadable` and
+        /// `.undecryptable`): only the setup goes on from there.
+        public static let secretsUnreadable =
+            "The saved API keys and sign-ins can no longer be read from the secret store. Run `zen --setup` to recover or replace them."
+
+        /// macOS: cron started the run, and the user has no login session where it
+        /// could run (`ZenCronSessionError`).
+        public static let sessionUnavailable =
+            "Log in to the Mac: what cron starts needs your session. This run did not start."
+
         /// The backend-facing equivalent of `invalidArguments`, preserving the
         /// legacy distinction between a syntactic and a semantic configuration
         /// failure at this boundary.
@@ -181,6 +197,21 @@ public enum ZenCODEHeadlessJSONLProtocol {
                 publicMessage: Self.publicMessage(forConfigurationError: error)
             )
         }
+        if let error = error as? AgentSettingsSecretsError {
+            let message = switch error {
+            case .unreadable, .undecryptable: PublicErrorMessages.secretsUnreadable
+            case .unavailable, .notSaved: PublicErrorMessages.secretsUnavailable
+            }
+            return PublicError(category: .configuration, publicMessage: message)
+        }
+        #if os(macOS)
+        if let error = error as? ZenCronSessionError, error == .noSession {
+            return PublicError(
+                category: .runtime,
+                publicMessage: PublicErrorMessages.sessionUnavailable
+            )
+        }
+        #endif
         if error is AgentProfileStoreError || error is AgentSettingsManifestStoreError {
             return PublicError(
                 category: .configuration,
@@ -286,7 +317,7 @@ public enum ZenCODEHeadlessJSONLProtocol {
             return toolStarted(runID: runID, toolCall: toolCall)
         case let .toolCallCompleted(toolCall, result):
             return toolCompleted(runID: runID, toolCall: toolCall, result: result)
-        case .status, .engineStarting, .diagnostic, .thought, .modelLoaded, .metrics,
+        case .status, .diagnostic, .thought, .modelLoaded, .metrics,
              .contextWindow, .contextCompacted, .subscriptionUsage, .content,
              .toolCallPreview, .sessionSnapshot:
             return nil

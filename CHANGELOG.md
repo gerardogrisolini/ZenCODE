@@ -10,8 +10,61 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Breaking
+
+- **The local DS4 runtime is removed, with no migration.** `zen` no longer runs a
+  DS4 model in its own process. **Before you update, remove by hand from
+  `settings.json` the DS4 provider (`"id": "ds4"`) and its models
+  (`"providerID": "ds4"`):** otherwise the whole file can no longer be read. Also
+  delete the `.ds4kv` files in the session folders
+  (`~/.zencode/sessions/<project key>/`), which `zen` would otherwise read whole
+  when it lists the sessions, and the `~/.zencode/ds4` folder. The `tok/s` counter
+  of the status bar, in the terminal and in the macOS app, and the preview of a
+  tool call while the model writes it are gone too, since only DS4 fed them.
+  **Embedders:** the public Swift APIs that served DS4 and these two features are
+  removed.
+
 ### Added
 
+- API keys and sign-ins are no longer saved in plain text in `settings.json`
+  where the system can keep them: in the login keychain on macOS, and in
+  `settings.json.secrets`, encrypted with `systemd-creds --user`, on Linux and
+  WSL with systemd 256 or later. They move there by themselves at the first
+  start. A store that does not take them yet leaves them in the file, with a
+  warning, and `zen` tries again at every start and save; once moved, they never
+  go back to the file. Older Linux systems, such as Ubuntu 24.04, keep them in
+  plain text as before, and `zen --doctor` says so. **Backups made with Export
+  backup are still not encrypted and hold your tokens in plain text: protect
+  them.** Limits:
+  - on Linux, another program that runs as your user can decrypt the file;
+  - on a Mac over SSH the keychain is locked: run `security unlock-keychain`;
+  - after you move or rename the support directory on a Mac the secrets are not
+    found: put it back, or export a backup first and import it afterwards;
+  - on Linux, a missing system key, or a change of Secure Boot with a TPM2 chip
+    and systemd 256 or 257, can make the file unreadable: `zen --setup` says how
+    to recover, and offers to start over;
+  - a backup exported by an earlier `zen` after the move does not hold the API
+    keys and sign-ins.
+
+  See "Saved API Keys and Sign-ins" in `Docs/zen.md`.
+- In the results of tools, and in the output of the background processes that
+  ACP clients show, the saved API keys, sign-ins, and Telegram bot token, and
+  the keys and tokens that ZenCODE takes from environment variables, are
+  replaced with `[redacted by ZenCODE]`, so that they do not reach the model or
+  the saved sessions. A command written to hide a value, for example by printing
+  it in parts or in hexadecimal, gets around this filter.
+- **macOS:** `Scripts/install.sh` signs `zen` with a certificate that it creates
+  in your login keychain, so that the Keychain and the privacy permissions
+  recognize every update. At each installation macOS asks to use its key: choose
+  **Allow**, not **Always Allow**. The certificate is used again only when your
+  user cannot write the installed `zen` or its folder. Over SSH, in CI, without
+  an answer, or when your user can write the installation folder, for example a
+  `/usr/local/bin` that Homebrew made yours, `zen` is signed ad hoc, and macOS
+  may ask again for permissions after each update. See "Code Signing on macOS"
+  in `Docs/zen.md`.
+- **Embedders:** `AgentSettingsManifestStore.prepareSecrets(operatorIsPresent:warningSink:)`
+  and `AgentSettingsSecretsError`. A host that uses the saved settings calls it
+  before it reads them. See "Saved API Keys and Sign-ins" in `Docs/embedding.md`.
 - **macOS app:** **Remove Project…**, in the context menu of a project's header
   in the sidebar, removes a project. It takes the folder out of
   `<support>/projects` and never deletes the folder, its saved sessions, or its
@@ -20,13 +73,44 @@ Release tags follow the strict `vX.Y.Z` contract described in
   does not exist now, or when its `project.json` cannot be read. Otherwise they
   are forgotten, also in the terminal and for any other folder of that name that
   the app does not list. See "Projects" in `Docs/app.md`.
-- **macOS app:** **Live** is a voice session that drives the other sessions of
-  the app: the `Assistant`, on a live model, opens sessions in your projects,
-  sends them prompts, reads their answers, answers as you say the menus and
-  questions of their turns and of what it sends, and tells you when they finish
-  or need you. Only you approve consents. Its row is in the sidebar when a live
-  model is configured. What it reads in your sessions goes to the provider of
-  its model. See "Live" in `Docs/app.md`.
+- **Terminal:** the agent can open other sessions, each in a new tab of your
+  terminal, and guide them while you keep using any of them. Select the
+  **Sessions** tool group in `/tools` or in an agent profile; it is off by
+  default, except in the recommended `Assistant` profile. When the work it sent
+  ends, or a session asks it something, the agent starts a turn by itself, which
+  uses tokens also when you are away. Only you
+  approve permissions and folder access; with voice on, the agent also says
+  aloud when a session waits for you there. What the agent reads in the other
+  sessions goes to the provider of its model. It works in Terminal.app, iTerm2,
+  tmux, WezTerm, and kitty. Your chat reader (`Ctrl+Y`) also shows the shared
+  chats of those sessions, whole, and in them the agent reads and writes for
+  you. It closes one of them, with its tab, when you ask for it, after the work
+  ahead of it, and when your chat ends while sessions it opened are still open,
+  it asks whether to close them too; nothing is saved either way. See "Sessions
+  in Other Tabs" in `Docs/zen.md`.
+- **macOS app:** a session with the **Sessions** tool group can open the other
+  sessions of the window and guide them, as in the terminal, also those already
+  open. When the work it sent ends, or a session asks it something, the agent
+  starts a turn by itself, which uses tokens also when you are away. Only you
+  approve consents; with voice on, the agent also says aloud when a session waits
+  for you. With a live model you guide them by voice: live voice stays on that
+  session while you look at the others. The sidebar marks the guided sessions and
+  where live voice listens. What the agent reads in the other sessions goes to
+  the provider of its model. The guide's chat panel also shows the shared chats
+  of the sessions it guides, whole, and in them it reads and writes for you. It
+  closes one of them when you ask for it, after the work ahead of it. Your
+  `/exit` in a session that opened sessions which are still open asks whether to
+  close them too; nothing is saved either way. See "Sessions That Guide Others"
+  in `Docs/app.md`.
+- **Telegram:** while Telegram drives a session that guides others, in the
+  terminal or in the macOS app, the turns that tell of those sessions start in
+  the chat. For the work the agent sent, the chat also asks what only you decide
+  there: tool permissions, the folder access that a new session asks for, and
+  the **Open tasks from previous sessions** menu, each naming its session. Reply
+  `/allow`, `/always`, or `/deny`, or tap the menu: the first answer counts, in
+  the chat or in the session. A permission without a reply within 10 minutes is
+  denied. What the chat cannot ask, such as files to attach, you still decide in
+  its session. See "Sessions in Other Tabs" in `Docs/zen.md`.
 - The `Tasks` section shows a completion percentage for each task and one for
   the whole graph: in the terminal, in Telegram, in the `/tasks` text over ACP,
   and in the macOS app's card. Everywhere they are badges, one after each task
@@ -37,26 +121,83 @@ Release tags follow the strict `vX.Y.Z` contract described in
   to an integer from 0 to 100. Another value is refused, while a checkpoint that
   holds a value that is not an integer still opens. Only a completed task counts
   100.
+- **macOS:** the agent can draw on your screen with `macos.draw`, to point at
+  what it is talking about: arrows, lines, rectangles, ellipses, paths, and short
+  text labels. The drawing is a transparent overlay that takes no clicks or keys,
+  and it asks no approval. It stays until the screen changes (a window is opened,
+  closed, moved, resized, or brought to the front, or the displays change) or
+  until it is cleared, and it ends with the session; a change inside a window,
+  such as scrolling, does not remove it. A duration, after which it disappears by
+  itself, is optional. The tool is part of the `macos-tools` feature, so it is
+  for macOS only.
 - **Embedders:** `TaskRecord` and `TaskUpdate` have `percentComplete`, and
   `TaskRecord` also `percentCompleteRange` and `clampedPercentComplete(_:)`.
   `TaskPresentation` has `completionPercent(of:)`, `overallPercent(of:)`, and
   `role(for:)` for a `TaskGraphState`, and `XTermPalette` has `thinkingAccent`
-  and `thinkingCode`. `SwiftFeatureRuntime.isPersistentProcess(_:ofFeature:)`
-  tells whether a process is the one that runs a feature now, and
+  and `thinkingCode`.
   `ProjectAgentSelectionStore.withExclusiveLock(supportDirectoryURL:operation:)`
   runs a change of a project's files under the lock its `save` takes.
+  `ChatSessionRuntimeFactory.makeSessionRunner` and `ChatSlotDescriptor` take a
+  `sessionToolHost`; a slot with one runs on a dedicated runner built with it.
+  With a `SessionToolHost`, the app runs the `sessions.*` tools of the
+  `sessions` tool group (`TerminalToolSelectionCatalog.sessionsKey`), which ask
+  no consent and which delegated agents do not have. `SessionToolHost` also
+  takes a `surface` and the `instructions` for the system prompt.
+  `SessionToolAnswer`, `SessionToolPrompt`, `SessionToolReply`,
+  `SessionToolSurface`, `SessionToolTargets`, `SessionToolFacts`, and
+  `SessionToolText` hold what such a host shares, and `SessionToolWatch`,
+  `SessionToolNews`, `SessionToolEvent`, `SessionToolNotices`, and
+  `SessionToolNoticeText` tell what is news of a session it guides.
+  `ChatSessionController` has `offersSessionTools`, and its `awaitsReply()` is
+  public. For the shared chats of guided sessions, `SessionToolNews` reports
+  each message as a `SessionToolChatMessage`, and `SharedChatReadingBuffer`
+  gains `append(_:guidedRoute:isReaderVisible:)`,
+  `route(for:participantMap:timeZone:)`, `roomMessages`, and
+  `keepOnlyGuidedMessages()`. See "Session Tools" in `Docs/embedding.md`.
+- **Embedders:** for a guide that Telegram drives, `ChatSessionHost` has
+  `addGuidedRequest(_:of:named:in:answer:)`, `removeGuidedRequest(_:in:)`,
+  `removeGuidedRequests(of:in:)`, `removeGuidedRequests(in:)`,
+  `setNoticeSource(_:in:)`, and `noticesAreReady(in:)`, with
+  `SessionToolNoticeSource`, `SessionToolUserRequest`
+  (`SessionToolEvent.userRequest`), and `SessionToolUserAnswer`.
+  `ChatChoiceItem` is `Codable`. The Telegram channel now asks a menu that comes
+  while another waits after it, instead of answering `nil`. See "Session Tools"
+  in `Docs/embedding.md`.
+- **Live voice:** two new settings of each live model, in `zen --setup` >
+  Providers and models: the seconds of silence before the answer (0.2 to 10;
+  not for xAI) and the minutes without speech after which live voice pauses
+  itself (5 by default, 0 never). See "Voice and settings" in `Docs/voice.md`.
 
 ### Changed
 
+- **Breaking:** where the system has a secret store, `settings.json` no longer
+  holds API keys or sign-ins. It stays at version 15, with a new
+  `secretsGeneration` key. An earlier `zen`, or another program that reads the
+  file, finds none: if you go back to an earlier version, enter the keys and sign
+  in again.
+- Scheduled prompts run `zen` itself. On macOS a `zen` that cron started, for a
+  scheduled prompt, `--telegram`, `--acp`, or a chat that reads a pipe, moves
+  into your login session, so **you must be logged in to the Mac**, and the
+  crontab of root does not work. `/cron` and `zen --setup` convert the lines that
+  ran ZenCRON, changing only the program; lines that you edited, or wrote outside
+  the ZenCODE block, stay as they are. macOS asks for the privacy permissions
+  once more, for `zen`: grant Full Disk Access, if you need it, to `zen`.
+  `/cron add` no longer needs anything to be built first.
+- **macOS app:** `zen --ui` signs `ZenCODE.app` with the certificate of `zen`,
+  so it keeps its permissions from one build to the next. macOS asks to use the
+  key (choose **Allow**), and may ask for the keychain password the first time the
+  app reads your saved keys.
+- Scheduled prompt mail sent through Mail.app comes from **ZenCODE**. Update both
+  `zen` and `macos-tools` (`zen --setup` > **Features**, Update installed).
+  `macos.mail` has a new `from_name` argument for the display name of the sender.
 - **Breaking:** the `Assistant` behaves like every other agent. `agent.create`
   delegates by profile name in every session, with `profile`, `model`,
   `taskID`, `prompt`, `name`, and `workingDirectory`. The Assistant reads the
   roster of its project and the task graph and collaboration policies, sees the
   `tasks.*` tools, uses `/goal`, `/plan`, and `/review`, appears in the rosters,
   and can be delegated to like any profile associated with the project. The
-  `generic` role has no runtime effect; only Live in the macOS app looks for the
-  Assistant as the system profile of that role. Every sub-agent is a child of
-  the root session, which always owns its task graph.
+  `generic` role has no runtime effect. Every sub-agent is a child of the root
+  session, which always owns its task graph.
 - **Breaking:** the memory of the `Assistant` is the memory of its working
   directory, no longer one global graph, with the same author rule, automatic
   learning, verification, and annotations as for every profile. A
@@ -64,10 +205,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
   read, and is not migrated or deleted: **Clean memory** lists it as `global`,
   where you can clean or delete it, and **Rebuild memory embeddings** skips it.
   The recommended instructions of the Assistant no longer mention a global
-  memory or a delegated coordinator: it delegates to an agent of the roster the
-  work that depends on the content of a project. An installed `Assistant` keeps
-  its old instructions until you choose `zen --setup` > **Agents** >
+  memory or a delegated coordinator. An installed `Assistant` keeps its old
+  instructions until you choose `zen --setup` > **Agents** >
   `Use recommended instructions`.
+- The recommended `Assistant` gets project work done in other sessions. It has
+  the **Sessions** tool group (`sessions`, now in
+  `AgentProfileStore.genericToolNames`): in the terminal chat and in the macOS
+  app it opens a session in the project and passes the work on to it. It uses
+  sub-agents only for in-depth research and for quick, read-only checks in its
+  working directory; without the `sessions.*` tools it delegates to them what is
+  in that directory. Its recommended instructions also have it ask for an
+  explicit yes before it changes something in a macOS app, not only before it
+  sends or deletes. An installed `Assistant` does not change by itself: in
+  `zen --setup` > **Agents**, edit it, add **Sessions** to its tools, and choose
+  `Use recommended instructions`, which replaces only the instructions. See
+  "Assistant" in `Docs/agents.md`.
 - **macOS app:** the conversation has one text size, 12 points as in Terminal by
   default, for everything it shows: prompts, answers with their headings, code,
   tool calls, cards, labels, and the composer. The text of the reasoning, the
@@ -110,6 +262,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Removed
 
+- **Breaking:** ZenCRON, the program that cron ran for scheduled prompts, with
+  its package `Sources/ZenCRON` and the **Scheduled prompts (ZenCRON)** section of
+  `zen --setup`. **Clean support directory** deletes `bin/ZenCRON` and
+  `zencron/` once no line of your crontab names ZenCRON.
 - **Breaking:** the delegated coordinator. No sub-agent creates, waits for, or
   closes other sub-agents, and `agent.create` has no `coordinator` or
   `profileRole`, in its schema or in the runtime: a call that still passes one
@@ -150,6 +306,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Terminal: the `Artifacts` badge of the composer shows the whole number past
+  99. It read `99+`.
+- Terminal: in the `/subagent` and `/artifacts` details, tables and code blocks use
+  the whole width of the panel. They left the last column empty.
+- `macos.mail` refuses an attachment that it cannot read before it creates the
+  message, which Mail would keep as a draft.
 - `agent.list`, `agent.get`, `agent.wait`, `agent.close`, and the recipients of
   `agent.message` reach only the agents of the calling root session. Several ACP
   sessions could see, wait for, message, and close each other's agents.
@@ -169,6 +331,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   provider keeps the conversation. The same holds for a prompt stopped while a
   tool runs, and for one that fails because a voice answer is still running.
 - **Live voice:** the first typed prompt of a session no longer stops live voice.
+- **Live voice:** `/tools` no longer switches live voice off, in the terminal and
+  in the macOS app, so you no longer need `/voice on` after it. The live session
+  takes the new tools, and only its connection to the provider opens again.
 - **macOS app:** closing the active session while live voice runs moves live voice
   to the next session also when that one uses the same live model. It stayed off
   until `/voice on`.

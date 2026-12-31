@@ -216,14 +216,6 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// The session was restored from a checkpoint entry
     /// (`restoreFromCheckpoint`).
     case checkpointRestored(entryID: String, messageCount: Int)
-    /// The DS4 KV checkpoint of a saved session (`saveEngineCheckpoint`,
-    /// `restoreEngineCheckpoint`).
-    case engineCheckpoint(ChatEngineCheckpointNotice)
-    /// A local DS4 engine is being started, in-process: `command` holds the
-    /// exact `key=value` options the engine is opened with, in order
-    /// (`DS4EngineConfiguration.commandLine`), which show, for example, whether
-    /// `glm_mtp=1` (MTP) is on. System channel.
-    case engineStarting(command: String)
 
     // MARK: - Help
 

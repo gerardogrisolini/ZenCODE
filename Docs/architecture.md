@@ -29,10 +29,16 @@ migration says otherwise:
   isolation is part of the contract;
 - executable `zen` and its ACP entry point, which speaks ACP v1 and v2 (see
   [ACP protocol versions](#acp-protocol-versions));
-- executable `ZenCRON`, the host that cron runs for scheduled prompts (see
-  [ZenCRON Host](#zencron-host)): its installed path
-  `<support directory>/bin/ZenCRON`, the single line `ZenCRON <number>` that
-  `--zencron-version` prints, and the exit status or signal it replicates;
+- on macOS, the names by which the Keychain and the privacy permissions
+  recognize ZenCODE: the signing identifier `zen`, the identifier
+  `com.zencode.app` of the app, and the certificate name
+  `ZenCODE Local Code Signing` (see
+  [macOS Code Signing](#macos-code-signing));
+- the secret store of `settings.json`: the `secretsGeneration` key, the block
+  format (version 1), the Keychain service `com.zencode.settings-secrets`, the
+  file `settings.json.secrets`, and the systemd credential name
+  `zencode-settings-secrets` (see
+  [Settings and Secret Storage](#settings-and-secret-storage));
 - optional feature IDs, executable product names, tool names, selection
   prefixes, source-relative paths,
   and the `--list-tools` / `--invoke` / `--preflight` JSON envelopes;
@@ -47,15 +53,26 @@ migration says otherwise:
   feature manifests, per-workspace memory graphs, and cache key formats;
 - the ZenCODE crontab block markers (`# >>> ZenCODE cron >>>` /
   `# <<< ZenCODE cron <<<`), the `PATH=/usr/local/bin:/usr/bin:/bin` line that
-  starts the block (it is how ZenCRON finds `zen`, and how cron finds the bare
-  `zen` of older lines), the `# zencode-cron id=… created=…` entry marker, and
-  the generated cron command layout decoded by `/cron list`. New lines run the
-  single-quoted absolute path of ZenCRON, `'<support directory>/bin/ZenCRON'`;
-  lines written before ZenCRON existed run a bare `zen` and are still decoded,
-  listed, run, and removed. Both kinds take the same arguments, with `--jsonl`
-  only for JSONL entries (lines written earlier always have it), then
-  `-f '<path>'` and/or `-p '<prompt>'`, at least one, in that order;
+  starts the block (it is how cron finds `zen`), the
+  `# zencode-cron id=… created=…` entry marker, and the generated cron command
+  layout decoded by `/cron list`. New lines run a bare `zen`; a line that runs
+  `zen` by a single-quoted path is still decoded, listed, run, and removed. The
+  arguments are the same for both, with `--jsonl` only for JSONL entries (lines
+  written earlier always have it), then `-f '<path>'` and/or `-p '<prompt>'`, at
+  least one, in that order;
 - public installer entry points under `Scripts/install*.sh`.
+
+**Announced migration: API keys and sign-ins outside `settings.json`.** On macOS,
+and on Linux with systemd 256 or later, the secrets of `settings.json` move to
+the secret store of the system at the first start (see
+[Settings and Secret Storage](#settings-and-secret-storage)). An earlier `zen`
+still opens the file, but finds no API keys or sign-ins in it.
+
+**Announced migration: ZenCRON removed.** Earlier versions built a second
+executable, ZenCRON, which cron ran for scheduled prompts. It is no longer built
+or needed: cron runs `zen`, which on macOS moves the run into the login session
+(see [Scheduled Runs in the Login Session](#scheduled-runs-in-the-login-session)).
+The lines of the ZenCODE block that run ZenCRON are converted to run `zen`.
 
 **Announced migration: agent profile format.** Every profile in `agents.json`
 now requires a `role` (`developer`, `builder`, `generic`, `planner`,
@@ -85,9 +102,9 @@ no automatic migration.
 `generic` is also the role of the recommended `Assistant` profile, available on
 every platform (`AgentProfileStore.genericAgentName`,
 `AgentProfileStore.genericToolNames`: the `macos-tools` feature on macOS only,
-`web-tools`, `memory`, and `sub-agents`). No role changes the memory graph or
-the context of a session: every session uses the workspace graph of its working
-directory, and delegates by profile, from the roster of its project.
+`web-tools`, `memory`, `sub-agents`, and `sessions`). No role changes the memory
+graph or the context of a session: every session uses the workspace graph of its
+working directory, and delegates by profile, from the roster of its project.
 
 **Announced deprecation: the plan progress flag.**
 `TerminalChat.currentSessionConfiguration(allowedToolNames:includesActivePlanProgress:)`
@@ -105,12 +122,12 @@ profile, so the method has no effect and the property is always `nil`.
 
 **Announced migration: unused Chat API.** The public symbols of
 `Sources/ZenCODERuntime/Chat` that no package of the repository used (`zen` and
-the rest of the root package, the macOS app in `Sources/ZenApp`, the feature
-packages in `Sources/Features`, and `Sources/ZenCRON`) have been removed, as an
+the rest of the root package, the macOS app in `Sources/ZenApp`, and the feature
+packages in `Sources/Features`) have been removed, as an
 announced exception to the semantic versioning of that API:
 `ChatSessionHost.init(configuration:toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:userHomeDirectoryURL:sleepAssertionReason:)`
 (build the runner with
-`ChatSessionRuntimeFactory.makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)`
+`ChatSessionRuntimeFactory.makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:sessionToolHost:)`
 and pass it, with a `ChatSessionEnvironment`, to
 `ChatSessionHost(runner:environment:sleepAssertionReason:)`);
 `ChatSessionStateReducer.init(controller:defaultOrigin:epoch:)` (use
@@ -152,9 +169,9 @@ table, `/plan` finalization, `/goal` continuation, the bounded transcript,
 file-change tracking, and the mapping of runtime events onto a
 `ChatSessionPresenter`. It owns the session operations that the terminal chat
 used to implement itself, `/sessions` (new, save, save under a name, list,
-load, delete, compact, restore from a checkpoint, and the DS4 engine
-checkpoints), and the selections of model, thinking level, agent (with the
-project's agent association), tools, and skills (with install and uninstall),
+load, delete, compact, and restore from a checkpoint), and the selections of
+model, thinking level, agent (with the project's agent association), tools, and
+skills (with install and uninstall),
 together with the composition of the session configuration and system prompt
 from them, so a channel with an interaction host offers them without terminal
 code. `ChatModelCatalog` (`Chat/Models`) is the one model list of the terminal
@@ -379,7 +396,10 @@ every controller it runs: the presenter, the interaction
 (`ChatSlotInteraction`: the channel's own `ChatInteractionHost`, or a
 `ChatPendingRequestHost` per incarnation), the consent authorizer, the channel
 hooks, the command registry, and whether a `ChatSessionStateReducer` is
-attached to each controller as it is created (`publishesState`). A slot runs
+attached to each controller as it is created (`publishesState`). A slot that
+brings its own host and publishes state can also publish in the snapshot what it
+asks that host (`ChatSlotDescriptor.mirrorsRequests`, `package`, used by a linked
+terminal: see **Link** under [Session Tools](#session-tools)). A slot runs
 one *incarnation* at a time (`ChatSessionIncarnation`: the session id, the
 controller, its reducer when published, and an `epoch` the host assigns from
 one strictly increasing counter, never reused across slots or sessions).
@@ -408,13 +428,16 @@ this way, and never copies the selection of another session. A saved-session
 load refuses an ID already running or being loaded in another slot, even if the
 same conversation was saved under another name. A slot opened with
 `ChatSlotDescriptor.usesDedicatedRunner` (default
-`false`) runs its sessions on a runner of its own: `openSlot(_:)` creates it as a
-sibling of the host's runner (`AgentCoreSessionRunner.makeSiblingRunner()`,
-internal), and `runner(in:)` returns the runner the slot runs on, its dedicated
-one or the host's, and `nil` for a slot that is not open. The sibling shares what
-is process-wide: the tool authorization handler, the MCP runtime with its
+`false`, always `true` with a `sessionToolHost`) runs its sessions on a runner of
+its own: `openSlot(_:)` creates it as a sibling of the host's runner
+(`AgentCoreSessionRunner.makeSiblingRunner(sessionToolHost:)`, internal), which
+runs the `sessions.*` tools with the slot's host or, without one, with the host
+of the runner it comes from (see [Session Tools](#session-tools)), and
+`runner(in:)` returns the runner the slot runs on, its dedicated one or the
+host's, and `nil` for a slot that is not open. The sibling shares what is
+process-wide: the tool authorization handler, the MCP runtime with its
 connected servers, the feature runtime, the backend factory, the store of the
-task graphs, and the memory and DS4 registries. Its backend, sessions, turn and
+task graphs, and the memory registry. Its backend, sessions, turn and
 mutation leases, authorization router (so its access mode, which starts in
 `standard` and which `setLocalExecAccessMode(_:)` sets), shared chat, and
 `SessionTaskOrchestrator` are its own. A model, agent, or working-directory
@@ -745,7 +768,10 @@ the interactive input loop hands its slot over: the line-by-line fallback,
 which neither reserves its prompts nor adopts a turn, refuses `/telegram on`.
 While Telegram drives the slot the loop's queue waits, whole, and no turn of
 the terminal starts (the access-mode shortcut is refused as
-well); `/telegram off` restarts the queue once the terminal is free.
+well); `/telegram off` restarts the queue once the terminal is free. For a slot
+whose session guides others, the channel also asks what only the user decides in
+those sessions and runs the turns that tell of them (see
+[Session Tools](#session-tools)).
 ACP routes `/telegram` in `Telegram/ZenCODEACPBridge+TelegramCommand.swift`: the reply
 to `/telegram on` carries the notices of the attach after the activation text
 (`activateTelegramCollectingNotices`, `ACP/Telegram`), the editor's prompts are
@@ -832,9 +858,10 @@ session runtime. The backend is chosen in one place of the runtime,
 `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are
 composition roots that inject it; no other layer of `ZenCODERuntime` or
 `ZenCODECore` chooses a backend.
-`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)`
+`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:sessionToolHost:)`
 builds the `AgentCoreSessionRunner`, with `backendFactory` defaulting to
-`productionBackendFactory`. `zen` (`ZenCODEMain`) injects
+`productionBackendFactory` and `sessionToolHost` to `nil` (see
+[Session Tools](#session-tools)). `zen` (`ZenCODEMain`) injects
 `productionBackendFactory`. The chat of the command-line runner and the
 headless runner build their runner with `makeSessionRunner`, passing the
 factory they receive, or `productionBackendFactory` when it is `nil`, and a
@@ -1262,9 +1289,8 @@ notification is unchanged, and so are the headless output and the JSONL wire
   `session/close` (`closeACPSession(sessionID:)`), then every saved session of
   the id marked by ACP, in every project
   (`TerminalSessionStore.autosavedSessionFiles(sessionID:autosaveChannel:)`),
-  is deleted with its DS4 checkpoint and its `sessions.json` entry, and the
-  host is told. The saved sessions of the id without the marker stay. An
-  unknown id, or nothing to delete, answers `{}`; a file that cannot be
+  is deleted with its `sessions.json` entry, and the host is told. The saved
+  sessions of the id without the marker stay. An unknown id, or nothing to delete, answers `{}`; a file that cannot be
   removed answers the JSON-RPC internal error.
 - ACP: `session/list` (`Lifecycle/ZenCODEACPBridge+SessionList.swift`) has
   only the shutdown guard, as `session/delete`: it needs no configuration,
@@ -1534,17 +1560,15 @@ identified by UUIDs. Every provider has one stable lowercase key, derived by
 `AgentRemoteProvider.providerKey(providerProfileID:protocolProfileID:)` (the
 single key table; setup presets use it): `openrouter`, `openai`, `anthropic`,
 `xai`, `zai`, `zai-coding-plan`, `google.gemini`, `deepseek`, `moonshot`,
-`kimi-code`, `qwen`, `qwen-token-plan`, `nvidia`, `modal`, `custom`, `ds4`,
+`kimi-code`, `qwen`, `qwen-token-plan`, `nvidia`, `modal`, `custom`,
 `chatgpt`, and `claude`. The key is the provider profile raw value, except the
 subscriptions (`chatgpt`, `claude`, the prefixes their model ids already used)
 and the plans that share the provider profile with their API: the Z.ai Coding
 Plan (`zai-coding-plan`, profile `zai`), Kimi Code (`kimi-code`, profile
 `moonshot`) and the Qwen Token Plan (`qwen-token-plan`, profile `qwen`), each
 told apart from its API by a dedicated protocol profile (`zai.coding-plan`,
-`moonshot.kimi-code`, `qwen.token-plan`). The DS4 provider has
-its own `ds4` provider profile (formerly `custom`), with unchanged runtime
-behaviour. An id is never generated: a provider is configured at most once, and
-setup refuses to add a provider whose key is already configured (it must be
+`moonshot.kimi-code`, `qwen.token-plan`). An id is never generated: a provider
+is configured at most once, and setup refuses to add a provider whose key is already configured (it must be
 reconfigured instead), so Custom exists at most once.
 
 - `settings.json` v15: provider `id`, model `providerID`,
@@ -1552,9 +1576,8 @@ reconfigured instead), so Custom exists at most once.
   (field name unchanged) hold provider keys. Remote API model ids are
   `<providerKey>:<modelID>` (for example `openrouter:moonshotai/kimi-k3.1-pro`);
   the model component may contain `:`, so ids are split on the first colon.
-  Subscription (`chatgpt:<model>`, `claude:<model>`) and DS4
-  (`ds4:<catalog-id|file-stem>`) model ids are unchanged. The `remote:<uuid>`
-  provider group id becomes `remote:<key>`.
+  Subscription model ids (`chatgpt:<model>`, `claude:<model>`) are unchanged. The
+  `remote:<uuid>` provider group id becomes `remote:<key>`.
 - `AgentProviderKeyMigration` migrates older files automatically and persists
   the result. It runs at composition start in `zen` (after argument validation,
   before the startup configuration gate, for TUI, Telegram, headless, JSONL, ACP, and
@@ -1566,8 +1589,8 @@ reconfigured instead), so Custom exists at most once.
   `agents.json` together under the shared manifest lock with the
   rollback-first journal of `ZenFileService` (atomic `0600` writes). The
   fixed UUIDs `…0003`/`…0004` and the subscription protocols map to
-  `chatgpt`/`claude`; `…0005` or a DS4 runtime maps to `ds4`; every other
-  provider gets the key of its profiles. Model ids and `llmID`s of the form
+  `chatgpt`/`claude`; every other provider gets the key of its profiles. Model
+  ids and `llmID`s of the form
   `remoteapi:<uuid>:<model>`, the selected model, the API-key map, and
   `memoryEmbedding.providerID` (dropped when it names no provider) follow. In
   `agents.json`, binding `id`/`modelID`, `defaultModelBindingID`, and the legacy
@@ -1597,8 +1620,10 @@ subscriptions can have several named accounts; the models stay the provider's.
   existing files need no rewrite. The additive `subscriptionAccounts` key
   (`AgentSubscriptionAccountsManifest`, keyed `chatgpt` / `claude`) holds its
   name and the further accounts (`AgentSubscriptionAccount`: UUID, name, tokens);
-  no token is stored twice. Every manifest reconstruction (store, migration,
-  setup sections) carries the key. `AgentSettingsManifestStore.save…SubscriptionCredentials(_:accountID:)`
+  no account is stored under two keys. These are the keys of the manifest; where
+  the system has a secret store, the tokens are not in the file (see
+  [Settings and Secret Storage](#settings-and-secret-storage)). Every manifest
+  reconstruction (store, migration, setup sections) carries the key. `AgentSettingsManifestStore.save…SubscriptionCredentials(_:accountID:)`
   writes one account only, and an id that names no account writes nothing.
 - `ProjectSubscriptionSelectionStore` keeps the choice of each project in
   `projects/<project key>/subscriptions.json` (`{"version":1,"subscriptions":{<provider key>: <UUID>}}`),
@@ -1992,21 +2017,21 @@ Live voice runs on a controller in `Voice/Mode` behind the platform-neutral `Voi
 
 `VoiceModeController` is an actor with `isActive`, `isPaused`, `isSpeaking`, `start()`, `stop()`, `interruptPlayback()` and `setPaused(_:)`. A controller reports through `VoiceModeCallbacks`, which only the session builds: `systemMessage`, `failureMessage`, `speakingChanged`, `listeningChanged` and `autoPaused`. `VoiceModeControllerCreation` is what a factory returns: `.ready` with the controller, or `.unavailable` with the text to show. `VoiceModeSession` holds what is the same in every channel: the `/voice` command with its texts and the lifetime of one controller (created on the link the host attaches, by the platform's live controller or by the `RealtimeControllerFactory` that `init(makeRealtimeController:)` injects in tests, and started without awaiting `start()`), `Esc` (`interruptPlayback()`), and the following of the host's model (see *Live voice* below). What only a channel knows is behind `VoiceModeSessionHost`: its texts (`voiceModeShowSystemMessage(_:)` and `voiceModeShowFailureMessage(_:)`), the lifecycle (`voiceModeDidStart()` and `voiceModeDidStop()`), the three live voice requirements (see *Live voice* below) and, `nonisolated`, `voiceModeDeliverSpeakingChanged(_:)`. The session's state (`VoiceModeSessionState`: on, paused, speaking, starting) is published through `stateUpdates()`. One session serves one microphone and its host can change at runtime: `setHost(_:followingSessionModel:)` and `targetDidChange()` have the semantics of the terminal's rebind (the spoken answer stops), and `setHost` also follows the model of the new host unless the caller passes `followingSessionModel: false` (see *Live voice* below). The session is `@ChatSessionActor`; the host's isolated requirements run there, while its `nonisolated` one is called from the controller's own context through a `Mutex`-protected relay (the current host, held weakly, and the controller), never through the chat actor, because the end of a spoken answer is reported from inside calls the channel awaits. The host puts the speaking change into its serialized context and hands it back to `speakingChanged(_:)`, so the session never waits there for room. The TUI is the host through `TerminalVoiceModeHost` (`TUI/Chat/Voice/TerminalChat+Voice.swift`): a speaking change reaches the interactive reader at once and the panel loop's `TerminalChatEventQueue` by `offer`, retried with backpressure only from a task of its own, and the loop's single consumer drives the session in FIFO order; `/voice on` outside the loop shows `ZenCODE: /voice is available only in the interactive terminal.` without creating a controller.
 
-The session's state (`VoiceModeSessionState`) is computed in one place from what the session knows of its controller: `isStarting` holds from `/voice on` until `start()` returns and whenever the controller last reported, through `VoiceModeCallbacks.listeningChanged`, that it does not hear the microphone (never while paused or while an answer plays). The callbacks of each controller carry a generation, so what a replaced controller still reports changes nothing. A controller found inactive (it failed on its own) is forgotten once: the state is off and the host is told `voiceModeDidStop()`, without stopping the controller again. A controller that pauses itself (live voice after 5 minutes of inactivity) reports it through `VoiceModeCallbacks.autoPaused`: the session marks the state paused and shows the reason, and neither stops anything nor leaves an opt-out; `resume()` (the same path as `/voice resume`) listens again, and a report of a replaced controller, or of one resumed meanwhile, changes nothing. The terminal shows the state in its status bar first, after the full-access dot (`TerminalStatusBar.voiceStatusFragment`, which receives the `StatusLineVoiceIndicator` that the shared `StatusLine` model derives from the `VoiceModeSessionState`, not the whole state): `🎤` while it listens, `🎙️` while it starts and does not hear the microphone yet, the barred microphone `🎤⃠` while it is paused, and `🔊` while an answer plays, which wins over the pause; the input panel's mode text names the same state (`voice on`, `voice starting`, `voice paused`, `voice reading`), both fed by `stateUpdates()` for the life of the panel loop. The app shows the same states in its status bar as SF Symbols (`mic.fill`, `mic`, `mic.slash`, `waveform`).
+The session's state (`VoiceModeSessionState`) is computed in one place from what the session knows of its controller: `isStarting` holds from `/voice on` until `start()` returns and whenever the controller last reported, through `VoiceModeCallbacks.listeningChanged`, that it does not hear the microphone (never while paused or while an answer plays). The callbacks of each controller carry a generation, so what a replaced controller still reports changes nothing. A controller found inactive (it failed on its own) is forgotten once: the state is off and the host is told `voiceModeDidStop()`, without stopping the controller again. A controller that pauses itself (live voice after its inactivity pause, 5 minutes by default) reports it through `VoiceModeCallbacks.autoPaused`: the session marks the state paused and shows the reason, and neither stops anything nor leaves an opt-out; `resume()` (the same path as `/voice resume`) listens again, and a report of a replaced controller, or of one resumed meanwhile, changes nothing. The terminal shows the state in its status bar first, after the full-access dot (`TerminalStatusBar.voiceStatusFragment`, which receives the `StatusLineVoiceIndicator` that the shared `StatusLine` model derives from the `VoiceModeSessionState`, not the whole state): `🎤` while it listens, `🎙️` while it starts and does not hear the microphone yet, the barred microphone `🎤⃠` while it is paused, and `🔊` while an answer plays, which wins over the pause; the input panel's mode text names the same state (`voice on`, `voice starting`, `voice paused`, `voice reading`), both fed by `stateUpdates()` for the life of the panel loop. The app shows the same states in its status bar as SF Symbols (`mic.fill`, `mic`, `mic.slash`, `waveform`).
 
 On macOS, `VoiceAudioDevice` (`Voice/Mode/VoiceAudioIO.swift`) is the base of `MacRealtimeVoiceAudio`: capture and playback share one `AVAudioEngine` whose I/O nodes run in system voice-processing mode for echo cancellation, so what the provider speaks does not come back through the microphone. It reports whether voice processing is active, and starts the engine once more without it when the current output cannot run it. On a device without echo cancellation, `VoiceAudioDevice.setCaptureEnabled(_:)` drops the microphone's samples while an answer plays, without stopping capture or playback, which share the engine. The engine stops itself when the audio hardware changes: `VoiceAudioDevice` observes `AVAudioEngineConfigurationChange` and never plays on a stopped engine, and `MacRealtimeVoiceAudio`, once a burst of notifications settles (`VoiceChangeSettler`, `Voice/Mode/VoiceAudioChangePolicy.swift`) and only when the engine did stop, drops the playback, starts the device again, which installs the capture tap for the new input format, and goes on listening; `VoiceAudioRestartPolicy` fails live voice after three restarts in a row that leave the engine stopped. `/voice pause` stops the device, which closes the microphone, and resuming starts it again. `VoiceAudioDevice.requestMicrophoneAccess()` asks for the microphone permission; a denial fails the start with `Microphone access is not granted for live voice.` and the way to allow it. On Linux and WSL the audio goes through `ProcessRealtimeVoiceAudio` (see *Live voice* below).
 
 The per-turn instruction is a generic channel `AgentTurnInstructionContext.currentTurnInstruction` (`Agent/Runtime/Configuration`), a task-local that the runtime transports without reading it, mirroring the memory block of `MemoryTurnContext`. `AgentCoreSessionRunner.sendPrompt(..., turnInstruction:)` binds it only around the single `backend.sendPrompt` call, and `RemoteGenerationClient.applyingCurrentTurnMemory(to:block:instruction:)` appends it, after the `<project-memory>` block, to the outgoing copy of the prompt it was bound for: `RemoteGenerationClient.recordingTurnAddition(on:block:instruction:)` records the added text on that prompt's user message when the prompt enters the session, so later requests of the live session resend the prompt together with it, and the last user message still receives the current text in its outgoing copy only, unless that text is already its recorded addition (the case of the prompt of the running turn; the rule serves a mid-turn compaction that removed that prompt). The text travels next to the content in `AgentRuntimeMessage.turnAddition`, so snapshots, saved sessions and sessions rebuilt from history keep it; the field is optional and additive (the saved-session version is unchanged and earlier files decode without it), and the message content, the transcript, the checkpoint tree and the session cache key never see it. With neither a block nor an instruction the request stays byte-identical. Delegated sub-agent turns and the memory proposal bind `nil` and so never receive it, and ACP passes none. Its one caller is `ChatSessionController.runTurn(_:)`, which binds the channel's instruction (`ChatTurnRequest.turnInstructionProvider`, set by no channel) followed by the active plan's progress when the channel asks for it and it changed (see the public Chat API above); the progress stays with the prompt it went out with and is resent with it.
 
-**Live voice.** A live model is one whose provider and model ID `RealtimeModelRegistry` (`Remote/Realtime`) recognizes (the rules and the supported providers are in [voice.md](voice.md#live-voice)): the provider then hears the microphone and speaks by itself over a WebSocket. `AgentRemoteBackendFactory` routes a match to `RealtimeGenerationClient`, a `LeasedSessionRuntimeBackend` like the other remote clients, ahead of the protocol-specific ones, and refuses a sub-agent backend that would be live with `AgentCoreBackendError.realtimeDelegationUnsupported`. A screen share (`macos.screen`, see *Provider Boundary*) reaches a live model through the `screenFrameDelivery` of its provider entry in `RealtimeModelRegistry`, which `RealtimeGenerationClient+ScreenFrames.swift` applies: `.videoStream` for Gemini Live (`realtimeInput.video`, at most one frame per second, only while the connection is in use, a new frame before each written prompt, and the last one sent again once after a reconnection or resumption), `.imageItems` for OpenAI Realtime (one `input_image` item at a time, each new frame replacing the previous one, and the last one deleted when the share ends; before a prompt or a text or voice tool continuation, a pending deletion is queued as a control message ahead of `response.create` even under audio backpressure; a provider that rejects images leaves the session without frames), and `.unsupported`, the default, for xAI and custom endpoints, which refuse the start. The client's connection instructions are the system prompt, the dynamic context, and a spoken-style instruction (`voiceStyleInstruction`); when the session's active tool descriptors include `agent.create` (the canonical name, not the wire name), `RealtimeGenerationClient.liveDelegationInstruction` goes between the last two and says that every agent the live model creates needs a profile with a text-model binding. The text takes part in the `ConnectionFingerprint` like the rest of the instructions. The API key travels only in the upgrade headers, never in the URL, and the socket is opened through `RemoteTransportCore`, like every remote transport. The wire is a `RealtimeDialect` over a `RealtimeConnection`: `GeminiLiveDialect`, and `OpenAIRealtimeDialect` in its OpenAI and xAI styles, which also serves custom endpoints. The voice, and on a custom endpoint the input transcription model, are settings of the model: `AgentRemoteBackendFactory` applies the additive optional `realtimeVoice` and `realtimeInputTranscriptionModel` of the model's `AgentGenerationParameterOverrides` (`generation.overrides` in `settings.json`) to the match with `RealtimeModelMatch.applying(_:)`, a blank or absent value keeping the provider entry's default, and `zen --setup` > Providers and models edits them from the voices each `RealtimeProviderEntry` lists, and shows the page its `voicesPreviewURL` names, where the provider's voices can be heard, before the voice menu. A dialect builds the session configuration, the tool declarations and results, the cancellation of a response and the truncation of an answer at the point it was heard (`conversation.item.truncate`; Gemini Live has neither message and keeps only what it had already sent), and parses the provider's events into provider-neutral `RealtimeServerEvent`s. A dialect also maps the session's thinking selection to its wire level with `RealtimeDialect.thinkingLevel(for:)`, `nil` by default, so only `GeminiLiveDialect` sends one: `low`, `medium` and `high` (`xhigh` and above as `high`) become `thinkingConfig.thinkingLevel` LOW, MEDIUM or HIGH with `includeThoughts`, and then every function is declared `NON_BLOCKING`, while `off`, `enabled` and `minimal` send no `thinkingConfig` and declare every function `BLOCKING`. The level is part of the client's `ConnectionFingerprint` with the instructions and the tools, so a `/think` change that alters it opens a new session, without the resumption handle and with the history as a summary, and `updateSessionOptions` realigns an open voice link. A thinking Gemini model ends each intermediate utterance with `turnComplete` and `interactionStatus` `IN_PROGRESS`, which the parser reports as `RealtimeServerEvent.utteranceComplete`: the response stays active (`responseActive`) until the final `turnComplete`, so a written prompt waits for the interaction as for a voice answer and a `goAway` retires the socket only after it; a written turn goes on until that `turnComplete`, starting the next utterance after a blank line, and a voice turn stays open (`responseEnded(toolsPending: true)`, with the same separation in the conversation stream) while the link ends its playback turn. The reasoning summaries (`thought` parts) become `RealtimeServerEvent.thought`, emitted as `DirectAgentEvent.thought` in a written turn and as `RealtimeVoiceConversationEvent.assistantThought` in a voice turn, which `ChatSessionController+RealtimeVoice` presents and records as the thinking of a typed turn; they never join the answer or the runtime history. The OpenAI dialect answers the first of `session.created` and `conversation.created` with the session configuration, since xAI documents the second as its first message. A tool result reaches the model cut to 16,000 characters, as text, also when it is JSON. A WebSocket that the provider closes with code 1011 and a reason naming depleted credits, quota or billing (Gemini Live ends the session this way right after the setup when the prepaid balance runs out) fails with the `quota` cause instead of `server_error`, so the user is told to check the plan and billing: `RealtimeFrameAssembler.closeFailure(code:reason:)` only matches the reason against a fixed list of tokens, and the reason, like any provider text, is never kept or shown. The rule belongs to the connection, so it applies to every live provider, not only to Gemini. It has a trade-off: the reason is free text, and unlike the `error` message of Gemini Live, whose code tells a rate limit (`RESOURCE_EXHAUSTED` with code 429, the `rate_limited` cause, "wait a moment") from a depleted quota, a close frame carries no code. A rate limit that ends in a 1011 close with a text naming the quota, such as the standard text of a Gemini 429, is therefore reported as `quota` as well, and the user is told to check the plan and billing instead of to wait. Neither cause is a recoverable drop, so a reconnection behaves the same and only the message differs, which is still closer to the cause than `server_error`. The provider is always configured to answer with audio, so a written prompt (typed in the terminal, or from ACP, Telegram and `zen -p`) runs on the same client and its text is the transcription of a spoken answer, whose audio goes to the voice link when one is attached and is dropped otherwise. A written prompt waits up to 30 s for a voice response in progress, then fails with `RealtimeGenerationClientError.voiceResponseInProgress`.
+**Live voice.** A live model is one whose provider and model ID `RealtimeModelRegistry` (`Remote/Realtime`) recognizes (the rules and the supported providers are in [voice.md](voice.md#live-voice)): the provider then hears the microphone and speaks by itself over a WebSocket. `AgentRemoteBackendFactory` routes a match to `RealtimeGenerationClient`, a `LeasedSessionRuntimeBackend` like the other remote clients, ahead of the protocol-specific ones, and refuses a sub-agent backend that would be live with `AgentCoreBackendError.realtimeDelegationUnsupported`. A screen share (`macos.screen`, see *Provider Boundary*) reaches a live model through the `screenFrameDelivery` of its provider entry in `RealtimeModelRegistry`, which `RealtimeGenerationClient+ScreenFrames.swift` applies: `.videoStream` for Gemini Live (`realtimeInput.video`, at most one frame per second, only while the connection is in use, a new frame before each written prompt, and the last one sent again once after a reconnection or resumption), `.imageItems` for OpenAI Realtime (one `input_image` item at a time, each new frame replacing the previous one, and the last one deleted when the share ends; before a prompt or a text or voice tool continuation, a pending deletion is queued as a control message ahead of `response.create` even under audio backpressure; a provider that rejects images leaves the session without frames), and `.unsupported`, the default, for xAI and custom endpoints, which refuse the start. The client's connection instructions are the system prompt, the dynamic context, and a spoken-style instruction (`voiceStyleInstruction`); when the session's active tool descriptors include `agent.create` (the canonical name, not the wire name), `RealtimeGenerationClient.liveDelegationInstruction` goes between the last two and says that every agent the live model creates needs a profile with a text-model binding. The text takes part in the `ConnectionFingerprint` like the rest of the instructions. The API key travels only in the upgrade headers, never in the URL, and the socket is opened through `RemoteTransportCore`, like every remote transport. The wire is a `RealtimeDialect` over a `RealtimeConnection`: `GeminiLiveDialect`, and `OpenAIRealtimeDialect` in its OpenAI and xAI styles, which also serves custom endpoints. The voice, and on a custom endpoint the input transcription model, are settings of the model: `AgentRemoteBackendFactory` applies the additive optional `realtimeVoice` and `realtimeInputTranscriptionModel` of the model's `AgentGenerationParameterOverrides` (`generation.overrides` in `settings.json`) to the match with `RealtimeModelMatch.applying(_:)`, a blank or absent value keeping the provider entry's default, and `zen --setup` > Providers and models edits them from the voices each `RealtimeProviderEntry` lists, and shows the page its `voicesPreviewURL` names, where the provider's voices can be heard, before the voice menu. The same overrides and setup step carry two timings: `realtimeResponseDelaySeconds` (0.2 to 10) is the silence after which the provider answers, taken by default from the entry's `responseDelaySeconds` (1 s for Gemini, 0.7 s for OpenAI and custom endpoints; `nil` for xAI, which documents no such setting, so none is asked or sent) and sent as `silenceDurationMs` by `GeminiLiveDialect` and `silence_duration_ms` by the OpenAI style; `realtimeIdlePauseMinutes` (0 to 1440, 0 never) is the inactivity pause, 5 minutes by default, that the match hands to `RealtimeVoiceLink.idlePause`. A dialect builds the session configuration, the tool declarations and results, the cancellation of a response and the truncation of an answer at the point it was heard (`conversation.item.truncate`; Gemini Live has neither message and keeps only what it had already sent), and parses the provider's events into provider-neutral `RealtimeServerEvent`s. A dialect also maps the session's thinking selection to its wire level with `RealtimeDialect.thinkingLevel(for:)`, `nil` by default, so only `GeminiLiveDialect` sends one: `low`, `medium` and `high` (`xhigh` and above as `high`) become `thinkingConfig.thinkingLevel` LOW, MEDIUM or HIGH with `includeThoughts`, and then every function is declared `NON_BLOCKING`, while `off`, `enabled` and `minimal` send no `thinkingConfig` and declare every function `BLOCKING`. The level is part of the client's `ConnectionFingerprint` with the instructions and the tools, so a `/think` change that alters it opens a new session, without the resumption handle and with the history as a summary, and `updateSessionOptions` realigns an open voice link. A tool selection keeps that link too. While it is open, `ChatSessionController+ToolSelection.swift` updates the session in place instead of rebuilding it, which would close the link, and `AgentCoreBackend.updateSessionOptions` also hands the live client the new dynamic context (which memory, sub-agents, and the project's agents change), instead of creating a session on it as on the other backends. The client opens a new connection when the instructions or the tools changed. A thinking Gemini model ends each intermediate utterance with `turnComplete` and `interactionStatus` `IN_PROGRESS`, which the parser reports as `RealtimeServerEvent.utteranceComplete`: the response stays active (`responseActive`) until the final `turnComplete`, so a written prompt waits for the interaction as for a voice answer and a `goAway` retires the socket only after it; a written turn goes on until that `turnComplete`, starting the next utterance after a blank line, and a voice turn stays open (`responseEnded(toolsPending: true)`, with the same separation in the conversation stream) while the link ends its playback turn. The reasoning summaries (`thought` parts) become `RealtimeServerEvent.thought`, emitted as `DirectAgentEvent.thought` in a written turn and as `RealtimeVoiceConversationEvent.assistantThought` in a voice turn, which `ChatSessionController+RealtimeVoice` presents and records as the thinking of a typed turn; they never join the answer or the runtime history. The OpenAI dialect answers the first of `session.created` and `conversation.created` with the session configuration, since xAI documents the second as its first message. A tool result reaches the model cut to 16,000 characters, as text, also when it is JSON. A WebSocket that the provider closes with code 1011 and a reason naming depleted credits, quota or billing (Gemini Live ends the session this way right after the setup when the prepaid balance runs out) fails with the `quota` cause instead of `server_error`, so the user is told to check the plan and billing: `RealtimeFrameAssembler.closeFailure(code:reason:)` only matches the reason against a fixed list of tokens, and the reason, like any provider text, is never kept or shown. The rule belongs to the connection, so it applies to every live provider, not only to Gemini. It has a trade-off: the reason is free text, and unlike the `error` message of Gemini Live, whose code tells a rate limit (`RESOURCE_EXHAUSTED` with code 429, the `rate_limited` cause, "wait a moment") from a depleted quota, a close frame carries no code. A rate limit that ends in a 1011 close with a text naming the quota, such as the standard text of a Gemini 429, is therefore reported as `quota` as well, and the user is told to check the plan and billing instead of to wait. Neither cause is a recoverable drop, so a reconnection behaves the same and only the message differs, which is still closer to the cause than `server_error`. The provider is always configured to answer with audio, so a written prompt (typed in the terminal, or from ACP, Telegram and `zen -p`) runs on the same client and its text is the transcription of a spoken answer, whose audio goes to the voice link when one is attached and is dropped otherwise. A written prompt waits up to 30 s for a voice response in progress, then fails with `RealtimeGenerationClientError.voiceResponseInProgress`.
 
 `RealtimeVoiceLink` (`Voice/Realtime`, public) is the provider-neutral seam between that client and whatever hears and presents the voice. Microphone PCM16 (mono, 24 kHz) goes in through `sendAudio(_:)` and `endAudioStream()`, and the package-visible `playbackWasCut(_:)` tells the provider how much of an answer was heard; two streams come out: `events` (ready, audio, interrupted, turn complete, the user speaking, and the closing with its reason; it keeps the newest 512 events when backlogged) and `conversation` (the transcript, the reasoning and the tool events, in order and never dropped). `RealtimeGenerationClient.attachVoice(sessionID:authorizationTurnID:onToolWillExecute:)` creates the link, at most one per session: attaching again closes the previous one as detached, and a session that is closed or replaced, or a backend that shuts down, closes it with `sessionEnded`. Its `id` is the authorization turn ID of the voice tool calls. `AgentCoreSessionRunner.attachRealtimeVoice(configuration:authorizeTool:onToolWillExecute:)` (`Agent/Core/Coordinator/SessionRunner`, the implementation of `ChatSessionManagementRuntime.attachRealtimeVoice(configuration:authorizeTool:onToolWillExecute:)`) prepares the session as a prompt turn does, under the session turn lease, registers the channel's consent handler under that ID in the authorization router and clears it when the link closes; a gated voice call without a handler fails closed, like a turn without one. `onToolWillExecute` is awaited with each voice tool call before it runs, as the hook of the same name is for a typed turn. A runtime that does not implement the attachment answers `nil` to `attachRealtimeVoice(configuration:authorizeTool:onToolWillExecute:)` and `false` to `supportsRealtimeVoice(configuration:)` through their defaults.
 
 The live client records a written turn in the shape of `AgentCorePromptTurnRecorder`: the text and the calls of each round of tools, one message per result, and the final text, never the reasoning; a call that did not run is answered as the other clients answer it. The provider holds the conversation of a live session, so while the client holds that session the runner takes its snapshot as authoritative at the end of a turn and never rebuilds the session from the recorded turn, which would end the conversation and close the link. A prompt that was never sent (a voice answer was still running, or it has an attachment) stays in the chat transcript but not in the runtime history. A voice turn records only its transcript.
 
-The dependencies run one way. `Remote/Realtime` depends on the Agent runtime contracts (`AgentRuntimeConfiguration`, `DirectToolExecutor`, `LeasedSessionRuntimeBackend`) and, of the voice domain, only on the link (`RealtimeVoiceLink`, its events and `RealtimeVoicePlaybackCut`); it reaches no controller, no audio device and nothing of `Chat`. `Voice/Realtime` holds the link, the PCM16 helpers and the playback position, and the audio devices behind `RealtimeVoiceAudio`: `MacRealtimeVoiceAudio`, on `VoiceAudioDevice` (`Voice/Mode/VoiceAudioIO.swift`) with echo cancellation, and `ProcessRealtimeVoiceAudio`, over `parec` and `pacat` or `arecord` and `aplay`, found only in `/usr/bin`, `/bin` and `/usr/local/bin`, through `VoiceAudioStreamProcess`; it knows no provider and no dialect. `Voice/Mode/RealtimeVoiceModeController` is the `VoiceModeController` of live voice: it forwards the capture to the link, plays what the link delivers, suspends the capture during the playback when there is no echo cancellation, cuts the playback when the user speaks over it or `Esc` stops it and tells the link how much was heard, lets the queued audio finish after a reconnection in the middle of an answer, and pauses itself after 5 minutes without speech, answers or tools (`VoiceModeCallbacks.autoPaused`): the audio device is released and the microphone stream ends, but the link stays open, so the tools of the live model and the agents they run are not interrupted, and `VoiceModeSession.resume()` (`/voice resume`) hears the provider again. `Chat` depends on `Voice/Realtime` for the link alone (`ChatSessionManagementRuntime` and `ChatSessionController+RealtimeVoice` use it), never on `Voice/Mode`, a controller or `VoiceModeSession`; `Voice/Mode` depends on `Chat` (the chat actor and the command registry), as before, and neither `Voice/Mode` nor `Voice/Realtime` depends on the live client of `Remote/Realtime`.
+The dependencies run one way. `Remote/Realtime` depends on the Agent runtime contracts (`AgentRuntimeConfiguration`, `DirectToolExecutor`, `LeasedSessionRuntimeBackend`) and, of the voice domain, only on the link (`RealtimeVoiceLink`, its events and `RealtimeVoicePlaybackCut`); it reaches no controller, no audio device and nothing of `Chat`. `Voice/Realtime` holds the link, the PCM16 helpers and the playback position, and the audio devices behind `RealtimeVoiceAudio`: `MacRealtimeVoiceAudio`, on `VoiceAudioDevice` (`Voice/Mode/VoiceAudioIO.swift`) with echo cancellation, and `ProcessRealtimeVoiceAudio`, over `parec` and `pacat` or `arecord` and `aplay`, found only in `/usr/bin`, `/bin` and `/usr/local/bin`, through `VoiceAudioStreamProcess`; it knows no provider and no dialect. `Voice/Mode/RealtimeVoiceModeController` is the `VoiceModeController` of live voice: it forwards the capture to the link, plays what the link delivers, suspends the capture during the playback when there is no echo cancellation, cuts the playback when the user speaks over it or `Esc` stops it and tells the link how much was heard, lets the queued audio finish after a reconnection in the middle of an answer, and pauses itself after the link's inactivity pause (`RealtimeVoiceLink.idlePause`, 5 minutes by default, `nil` never) without speech, answers or tools (`VoiceModeCallbacks.autoPaused`): the audio device is released and the microphone stream ends, but the link stays open, so the tools of the live model and the agents they run are not interrupted, and `VoiceModeSession.resume()` (`/voice resume`) hears the provider again. `Chat` depends on `Voice/Realtime` for the link alone (`ChatSessionManagementRuntime` and `ChatSessionController+RealtimeVoice` use it), never on `Voice/Mode`, a controller or `VoiceModeSession`; `Voice/Mode` depends on `Chat` (the chat actor and the command registry), as before, and neither `Voice/Mode` nor `Voice/Realtime` depends on the live client of `Remote/Realtime`.
 
-`VoiceModeSession` follows the model of its host in one place, `followSessionModel(sessionChanged:)`. A live model starts the live controller on the link that `VoiceModeSessionHost.voiceModeAttachRealtimeVoice()` attaches (the session owns the link from then on, and the controller closes it when it stops); a model that is no longer live stops the live controller with `Voice: live voice stopped; the selected model is not a live model.`, and any other model starts nothing; `sessionChanged` replaces a live controller with one attached to the new session; calls that arrive while one runs are coalesced into one more pass, so two controllers never start. A channel answers three host requirements, each with a default for a channel without live voice: `voiceModeUsesRealtimeModel()` (`false`), `voiceModeAttachRealtimeVoice()` (`nil`) and `voiceModeModelIdentifier()` (`nil`). The terminal follows the model when its panel loop starts and in the steps of its `ChatSessionChannelHooks` (preload, new session, saved-session load); the app, except while Live runs on a `VoiceModeSession` of its own (see `Sources/ZenApp` under [Target Layout](#target-layout)), when a window reports a model preload or another session, and when a window becomes active through `setHost(_:followingSessionModel:)`, which follows the model of the new host whichever window it leaves, whether the model was loaded before or after the window became active (a live controller belongs to the model of its host, so `setHost` stops it first). The caller of a `/voice` line passes `followingSessionModel: false`, so that the switch to a window that was not active does not start a live voice that the line is about to decide on. Following never starts live voice against the user: `/voice off` (also when live voice is off already) and a controller that stops on its own, by an error, leave an opt-out that remembers `voiceModeModelIdentifier()`; only `/voice on` or the selection of a different live model ends it, a model that is not live in between neither starts anything nor ends it, and a model the host cannot name never ends it. The opt-out is transient, like live voice.
+`VoiceModeSession` follows the model of its host in one place, `followSessionModel(sessionChanged:)`. A live model starts the live controller on the link that `VoiceModeSessionHost.voiceModeAttachRealtimeVoice()` attaches (the session owns the link from then on, and the controller closes it when it stops); a model that is no longer live stops the live controller with `Voice: live voice stopped; the selected model is not a live model.`, and any other model starts nothing; `sessionChanged` replaces a live controller with one attached to the new session; calls that arrive while one runs are coalesced into one more pass, so two controllers never start. A channel answers three host requirements, each with a default for a channel without live voice: `voiceModeUsesRealtimeModel()` (`false`), `voiceModeAttachRealtimeVoice()` (`nil`) and `voiceModeModelIdentifier()` (`nil`). The terminal follows the model when its panel loop starts and in the steps of its `ChatSessionChannelHooks` (preload, new session, saved-session load); the app, with one `VoiceModeSession` for all its sessions (`ZenAppVoice`, in `Sources/ZenApp/Sources/ZenAppSession`), when the active session reports a model preload or another session, and when a session becomes active through `setHost(_:followingSessionModel:)`, which follows the model of the new host whichever session it leaves, whether the model was loaded before or after it became active (a live controller belongs to the model of its host, so `setHost` stops it first). The caller of a `/voice` line passes `followingSessionModel: false`, so that the switch to a window that was not active does not start a live voice that the line is about to decide on. Following never starts live voice against the user: `/voice off` (also when live voice is off already) and a controller that stops on its own, by an error, leave an opt-out that remembers `voiceModeModelIdentifier()`; only `/voice on` or the selection of a different live model ends it, a model that is not live in between neither starts anything nor ends it, and a model the host cannot name never ends it. The opt-out is transient, like live voice. The app makes one exception to following the session on screen: while voice is on with a live model on a session that has the `sessions.*` tools, `ZenAppVoice` leaves the host there when the window shows another session (`isKept(from:)`). `/voice on` in another session moves it; the other `/voice` lines act on that host and show their texts in the session that ran them. It ends when voice goes off, the session loses the tools, or it closes.
 
 A voice turn is presented as a chat turn without being a turn that a channel runs. `ChatSessionController+RealtimeVoice` attaches the link (`attachRealtimeVoice()`, public beside `usesRealtimeVoiceModel()`) and reads its `conversation` stream in order, on one serial queue that the lifecycle boundaries share. The first event of a voice turn opens a `ChatRealtimeVoiceTurn`, which does what a typed turn does at its start: the worktree check (`TurnFileChangeCoordinator.prepareForTurn()`), the artifact turn, a `ChatTranscriptTurn` (a blank transcript adds no user message) and a `ChatTurnContext`, which has no turn token, since a token would fence a running command or a typed turn; the voice turn is fenced by its session ID and its own identity instead. Each voice tool call is held in the link's `onToolWillExecute` until the controller processed its start (`ChatRealtimeVoiceToolGate`), so the baseline of the files the call may change is taken, in the voice turn the call belongs to, before it runs; a gate that closes (link closed, detached or replaced) opens every waiting call. The presenter receives `turnWillStart(_:)` with a `ChatTurnRequest` whose `isLiveVoice` is true (the state reducer adds no user message for a blank transcript), the transcript and the tool calls through the usual presenter calls, and the end of the turn in the order of a typed one: outcome, completed plan, final response, summary. A typed turn hands its completed plan and its file-change summary to the channel in its `ChatTurnResult`, which a voice turn does not have, so `ChatSessionPresenter` has two more requirements, each with a no-op default: `presentLiveVoiceCompletedPlan(_:)`, once, before the final response, and `presentLiveVoiceFileChangeSummary(_:)`, right after `presentFileChangeSummary(_:)` with the same summary. A channel that writes the summary from the result does not render `presentFileChangeSummary(_:)`, so it renders the second call to write it once. The terminal writes the `Plan status` table and the `Summary` as a typed turn does; the app renders neither call, since its reducer already shows the summary and it has no `Plan status` table, for typed turns either. The tool calls publish the live file artifacts and update the active plan and the task graph as a typed turn's do, and the summary and the artifacts are the ones `/undo`, `/changes` and `/artifacts` read. The transcript of the turn joins the session transcript, which the saved session and its checkpoint tree are built from, and, since the live client writes the voice turns into the runtime history itself and no `.sessionSnapshot` follows, the controller reads the snapshot back, so that a session recreated from its history (an agent or model switch) keeps them. A typed turn that starts finishes an open voice turn first, a voice event that arrives while a typed turn runs is dropped, and a new, loaded or replaced session invalidates the presentation: the dropped turn writes nothing to the new session, and `ChatSlotPresenter.discardLiveVoiceTurn()` keeps a channel that takes the slot over from being offered it. A known limit: a voice turn without a phrase of the user has no user message, so a saved session that is loaded shows it merged with the previous turn.
 
@@ -2016,8 +2041,7 @@ Telegram uses one `TerminalTelegramBotDispatcher` per `ChatSessionHost`,
 shared by the control services of its slots' channels, as the exclusive owner
 of long polling and offset persistence, with one long poll per bot (an app
 activates Telegram on one host per process: a second host on the same bot would
-poll it twice, and the Bot API would answer HTTP 409; the second host of the
-macOS app, that of Live, has no `/telegram`). It broadcasts raw
+poll it twice, and the Bot API would answer HTTP 409). It broadcasts raw
 updates to active control services before those services apply their room ACL,
 so no session can acknowledge and discard another session's traffic. Ingress is
 resolved only by `TerminalTelegramSessionRouter`; the resulting lease includes
@@ -2030,99 +2054,270 @@ consents and temporary files. Outbound consent captures SHA-256 at offer time
 and the multipart encoder verifies the hash while reading the exact bytes that
 will be sent.
 
-## ZenCRON Host
+## Settings and Secret Storage
 
-`ZenCRON` is the program that cron runs for every scheduled prompt that
-`/cron add` writes; it then starts `zen`. On macOS the privacy (TCC)
-permissions of a cron job are attributed to the first program cron starts, and
-they stay with it for all its descendants, the features that `zen` launches
-included. `zen` is signed only ad hoc, so its identity changes with every
-installation and the permission prompts would come back after each update.
-ZenCRON is the stable identity that receives them.
+`settings.json` is read and saved whole through `AgentSettingsManifestStore`:
+callers see the API keys and sign-ins in the manifest, wherever they are.
+`AgentSettingsSecretsStore` joins the file and the store, `AgentSettingsSecrets`
+takes the secrets out of the JSON and puts them back, and a `SecretVault`
+(`Support/Secrets`) keeps one block of bytes per support directory. The store
+belongs to a file named `settings.json`; a manifest saved under another name
+keeps its secrets.
 
-ZenCRON is not an optional feature and not a composition root: it selects no
-backend and reads no settings. The backend is chosen in one place of the
-runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host
-app are composition roots that inject it; no other layer of `ZenCODERuntime` or
-`ZenCODECore` chooses a backend.
-The contract is written at the head of
-`Sources/ZenCRON/Sources/ZenCRON/main.swift` and is summarized here:
+**What is secret.** The entries of `remoteAPIKeysByProviderID`,
+`chatGPTSubscriptionCredentials` and `anthropicSubscriptionCredentials` with
+tokens, `subscriptionAccounts` (kept whole when a further account holds tokens),
+`telegram` (kept whole when it has a `botToken`), and the password in the
+`baseURL` of a provider. The file loses those keys and values, and a further
+account keeps its place with empty tokens, so that an earlier `zen` can still
+open the file.
 
-- **Package.** A standalone SwiftPM package at `Sources/ZenCRON`, with the
-  product and executable target `ZenCRON`, no dependencies, and a package-local
-  test target. Its source imports only the C library (`Darwin`, `Glibc`, or
-  `Musl`). It does not depend on `zen`, on `ZenCODECore`, or on any other
-  ZenCODE target, and none of them depends on it: `ZenCODECore` knows only its
-  installed path, its name, and the output of `--zencron-version`.
-- **Invocation.** cron runs it by absolute path. Every argument is passed to
-  `zen` verbatim, an empty list included. The one exception is
-  `--zencron-version` as the only argument: ZenCRON prints the line
-  `ZenCRON <number>` (today `ZenCRON 1`) and exits without looking for `zen`.
-  `zen --setup` and `/cron add` use it to compare versions and to check that the file
-  starts.
-- **Finding `zen`.** On the `PATH` of its environment, which under cron is the
-  `PATH=` line of the ZenCODE block; an unset `PATH` counts as empty. Entries are
-  separated by `:`. Empty and relative entries are ignored, because they would
-  depend on the working directory of the job. Trailing slashes are removed (the
-  entry `/` gives `/zen`). The first `<entry>/zen` accepted by `access(X_OK)`
-  wins and is passed to `zen` as its `argv[0]`. This is deliberately the rule of
-  `ZenCronJobCommand.locateZen(onPath:)`, which `/cron add` uses to check the
-  block's `PATH`: the `zen` accepted when the job is scheduled is the one
-  ZenCRON runs. Change both together, or neither.
-- **No `zen`.** ZenCRON writes `ZenCRON: no executable zen in PATH=<value>` to
-  standard error and exits with 127.
-- **Spawn, never exec.** ZenCRON starts `zen` as a child with the same
-  arguments, environment, standard descriptors, and process group, waits for it,
-  and ends the same way: with its exit code, or by dying from the same signal.
-  After an `exec`, TCC would evaluate `zen` again and the host would be
-  pointless. SIGTERM, SIGINT, SIGHUP, and SIGQUIT are forwarded to the child.
-  ZenCRON never changes session or process group.
-- **Host version.** The version of the host's behaviour is the number printed by
-  `--zencron-version`. It is raised only when that behaviour changes: on macOS
-  every new version is a new binary, for which macOS asks for each permission
+| | macOS | Linux and WSL (Glibc) |
+| --- | --- | --- |
+| Vault | `KeychainSecretVault` | `SystemdSecretVault` |
+| Data | A generic password of `login.keychain-db`, opened by path: service `com.zencode.settings-secrets`, account the real path of the support directory, label `ZenCODE` | `<support>/settings.json.secrets`, encrypted by `/usr/bin/systemd-creds --user` with the credential name `zencode-settings-secrets` |
+| Needs | The login keychain | `/run/systemd/system` and systemd 256 or later |
+
+The keychain is named explicitly because a process that cron started does not
+have the login keychain in its search list. A platform without a vault, and
+every test process, gets `UnsupportedSecretVault`. A test process is recognized
+by the test library it has loaded, or by the program the kernel reports, never by
+its arguments or environment. A vault that is not ready is asked again for up to
+10 seconds. A `systemd-creds` that did not get all of its input, although it did
+not stop reading it, is not ready: its answer is never taken for a loss.
+
+On Linux, while there is no `settings.json.secrets`, a test encryption and
+decryption decides whether systemd is a store. The vault is `unsupported` only
+for a known reason: systemd is not running, `systemd-creds` is missing or older
+than 256, the credential socket is missing, or the user has no permission. Any
+other failure of the test is not ready, and is not remembered. In the first 3
+minutes after the computer starts, a missing socket and a refused permission are
+not ready too. A missing socket, a refused permission, a success, and the
+version of `systemd-creds` stay in memory. Once the file exists, the vault is
+never `unsupported`.
+
+The secrets stay in `settings.json` in two cases only:
+
+- the vault answers `SecretVaultError.unsupported`;
+- the store does not take them, although it answered that it holds none, the
+  file names no generation, and the file still has them
+  (`Start.wasNeverMoved`). Saves, setup, and token renewal then go on in the
+  file, with one warning per process, and each of them tries to move the secrets
   again.
 
-ZenCRON is built by `zen --setup` (the **Scheduled prompts (ZenCRON)** section), not
-by the installers, and it is not in the release archives. The setup flow uses
-the ZenCODE source checkout of the optional features, syncs `Sources/ZenCRON`
-to `<support directory>/zencron/package` (keeping the `.build` directory there,
-so builds are incremental), runs `swift build -c release --product ZenCRON`,
-and installs the binary as it was built, without sudo, at
-`<support directory>/bin/ZenCRON`. The replacement rule depends on the platform:
+Otherwise a vault that is unavailable, refuses the program, or fails stops the
+operation. Secrets that were moved to the store never go back to the file.
 
-| Platform | Installed ZenCRON has the same version as the build | Installed ZenCRON is missing, unreadable, or of another version |
-| --- | --- | --- |
-| macOS | kept, so the permissions granted to it stay valid | installed |
-| Linux | replaced | installed |
+**Persisted schema.** `settings.json` stays at version 15 and gets the optional
+key `secretsGeneration`, which is not a secret:
 
-On Linux the Swift runtime is linked dynamically to the toolchain, so a ZenCRON
-built with a previous toolchain may stop starting after a toolchain change; it
-is built again from `zen --setup`. The section stores nothing in `settings.json`, and
-no persisted format changes.
+- `<configuration id>.<generation id>` names the generation of the store that is
+  in force;
+- `file` means that the secrets of the file are the only ones, whatever the
+  store holds (a backup import writes it);
+- no key means that the file was written without a store, while the store did
+  not take its secrets, or by something that does not know the store.
 
-`/cron add` requires an installed ZenCRON that answers `--zencron-version`
-with a single `ZenCRON <number>` line, on every platform, and refuses before it
-reads or writes the crontab otherwise. Lines written before ZenCRON existed keep
-a bare `zen`; they remain valid, but on macOS their permissions still belong to
-`zen`. The CI job `zencron-package` tests and builds the package on Linux, the
-job `macos` does the same on macOS, and both check its `--zencron-version`
-output. The installers and the release archives are unchanged.
+The stored block holds the generations, the oldest first:
+
+```json
+{"version":1,"generations":[{"id":"<configuration>.<generation>","secrets":{}}]}
+```
+
+`secrets` keeps the keys and the shape of `settings.json`, plus
+`providerBaseURLs`, the base URLs that hold a password, by provider. A block of
+another version is refused.
+
+**Order of the writes.**
+
+1. The new generation joins the one in force in the store, and is read back.
+2. The `settings.json` that names it replaces the previous file. This rename is
+   the commit point.
+3. The previous generation leaves the store.
+
+Whoever stops in between, or puts the previous file back, is on the previous
+generation again. So the journal of a setup restores the secrets by restoring the
+file, and does not contain them; it does only while the secrets stay in the file.
+A change of secrets alone, such as the renewal of a token, replaces the
+generation in force with one write.
+
+**Reading.** The secrets of a file that names no generation are the newer ones,
+for example after an earlier `zen`, a backup, or the user wrote it: they win,
+the store gives what the file lacks, and they move to the store before anything
+else is written, unless the store does not take them. A file that names a
+generation that is gone gets the ones of the same configuration. For such a file,
+a store that holds nothing, or holds another configuration, is an error: two
+configurations are never mixed. Results are cached per `settings.json` until the
+file or the store changes.
+
+**Startup.** `AgentSettingsManifestStore.prepareSecrets(operatorIsPresent:warningSink:)`
+is the first thing a process does with the settings, before
+`AgentProviderKeyMigration`. It moves the secrets that are still in the file.
+Only with an operator may the system open a window, for example to ask for the
+keychain password after an update of a `zen` signed ad hoc. A store that does
+not take the secrets of the file is a warning, once per process: the file keeps
+them, and the next start or save tries again.
+Secrets that cannot be read throw. `zen` calls it for every mode, `--setup`, and
+`--ui`, with an operator only in an interactive terminal for the TUI, setup, and
+`--ui`; ACP goes on after an error and reports it as `auth_required`. The macOS
+app calls it in `ZenAppRuntime.readLaunchConfiguration`, with an operator.
+`--help`, `--version`, `--doctor`, and `--install-features` do not call it.
+
+**Errors.** `AgentSettingsSecretsError` is public. It is never the error of a
+missing or invalid `settings.json`.
+
+| Case | Meaning |
+| --- | --- |
+| `unavailable` | The store does not give the secrets now, or to this program, or fails without saying that they are lost. |
+| `unreadable` | Nobody can read them any more: they are gone, damaged, or of another computer or configuration. |
+| `undecryptable` | Linux: the key of the system is missing, or the security chip refuses, as after a change of Secure Boot. Putting that back makes them readable again. |
+| `notSaved` | The store did not take them. |
+
+`systemd-creds` prints the same message for every error of the system. So after a
+failed decryption `SystemdSecretVault` makes the same request with
+`/usr/bin/varlinkctl`, which tells the errno: `ENOENT` and `EPERM` mean
+`undecryptable`. With another errno, without `varlinkctl`, or in the first 3
+minutes after the computer starts, the error stays `unavailable`.
+
+Only for `unreadable` and `undecryptable` does `zen --setup` offer to start over
+without the secrets (default No), also when there is no `settings.json`; for
+`undecryptable` it first says how to recover them. **Reset configuration**
+deletes such secrets too. When a later step fails, the files come back but those
+secrets do not, and the error says so. When the store cannot be read for another
+reason, such as a locked keychain, the reset changes nothing.
+
+**Token renewal.** `SubscriptionCredentialRenewal` asks the server only when the
+settings can be read and the new token saved: the store has just taken a write,
+or the secrets are still in the file. New credentials that still cannot be saved
+stay in memory, with a visible error, and are saved before anything else is
+requested for that account.
+
+**Backups.** The archive holds a complete `settings.json`, built in a
+`.zencode-import-settings-<UUID>` directory inside the support directory, and
+never `settings.json.secrets`. An export that cannot read the secrets fails. An
+import marks the new file with `secretsGeneration: "file"` when the store of this
+computer holds secrets or cannot be asked.
+
+**Manifest coordination.**
+`SensitiveManifestCoordination` is the cross-process ownership boundary for
+cooperative writes and destructive reset of application-support manifests.
+Setup captures a read-only compare-and-swap baseline, validates the final
+`settings.json`/`agents.json` pair, and commits it under one lock with a
+restrictive recovery journal. For the settings the baseline compares what they
+hold, their secrets included, rather than the bytes of `settings.json`, so that
+moving the secrets to the store meanwhile is no concurrent change; it compares
+the bytes when it could not load them. Transactional publish/delete steps
+synchronize the parent directory so journal, manifests, and cleanup retain their
+ordering across system crashes. The journal is rollback-first: successful unlink
+is the commit point, while any earlier interruption restores the original
+generation.
+Delegation loads the pair under that same lock and completes such recovery
+before routing. Individual
+files continue to use `SensitiveFilePermissions` for symlink rejection, `0600`
+temporary inodes, data synchronization, and atomic rename. Test and embedding scopes
+that need a different support root use `AppStorageDirectory`'s lexical
+`TaskLocal` override; the historical process-wide override remains compatible.
+
+### Secrets in tool results
+
+`ToolOutputSecretFilter` (`Tools/SecretFilter`) holds, for the whole process, the
+secrets of the settings and the keys and tokens of the environment variables in
+`ToolOutputSecretFilter.environmentKeys`. `DirectToolExecutor` applies it to
+every result it builds (output, error text, and verification), before
+truncation. `DirectExecJobTranscript` applies it to each poll and to the output
+of the ACP terminals. While a job runs, a possible beginning of a secret at the
+end of the output, of 8 bytes or more, waits for the next read. When the start
+of a transcript was dropped, the first bytes that are left are not shown either:
+they could be the end of a secret. `ToolOutputSecretMatcher` replaces the exact
+values of at least 12 bytes, and their JSON, percent, and Base64 forms, with
+`[redacted by ZenCODE]`. A new kind of secret in the manifest must be added to
+`AgentSettingsManifest.toolOutputSecrets`, and a new environment variable that
+holds one to `environmentKeys`. The limits are in
+[security.md](security.md#secrets-in-tool-results).
+
+## macOS Code Signing
+
+`zen` and `ZenCODE.app` are signed with a local, self-signed identity, so that the
+Keychain and the privacy permissions (TCC) recognize each version as the same
+program. `ZenCodeSigning` (`Support/App`) declares the identifiers, the
+entitlements, and the usage descriptions.
+
+- `Scripts/signing-support.sh` creates the certificate
+  `ZenCODE Local Code Signing` in the login keychain or in
+  `ZENCODE_SIGNING_KEYCHAIN`, and chooses it by its SHA-1, since any program can
+  create one with the same name. The private key cannot be exported and no
+  program is trusted to use it, so macOS asks to confirm every signature. Never
+  import it with `-T <program>`, and never call
+  `security set-key-partition-list` on it.
+- `Scripts/install.sh` first checks the directory of the `zen` it installs, and
+  every directory above it, both as the path names them and as links such as
+  `/var` and `/tmp` resolve them. When the user owns or can write one of them,
+  `zen` is signed ad hoc: no certificate is used or created.
+- Otherwise an existing certificate is used again only when it signed the
+  installed `zen` and the user neither owns nor can write that file. Else a new
+  one is created. The other certificates with that name are listed, never
+  deleted.
+- `Scripts/install.sh` links an `Info.plist` into `zen`
+  (`Scripts/GenerateZenSigningFiles.swift` writes it) and signs it with the
+  identifier `zen`, the hardened runtime, and the entitlements. The designated
+  requirement names the identifier and the certificate. In CI, as root, over SSH,
+  outside a graphical session, or without an answer within 180 seconds, `zen` is
+  signed ad hoc.
+- `zen --ui` signs the app with the certificate of the running `zen`, read from
+  the signature the kernel holds for the process, never from a file.
+- The entitlements allow the microphone, calendars, contacts, and Apple events.
+  Library validation stays on. Never add
+  `com.apple.security.cs.allow-dyld-environment-variables` or
+  `com.apple.security.get-task-allow`.
+- Do not change the identifier `zen`: it is part of the requirement and names the
+  `UserDefaults` domain of the trusted folders.
+
+## Scheduled Runs in the Login Session
+
+cron runs its jobs outside the login session of the user. There the login
+keychain is locked, and macOS cannot ask for a privacy permission. So on macOS a
+`zen` that cron started has launchd start it again in the session, and waits.
+
+- **When.** `ZenCronSession.isNeeded`: a run with `/usr/sbin/cron` among its
+  ancestors that nobody types in, that is a headless run, `--telegram`, `--acp`,
+  or the chat without a terminal, which reads a pipe or a file. `ZenCODEMain`
+  checks it before it reads the secrets or the settings. A run from a terminal,
+  SSH, launchd, `/cron run`, or a script that cron did not start runs where it
+  is, and so does the chat in a terminal. `--setup` and `--ui` never move.
+- **How.** The `zen` of cron (`ZenCronSession.run`) creates a job directory in
+  the temporary directory of the user and a Unix socket, and starts a launchd job
+  in `gui/<uid>` with `launchctl bootstrap`. That job is
+  `zen --cron-session <socket>` (`ZenCronSessionHost`, internal and not listed by
+  `--help`), which reads no settings and starts only its own executable. The
+  arguments, the environment, the working directory, and the standard streams go
+  through the socket, so none of them is in the launchd job or in a file.
+- **End.** The first `zen` ends with the same exit status or signal as the run,
+  and forwards `SIGTERM`, `SIGINT`, `SIGHUP`, and `SIGQUIT`. The job is removed
+  when the run ends. If the `zen` of cron is killed, the host stops the run and
+  removes the job. If both are killed, launchd ends the processes of the job, and
+  the next run that cron starts removes what is left.
+- **No session.** Without a login session the run fails with
+  `ZenCronSessionError.noSession`.
+- **Permissions.** macOS holds the host responsible for them, and records them
+  for the path of the `zen` that cron ran.
+- **Crontab.** `/cron add` writes `zen`, which cron finds on the `PATH` of the
+  block. `RetiredZenCRON` converts the lines that run ZenCRON when `/cron` or
+  `zen --setup` reads the crontab. It changes only the executable, and leaves the
+  block where it is. **Clean support directory** deletes `<support>/bin/ZenCRON`
+  and `<support>/zencron` once no crontab line names ZenCRON.
+
+On Linux cron runs `zen` directly.
 
 ## Provider Boundary
 
 ZenCODE composes its agent backend from remote providers reached over the
 network: OpenAI-compatible HTTP endpoints, the browser-authenticated
 subscription bridges, and the live WebSocket models (see *Live voice* under the
-Compatibility Contract). The single exception is the optional DS4 local runtime:
-a model whose manifest carries `ds4Runtime` is served in-process by a
-user-built engine library loaded at runtime (see
-[DS4 Local Runtime Compatibility, Ownership, and Persistence](#ds4-local-runtime-compatibility-ownership-and-persistence)).
-This remote-provider boundary is an intentional,
-announced compatibility migration, not an incidental gap: apart from that DS4
-exception the runtime holds no model weights and performs no inference
-in-process, so generation, token
-budgeting, and any model/attention cache belong to the provider. The backend
-is chosen in one place of the runtime,
+Compatibility Contract). This remote-provider boundary is an intentional,
+announced compatibility migration, not an incidental gap: the runtime holds no
+model weights and performs no inference in-process, so generation, token
+budgeting, and any model/attention cache belong to the provider. The backend is
+chosen in one place of the runtime,
 `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are
 composition roots that inject it; no other layer of `ZenCODERuntime` or
 `ZenCODECore` chooses a backend.
@@ -2277,13 +2472,13 @@ hosts do not supply it. The optional field is omitted on other requests.
 A grant of the former `desktop-tools` package does not enable the unified
 package or its desktop controls; `macOS`, its earlier ID, still names it.
 
-**Screen share of `macos.screen`.** The host knows a source of live frames only by its contract (`hostContract.liveFrames`), never by name. The unified feature's `screen.frame` and `screen.ended` events travel on the persistent `--serve` channel as additive event lines, `{"id","event","attributes","data"?}` with `data` base64. `FeaturePersistentService.emit(_:)` writes one whenever the service is running: it is the feature that checks, once, when a capture starts, that the host declared `FeaturePersistentRequest.hostAcceptsEvents`, which it reads as `FeatureContext.hostAcceptsEvents`. The field is omitted when it is nil, so an older request is unchanged, and an older host skips the lines. `FeaturePersistentProcess` reports them to its `eventHandler` as `FeaturePersistentProcessEvent` (`.event`, `.processEnded`). Responses and events share one writer under a lock, one line per write. `zen` installs the handler on every persistent feature process, `SwiftFeatureScreenShare` takes the events only of the feature that serves the open share, and `hostAcceptsEvents` is declared only on a call that involves live frames: of a source, or with `liveFrames` in its preflight. The share (`SwiftFeatureScreenShare`) is one per `zen` process and belongs to the executor and session that started it (`DirectToolExecutor+ScreenShare.swift`). It opens just before the feature is invoked, so a first frame that arrives before the answer is kept. Each new capture gets a host UUID, carried separately from the tool arguments as the optional `FeaturePersistentRequest.eventStreamID` / `FeatureContext.eventStreamID` and echoed in `attributes.captureID` on both events. A repeated `start` keeps that ID. A different capture cannot take over a running stream: its start must wait for the previous stop or be retried. The feature scopes status and stop to that ID, and the host checks it when applying events and replies, so delayed frames, ends and cleanup cannot affect another capture, even for the same owner. The five-minute deadline lives only in the feature, which counts it from the first `start` (a repeated start does not extend it), stops the capture, and emits `screen.ended` with `reason` `expired`; `zen` keeps no deadline of its own. The share closes on `screen.ended`, on `stop`, when that session closes or the executor shuts down (a change of model or agent replaces the backend), both of which stop the capture, and on reload, feature-process exit, or runtime teardown. The `reason` values are `stopped`, `expired`, `display_unavailable`, and `capture_failed`. A `start` goes through the same admission as any other tool of the session, with no consent of its own. The host refuses it before the feature is invoked, and only for a session that has the tool, when the selected model cannot take frames (with the feature's `unsupportedModelHint`), when the call has no session, when another session has a live share (the session that shares restarts its own), when the session already shares through another tool, or when the catalog lists the tool in `liveFrameTools` but the installed feature declares no contract for it, and then asks to update the feature, or to try again when its tools could not be read; a `zen` that does not accept events is refused by the feature itself (`ScreenController.swift`), which fails the start when `FeatureContext.hostAcceptsEvents` is not set. A `start` that fails, throws, or does not answer `"streaming": true` closes the share; one that does answer it but finds the share closed meanwhile (a child that died while starting, or the end of that capture) stops the capture and fails with an error, so nothing is reported as shared. A repeated `start` of the session that shares changes nothing: the feature keeps its deadline, and the host keeps the latest frame and its sequence. A `stop` from another session than the one that shares is refused without reaching the feature, which has a single capture; the `stop` of the owner, and a `status` that says it is not streaming, close it. A `status` from a session other than the one that shares gets the host's own answer, `streaming: false` with the reason in its `summary`, and never reaches the feature: that session receives no frame. The feature captures the main display, video only, as JPEG frames of at most 768 px on the long side at quality 0.6, at most one per second and only when the screen changes; it creates no URL, opens no listener, and writes no file. Turn-based models (Chat Completions and Responses, Anthropic API, Anthropic and ChatGPT subscriptions) get the latest frame only in the outgoing copy of each request, one per prompt and per tool round, never in the history, saved sessions, compaction, or memory; a ChatGPT subscription request then goes without `previous_response_id`, and an Anthropic subscription keeps its cache marker on the last real block. A provider that rejects the image gets one retry without it, after which the session receives only a short text note. Gemini models that are not live, reached through the OpenAI-compatible endpoint, get the frame as an image, since that endpoint documents no video. DS4 refuses the start.
+**Screen share of `macos.screen`.** The host knows a source of live frames only by its contract (`hostContract.liveFrames`), never by name. The unified feature's `screen.frame` and `screen.ended` events travel on the persistent `--serve` channel as additive event lines, `{"id","event","attributes","data"?}` with `data` base64. `FeaturePersistentService.emit(_:)` writes one whenever the service is running: it is the feature that checks, once, when a capture starts, that the host declared `FeaturePersistentRequest.hostAcceptsEvents`, which it reads as `FeatureContext.hostAcceptsEvents`. The field is omitted when it is nil, so an older request is unchanged, and an older host skips the lines. `FeaturePersistentProcess` reports them to its `eventHandler` as `FeaturePersistentProcessEvent` (`.event`, `.processEnded`). Responses and events share one writer under a lock, one line per write. `zen` installs the handler on every persistent feature process, `SwiftFeatureScreenShare` takes the events only of the feature that serves the open share, and `hostAcceptsEvents` is declared only on a call that involves live frames: of a source, or with `liveFrames` in its preflight. The share (`SwiftFeatureScreenShare`) is one per `zen` process and belongs to the executor and session that started it (`DirectToolExecutor+ScreenShare.swift`). It opens just before the feature is invoked, so a first frame that arrives before the answer is kept. Each new capture gets a host UUID, carried separately from the tool arguments as the optional `FeaturePersistentRequest.eventStreamID` / `FeatureContext.eventStreamID` and echoed in `attributes.captureID` on both events. A repeated `start` keeps that ID. A different capture cannot take over a running stream: its start must wait for the previous stop or be retried. The feature scopes status and stop to that ID, and the host checks it when applying events and replies, so delayed frames, ends and cleanup cannot affect another capture, even for the same owner. The five-minute deadline lives only in the feature, which counts it from the first `start` (a repeated start does not extend it), stops the capture, and emits `screen.ended` with `reason` `expired`; `zen` keeps no deadline of its own. The share closes on `screen.ended`, on `stop`, when that session closes or the executor shuts down (a change of model or agent replaces the backend), both of which stop the capture, and on reload, feature-process exit, or runtime teardown. The `reason` values are `stopped`, `expired`, `display_unavailable`, and `capture_failed`. A `start` goes through the same admission as any other tool of the session, with no consent of its own. The host refuses it before the feature is invoked, and only for a session that has the tool, when the selected model cannot take frames (with the feature's `unsupportedModelHint`), when the call has no session, when another session has a live share (the session that shares restarts its own), when the session already shares through another tool, or when the catalog lists the tool in `liveFrameTools` but the installed feature declares no contract for it, and then asks to update the feature, or to try again when its tools could not be read; a `zen` that does not accept events is refused by the feature itself (`ScreenController.swift`), which fails the start when `FeatureContext.hostAcceptsEvents` is not set. A `start` that fails, throws, or does not answer `"streaming": true` closes the share; one that does answer it but finds the share closed meanwhile (a child that died while starting, or the end of that capture) stops the capture and fails with an error, so nothing is reported as shared. A repeated `start` of the session that shares changes nothing: the feature keeps its deadline, and the host keeps the latest frame and its sequence. A `stop` from another session than the one that shares is refused without reaching the feature, which has a single capture; the `stop` of the owner, and a `status` that says it is not streaming, close it. A `status` from a session other than the one that shares gets the host's own answer, `streaming: false` with the reason in its `summary`, and never reaches the feature: that session receives no frame. The feature captures the main display, video only, as JPEG frames of at most 768 px on the long side at quality 0.6, at most one per second and only when the screen changes; it creates no URL, opens no listener, and writes no file. Turn-based models (Chat Completions and Responses, Anthropic API, Anthropic and ChatGPT subscriptions) get the latest frame only in the outgoing copy of each request, one per prompt and per tool round, never in the history, saved sessions, compaction, or memory; a ChatGPT subscription request then goes without `previous_response_id`, and an Anthropic subscription keeps its cache marker on the last real block. A provider that rejects the image gets one retry without it, after which the session receives only a short text note. Gemini models that are not live, reached through the OpenAI-compatible endpoint, get the frame as an image, since that endpoint documents no video.
 
 **Visual assistance.** A frame received during `start` is buffered, but not delivered until the feature confirms streaming for that capture. `RemoteGenerationClient.screenGuidance(from:)` joins the host's own rules, above all those that protect the user, with the `guidance` the feature declares; it belongs to the sharing session, not to the tool catalog, agent profile or saved history. Turn-based requests carry it in the frame label; OpenAI Realtime carries it in the same removable item as the image. Gemini Live receives it in the outgoing `start` result on an existing connection or in setup when connecting during a share. The capture ID is part of the Gemini connection fingerprint: once the capture ends, the client retires that context between turns and cannot resume it for another capture. No frame initiates a response.
 
 **Pointer coordinates.** `macos.run` defaults to global Quartz points. For `coordinate_space: "screen_normalized"` (also on individual batch steps), its preflight answers `requiresActiveCapture`, and the host passes the capture ID outside the arguments only to the owner of a confirmed share of that feature with a usable frame; otherwise it does not run the call. The feature checks the capture, deadline and unchanged main display at execution of each step. It maps fractions of the entire frame to the captured display's `CGDisplayBounds` in points, not JPEG or backing pixels, then uses the existing pointer validation and event path. A fraction of 1 stays on the last point of the display.
 
-**Frames after a call that may change them.** The feature sends a frame only when the screen changes, at most one per second, so the frame a turn-based request carries right after a `macos.run` action usually predates it. When a call whose preflight answered `mayChangeFrames` ends, successfully or not, `DirectToolExecutor.trackingScreenShare` records a mark on the confirmed share of its owner (`SwiftFeatureScreenShare.markFrameChangingCall(for:by:at:)`): the sequence of the latest frame received (0 before the first one; the feature numbers frames from 1) and the `ContinuousClock` instant. A later action replaces it; a new share, even of the same owner, starts without one; another owner never reads it, and a share awaiting its start takes none. `macos.run` decides it in `DesktopConsentPolicy`: the actions `permissions`, `system_info`, `list_apps`, `list_windows`, `list_elements`, `read_text`, `screenshot`, `zoom`, `read_clipboard`, `write_clipboard`, `wait` and `wait_for` (read trimmed and in lowercase) only read and leave no mark; a `batch` marks when one of its `steps` may; a missing or unknown action marks. The three turn-based request paths (Chat Completions and Responses, Anthropic API, Anthropic and ChatGPT subscriptions) read the frame with `RemoteGenerationClient.settledScreenAttachment`: with a mark and no frame newer than it, the request polls the share (`screenFrameActionPollInterval`, 75 ms, cancellable) until a newer frame arrives or `screenFrameActionSettleLimit` (1.5 s) from the end of the action has passed, without waiting when it already has. There is no wait without a mark, without a share, for the note of a model that refused images, or for a request isolated for the memory. The frame then travels as `RemoteScreenAttachment.frameAfterCall`, whose label adds one sentence after the capture time: that the frame arrived after the last action of that tool ended, or that it was captured before it ended and the screen has not visibly changed since, so the action may still be in progress or have had no visible effect, followed by the feature's `staleFrameHint` (for `macos-tools`, to verify the real state with `macos.run` before repeating or forcing it). Without a mark the attachment and its label are unchanged. Like the frame, the sentence lives only in the outgoing request. Live models are unaffected.
+**Frames after a call that may change them.** The feature sends a frame only when the screen changes, at most one per second, so the frame a turn-based request carries right after a `macos.run` action usually predates it. When a call whose preflight answered `mayChangeFrames` ends, successfully or not, `DirectToolExecutor.trackingScreenShare` records a mark on the confirmed share of its owner (`SwiftFeatureScreenShare.markFrameChangingCall(for:by:at:)`): the sequence of the latest frame received (0 before the first one; the feature numbers frames from 1) and the `ContinuousClock` instant. A later action replaces it; a new share, even of the same owner, starts without one; another owner never reads it, and a share awaiting its start takes none. `macos.run` decides it in `DesktopConsentPolicy`: the actions `permissions`, `system_info`, `list_apps`, `list_windows`, `list_elements`, `read_text`, `screenshot`, `zoom`, `read_clipboard`, `write_clipboard`, `wait` and `wait_for` (read trimmed and in lowercase) only read and leave no mark; a `batch` marks when one of its `steps` may; a missing or unknown action marks. `macos.draw` declares `mayChangeFrames` for `draw` and `clear`, not for `status`. The three turn-based request paths (Chat Completions and Responses, Anthropic API, Anthropic and ChatGPT subscriptions) read the frame with `RemoteGenerationClient.settledScreenAttachment`: with a mark and no frame newer than it, the request polls the share (`screenFrameActionPollInterval`, 75 ms, cancellable) until a newer frame arrives or `screenFrameActionSettleLimit` (1.5 s) from the end of the action has passed, without waiting when it already has. There is no wait without a mark, without a share, for the note of a model that refused images, or for a request isolated for the memory. The frame then travels as `RemoteScreenAttachment.frameAfterCall`, whose label adds one sentence after the capture time: that the frame arrived after the last action of that tool ended, or that it was captured before it ended and the screen has not visibly changed since, so the action may still be in progress or have had no visible effect, followed by the feature's `staleFrameHint` (for `macos-tools`, to verify the real state with `macos.run` before repeating or forcing it). Without a mark the attachment and its label are unchanged. Like the frame, the sentence lives only in the outgoing request. Live models are unaffected.
 
 **Session exposure of Builder features.** The rule that arguments written by
 the model never change the tools of a session has one explicit, narrow
@@ -2483,177 +2678,6 @@ platform APIs where required, but must not change provider IDs, wire event
 handling, credential persistence, backend selection semantics, or the common
 generation transport.
 
-## DS4 Local Runtime Compatibility, Ownership, and Persistence
-
-DS4 is an optional local runtime that `ZenCODECore` runs in-process. The engine
-is `libzencode-ds4.{dylib,so}`, a ZenCODE-owned C shim compiled on the user's
-machine against the user's DS4 checkout. `ZenCODECore` loads it at runtime with
-`dlopen(RTLD_NOW | RTLD_LOCAL)`, so `zen` has no compile-time dependency on DS4.
-No DS4 server process and no loopback endpoint exist. The DS4 provider remains
-a provider in the manifest. Its generation goes through a dedicated branch of
-`RemoteGenerationClient` that calls the in-process engine instead of HTTP.
-
-This is a local, in-process exception to the remote-only boundary described in
-[Provider Boundary](#provider-boundary). The `zen` composition-root rule and the
-provider-agnostic session and checkpoint formats are unchanged. The operational
-guide is [ds4.md](ds4.md).
-
-### Components
-
-1. **Engine library.** `DS4EngineLibrary` resolves the symbols of the ABI version
-   `DS4EngineABI.expectedVersion` (5; version 2 added `zencode_ds4_tokens_push`,
-   version 3 removed the power and directional-steering functions and options,
-   version 4 removed the session-count engine option, and version 5 added
-   `zencode_ds4_tokenize_text` and the Mistral 5 tool syntax, so a library built
-   for an older version is obsolete). A version mismatch or a missing symbol is
-   reported as a stale or foreign build. `DS4EngineLibraryLocator` finds the
-   library at `<support>/ds4/engines/<backend>-<hash16>/libzencode-ds4.{dylib,so}`.
-   The hash is the first 16 hex characters of the SHA-256 of `ds4.h`,
-   `zencode_ds4_shim.c`, and `zencode_ds4_abi.h`, concatenated. `build.json`
-   records the root, backend, architecture, date, hash, and ABI version. A
-   library whose metadata does not match is `stale`.
-2. **Build.** `DS4EngineBuilder` extracts the embedded shim sources and
-   `Scripts/build-ds4-engine.sh` into `<support>/ds4/shim/` and runs the script
-   through setup or by hand. The shim is compiled against the checkout's
-   `ds4.h` and linked with the objects of the DS4 Makefile that it needs. Only
-   those objects are built, by name; `make clean` is never run. The toolchains
-   are Xcode Command Line Tools (`metal`), `cc` with `-DDS4_NO_GPU` (`cpu`),
-   `nvcc` (`cuda`), and `hipcc` (`rocm`).
-3. **Shim sources.** The canonical copies are
-   `Sources/ZenCODERuntime/Resources/DS4Engine/zencode_ds4_abi.h` and
-   `zencode_ds4_shim.c`, excluded from the `ZenCODERuntime` SwiftPM target. The generator
-   `Scripts/GenerateDS4EngineShimSources.swift` embeds them in
-   `Sources/ZenCODERuntime/Local/DS4/Engine/DS4EngineShimSources.generated.swift`.
-   Its `--check` mode verifies that the embedded copy is current. The sources
-   live in the binary because the installers copy only `zen`, not SwiftPM
-   resources.
-4. **Runtime.** `DS4NativeEngine` implements `DS4Engine` and runs every C call on
-   one dedicated thread (`DS4EngineThread`). `DS4EngineRegistry` is process-wide
-   and keeps at most one engine open. Its FIFO generation lock serializes the
-   `sync` and `generate` rounds, and a different model closes the open engine
-   after the round in progress. `DS4SessionPool` maps ZenCODE sessions to live
-   engine sessions, with LRU eviction and a fixed capacity of 2
-   (`DS4EngineConfiguration.defaultSessionCapacity`, not configurable and never
-   passed to the engine).
-5. **Transcript and tools.** `Local/DS4/Generation` renders the transcript with
-   the native chat template and tool syntax of the model family, compacts it
-   (`DS4CompactionPolicy`), maps `/think` (`DS4ThinkModeMapping`), and stages
-   images (`DS4ImageStaging`). `Local/DS4/Tools` holds the tool syntax and the
-   streaming parsers. The tool parser also reports the call the model is still
-   writing (`DS4GeneratedOutputParser.drainToolCallPreviews()`), which the
-   generation bridge yields as `DirectAgentEvent.toolCallPreview` after the
-   visible text of the same token. That event is live presentation only: the
-   controller hands it to `ChatSessionPresenter.presentToolCallPreview(_:)`
-   and to nothing else, so the transcript, the session history, the JSONL and
-   ACP wires, and the sub-agent state never see it. The private `ds4_*` message
-   keys (`DS4MessageKeys`) let
-   already sent turns be reproduced exactly: a generated turn is replayed with
-   the token ids the engine committed (`DS4GenerateResult.tokens`, kept as
-   `ds4_raw_tokens` with the identity of the model, `DS4TranscriptOperation.tokens`)
-   so the common prefix with the live KV does not depend on how the text would
-   be tokenized again, and falls back to the raw text for another model. They
-   never reach snapshots or other providers.
-6. **Remote client.** `RemoteGenerationClient+DS4Engine.swift` drives
-   the rounds, and `RemoteGenerationClient+DS4Checkpoint.swift` saves and restores
-   KV checkpoints. No runtime control changes the engine of a running session:
-   its options come from the model's runtime and apply when the engine opens.
-
-### Identity rules
-
-The checkout's catalog and download identity is separate from the model's API
-identity. A `DS4ModelCatalog` entry exposes `apiModelID`. For a GGUF outside the
-catalog, the API id is inferred from the file name (`DS4ModelCatalog.inferredAPIModelID`)
-or chosen among the six ids that DS4 serves. Setup may keep a stable ZenCODE
-selection key, `ds4:<catalog-id>` or `ds4:<file stem>`, but the model manifest and
-provider payloads use the canonical API id. The engine has no `/v1/models`
-readiness step: the API id is the model id recorded on the manifest, and no alias is
-invented.
-
-### Ownership and lifecycle
-
-`ZenCODERuntime` owns the DS4 scanner and catalog, the persisted DTOs, the
-library locator and builder, the engine registry and pool, and the
-remote-client adaptation; `ZenCODECore` owns the setup integration. The backend
-is chosen in one place of the
-runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host
-app are composition roots that inject it; no other layer of `ZenCODERuntime` or
-`ZenCODECore` chooses a backend.
-Terminal UI, Telegram, ACP, and delegated-agent layers do not own the engine.
-
-Sub-agents that use the same DS4 model share the open engine and its FIFO queue.
-A sub-agent that selects another provider is an ordinary remote client and never
-touches the engine.
-
-Closing an agent backend is handled as follows:
-
-Closing an agent backend (for example on an agent switch) releases only its DS4 sessions; the loaded model stays resident. The engine is closed when `zen` exits, when a different DS4 model is requested, or when a new agent backend uses a non-DS4 model while no DS4 session is live.
-
-### Process boundary
-
-One DS4 model runs per `zen` process. DS4's instance lock (`/tmp/ds4.lock`, or
-the path in `DS4_LOCK_FILE`) prevents a second DS4 process from using the model,
-and that process fails with an explicit error. DS4 calls `exit()` on a malformed
-or unsupported GGUF, which ends `zen`; this is an accepted limit.
-
-### Persistence boundary
-
-`ds4Runtime` is an additive optional field in provider and model manifests. A
-model-level runtime is authoritative for that model, so one DS4 provider can
-serve several GGUFs from the same folder, each recorded on its own model
-manifest. The provider runtime is the fallback for models that carry none.
-Manifests that stored the same runtime on both records resolve identically, and
-manifests without the field remain decodable.
-
-The persisted runtime contains configuration only:
-
-- canonical absolute `rootDirectory`;
-- `modelRelativePath`, and the auxiliary paths `visionRelativePath` and
-  `mtpRelativePath`, relative to that root;
-- `backend`, `contextWindow`, the SSD streaming options, and the MTP, DSpark,
-  and engine options;
-- `cudaArch`, `rocmArch`, and `extraEngineArguments`, opaque tokens that the
-  shim validates with DS4's public parsers.
-
-The retired keys `batchedSessions`, `power`, `steeringRelativePath`,
-`steeringFFN`, `steeringAttn`, and `engineSessions` are ignored when decoding
-and never written; the shim has no power or directional-steering option since
-ABI v3, and no session-count option since ABI v4. The session pool capacity of
-ZenCODE is a fixed constant, not a setting.
-Path validation canonicalizes the root and rejects absolute or traversal model
-paths, escapes, symlink components, missing required files, and non-regular
-files. Process IDs, runtime state, readiness, diagnostics, and hardware
-information are not persisted. The provider base URL, `http://127.0.0.1:8000/v1`,
-is only a compatibility placeholder that the in-process engine does not use.
-
-Setup stages a complete candidate and commits it only through the existing
-cooperative manifest transaction. A failed scan, validation, cancellation, or
-empty selection returns the prior manifest, and non-DS4 providers, models,
-credentials, and unrelated settings are retained.
-
-Engine state is not part of session snapshots, task checkpoints, cache keys, or
-any other durable session state. The one exception is the explicit KV checkpoint
-`<name>.ds4kv`, written beside the session file by `/sessions save` and
-`/sessions <name>`. It is restored when the session loads with a DS4 model, and
-it carries a versioned trailer with the DS4 metadata of each message. It is
-skipped for sessions with images or without live DS4 state, and it is deleted
-with its session. It is not part of snapshots or task checkpoints. See
-[ds4.md](ds4.md#kv-checkpoints-ds4kv) for the operator flow.
-
-`SensitiveManifestCoordination` is the cross-process ownership boundary for
-cooperative writes and destructive reset of application-support manifests.
-Setup captures a read-only compare-and-swap baseline, validates the final
-`settings.json`/`agents.json` pair, and commits it under one lock with a
-restrictive recovery journal. Transactional publish/delete steps synchronize the
-parent directory so journal, manifests, and cleanup retain their ordering across
-system crashes. The journal is rollback-first: successful unlink is the commit
-point, while any earlier interruption restores the original generation.
-Delegation loads the pair under that same lock and completes such recovery
-before routing. Individual
-files continue to use `SensitiveFilePermissions` for symlink rejection, `0600`
-temporary inodes, data synchronization, and atomic rename. Test and embedding scopes
-that need a different support root use `AppStorageDirectory`'s lexical
-`TaskLocal` override; the historical process-wide override remains compatible.
-
 ## Target Layout
 
 The root product surface is intentionally simplified: interactive setup now
@@ -2662,8 +2686,7 @@ removed as an explicit migration.
 
 The runtime is its own target and library product, `ZenCODERuntime`
 (`Sources/ZenCODERuntime`): `Agent`, `Chat`, `Context`, `Features`,
-`FileChanges`, `Local`, `Memory`, `Models`, `Presentation`, `Remote`,
-`Resources` (the DS4 shim sources, excluded from the target), `Runtime`
+`FileChanges`, `Memory`, `Models`, `Presentation`, `Remote`, `Runtime`
 (`Configuration`, `IO`, `Sessions`), `Skills`, `Statistics`, `Support`,
 `Telegram`, `Tools`, and `Voice`. `ZenCODECore` (`Sources/ZenCODECore`) keeps
 the interfaces and the CLI composition over it: `TUI`, `Setup`, ACP,
@@ -2780,23 +2803,22 @@ editor also runs (the terminal offers the terminal-only arguments too).
 | `Sources/Features/XcodeTools` | Standalone macOS-only `xcode-tools-feature` package. Its package-local `XcodeToolsFeature` library owns MCP configuration and policy, compatibility normalization, workspace selection, discovery, execution, presentation, and error mapping; its thin executable delegates to that private implementation. The package depends only on the root's generic `FeatureKit`, `ToolCore`, and `FeatureMCPBridgeKit` products. |
 | `Sources/Features/BrowserTools/Sources/BrowserToolsFeature` | `BrowserToolsFeature` library target owned by the standalone Browser package: the opt-in Chrome/CDP Browser runtime, direct URL policy plus a per-invocation Fetch/DNS request guard (both built on FeatureKit's address classification and system resolver; Browser keeps its loopback capability, `.local` names, and fail-closed ambiguous numeric hosts), persistent page handles, fixed viewport presets, scoped state reset, bounded semantic observations, snapshot-bound DOM/computed-CSS inspection, page and element wait/assertions, guarded interactions, redacted/filterable network diagnostics, decoded-pixel screenshot comparison with Browser-owned diff artifacts, and PNG/PDF artifacts. It denies downloads fail-closed, must not enable Browser in a default agent profile, and must not expose raw CDP/JavaScript evaluation or selectors to the model. The request guard is not a persistent network sandbox: pages may keep running between one-shot feature invocations, so durable isolation requires a separate browser guardian/proxy or host firewall boundary. |
 | `Sources/Features/BrowserTools/Sources/browser-tools-feature` | Thin `browser-tools-feature` executable target that delegates to `BrowserToolsFeatureRunner`. |
-| `Sources/Features/MacosTools` | Standalone macOS-only `macos-tools-feature` package (`macos-tools`): the personal app tools under `macos.*` (calendar, reminders, contacts, mail, messages, notes, photos, permissions), screen sharing (`macos.screen`), and desktop control through the typed tool `macos.run`: permission/system inspection, app and window enumeration (`list_apps`, `list_windows`, `list_elements`, and `read_text` are paged with `offset`/`next_offset` through the pure `DesktopListPaging`, which also cuts the entries of a response at an 8,000-character budget, `DesktopSafetyPolicy.maximumListPayloadCharacters`, because the runtime truncates a tool output at 12,000; `list_apps` shows regular apps by default and filters by `query`, `DesktopAppListing`; `read_text` visits all elements, including frameless ones, and emits compact, bounded, deduplicated texts through the pure `DesktopTextReading`), Accessibility element actions (`list_elements` returns the compact projection of `DesktopElementPolicy.compact` unless `include_details` is set; projected elements and window titles are bounded by their measured JSON size without changing the integral AX attributes used by queries, selectors, window anchors, refs, and fingerprints (whose reserved control bytes are escaped); `press_element`, `focus_element`, `set_value`, and `click`/`type_text` by `element_ref`, `query`, or exact `identifier`, which work without images; an `element_ref` whose element moved in its window is relocated only on a single role-and-fingerprint match in a complete visit of that same window, `DesktopElementReference.relocation`), a `batch` action that runs up to 20 steps in order through `DesktopController.execute`, so each step keeps its own validation and the host-app protection (pure `DesktopBatchPolicy`: action and batch safety policy validated before any runs, each step's own arguments validated when it runs, selector inheritance, a 60-second time budget including `activate_app` and `wait_for`, and the 8,000-character budget for the step results), a `wait_for` action that polls every 0.25 s until an app is frontmost or a window or element is present or gone (pure `DesktopWaitPolicy`: validation of the condition and selectors, the satisfied / not yet / undecidable decision, in which an absence is never confirmed by an incomplete visit, and the texts of its errors; allowed in a `batch`, estimated at its `timeout`), one read of the frontmost app for every report and default (`DesktopController.currentFrontmost()`: the focused application of Accessibility, else `NSWorkspace`, which can be stale in the one-shot worker, chosen by the pure `DesktopFrontmostPolicy`; `activate_app` waits for it and for the app's windows to be in front, `DesktopActivationPolicy`, and reports a disagreement of the sources in a note instead of an error), PNG screenshots attached to the model's multimodal tool context (`screenshot` and `zoom` can capture an element's frame clipped to its display, `DesktopScreenshotGeometry.elementRegion`, and an omitted screenshot scope is selected by the pure `DesktopScreenshotScope`, whose automatic window excludes the app hosting zen; models that cannot view images do not see them; when the runtime has to remove them, for a DS4 model without a vision encoder, an unreadable image, or a provider that rejects images, it replaces them with a text notice), pointer/keyboard/clipboard input that reports the element it reached, and app/window management through AppKit, Accessibility, and Quartz. Keyboard and element input into the app that hosts the zen session (the nearest regular-app ancestor, else the single running regular app with the inherited `__CFBundleIdentifier`, `DesktopHostApplication`), including `click` by `element_ref` or `query` and `close_window` on its windows, is refused unless its `pid`, its `bundle_id`, or its exact `app_name` selects it (`DesktopHostInputPolicy`); the host-app protection is not a consent prompt, so full access does not lift it. It must never execute caller-supplied shell or AppleScript code, is a default tool only of the recommended Assistant profile, and requires Screen Recording plus Accessibility consent (`action=permissions` first). Actions that can run code or end processes (`open` of anything but a plain http/https URL, launching from an app path, `terminate_app`, and `type_text` whose text has a line break or another control character than tab) are what the preflight of `macos.run` asks consent for (`DesktopConsentPolicy`; text with only line breaks follows the `local.exec` policy); because the consent is decided from the top-level `action` and its arguments, `batch` accepts in its steps only a closed allowlist that excludes every gated action and shape (`open`, `launch_app`, `terminate_app`, `activate_app` with `launch_if_needed=true`, `type_text` with a line break or another control character than tab), plus `press_key`, `screenshot`, `zoom`, `request_permissions`, and a nested `batch`; the feature runs `/usr/bin/open` and `screencapture` from `/` so URL-looking targets cannot resolve to workspace files. `isInstalledOnLinux` is `false` because the platform integration does not exist there. |
+| `Sources/Features/MacosTools` | Standalone macOS-only `macos-tools-feature` package (`macos-tools`): the personal app tools under `macos.*` (calendar, reminders, contacts, mail, messages, notes, photos, permissions), screen sharing (`macos.screen`), drawing on the screen (`macos.draw`: arrows, shapes, and text on a transparent overlay that takes no input; its windows belong to a helper process, the same executable started with `--desktop-internal-draw-overlay`, because an `NSApplication` in the `--serve` process would let AppKit stop the run loop the feature lives on), and desktop control through the typed tool `macos.run`: permission/system inspection, app and window enumeration (`list_apps`, `list_windows`, `list_elements`, and `read_text` are paged with `offset`/`next_offset` through the pure `DesktopListPaging`, which also cuts the entries of a response at an 8,000-character budget, `DesktopSafetyPolicy.maximumListPayloadCharacters`, because the runtime truncates a tool output at 12,000; `list_apps` shows regular apps by default and filters by `query`, `DesktopAppListing`; `read_text` visits all elements, including frameless ones, and emits compact, bounded, deduplicated texts through the pure `DesktopTextReading`), Accessibility element actions (`list_elements` returns the compact projection of `DesktopElementPolicy.compact` unless `include_details` is set; projected elements and window titles are bounded by their measured JSON size without changing the integral AX attributes used by queries, selectors, window anchors, refs, and fingerprints (whose reserved control bytes are escaped); `press_element`, `focus_element`, `set_value`, and `click`/`type_text` by `element_ref`, `query`, or exact `identifier`, which work without images; an `element_ref` whose element moved in its window is relocated only on a single role-and-fingerprint match in a complete visit of that same window, `DesktopElementReference.relocation`), a `batch` action that runs up to 20 steps in order through `DesktopController.execute`, so each step keeps its own validation and the host-app protection (pure `DesktopBatchPolicy`: action and batch safety policy validated before any runs, each step's own arguments validated when it runs, selector inheritance, a 60-second time budget including `activate_app` and `wait_for`, and the 8,000-character budget for the step results), a `wait_for` action that polls every 0.25 s until an app is frontmost or a window or element is present or gone (pure `DesktopWaitPolicy`: validation of the condition and selectors, the satisfied / not yet / undecidable decision, in which an absence is never confirmed by an incomplete visit, and the texts of its errors; allowed in a `batch`, estimated at its `timeout`), one read of the frontmost app for every report and default (`DesktopController.currentFrontmost()`: the focused application of Accessibility, else `NSWorkspace`, which can be stale in the one-shot worker, chosen by the pure `DesktopFrontmostPolicy`; `activate_app` waits for it and for the app's windows to be in front, `DesktopActivationPolicy`, and reports a disagreement of the sources in a note instead of an error), PNG screenshots attached to the model's multimodal tool context (`screenshot` and `zoom` can capture an element's frame clipped to its display, `DesktopScreenshotGeometry.elementRegion`, and an omitted screenshot scope is selected by the pure `DesktopScreenshotScope`, whose automatic window excludes the app hosting zen; models that cannot view images do not see them; when the runtime has to remove them, for a provider that rejects images, it replaces them with a text notice), pointer/keyboard/clipboard input that reports the element it reached, and app/window management through AppKit, Accessibility, and Quartz. Keyboard and element input into the app that hosts the zen session (the nearest regular-app ancestor, else the single running regular app with the inherited `__CFBundleIdentifier`, `DesktopHostApplication`), including `click` by `element_ref` or `query` and `close_window` on its windows, is refused unless its `pid`, its `bundle_id`, or its exact `app_name` selects it (`DesktopHostInputPolicy`); the host-app protection is not a consent prompt, so full access does not lift it. It must never execute caller-supplied shell or AppleScript code, is a default tool only of the recommended Assistant profile, and requires Screen Recording plus Accessibility consent (`action=permissions` first). Actions that can run code or end processes (`open` of anything but a plain http/https URL, launching from an app path, `terminate_app`, and `type_text` whose text has a line break or another control character than tab) are what the preflight of `macos.run` asks consent for (`DesktopConsentPolicy`; text with only line breaks follows the `local.exec` policy); because the consent is decided from the top-level `action` and its arguments, `batch` accepts in its steps only a closed allowlist that excludes every gated action and shape (`open`, `launch_app`, `terminate_app`, `activate_app` with `launch_if_needed=true`, `type_text` with a line break or another control character than tab), plus `press_key`, `screenshot`, `zoom`, `request_permissions`, and a nested `batch`; the feature runs `/usr/bin/open` and `screencapture` from `/` so URL-looking targets cannot resolve to workspace files. `isInstalledOnLinux` is `false` because the platform integration does not exist there. |
 | `Sources/LocalToolsSupport` | Reusable local file, search, text, and patch tooling. It also implements the core `search.glob`, `search.grep`, and `search.locate` tools, which run in-process on macOS and Linux and replace the retired `search-tools` optional package (see the `search-tools` migration under Compatibility Contract). |
 | `Sources/ZenCODERuntime/Memory/Engine` | Internal memory implementation area within the `ZenCODERuntime` target; it is not a separate Foundation-only module or public product. It is an MIT-licensed independent Swift implementation of the memory architecture of `1jehuang/jcode`, attributed in `THIRD_PARTY_NOTICES.md`. It owns the memory graph, typed edges, lexical retrieval through a pluggable `MemoryIndex` protocol (default `BM25MemoryIndex`; its batch `search(queries:…)` requirement has a default implementation that searches query by query, and the BM25 index implements it by building the corpus once per retrieval through the transient `MemoryLexicalCorpus`, whose per-entry tokenizations are kept by the bounded in-process `MemoryTokenizationCache`), optional semantic retrieval through a pluggable `EmbeddingProvider` (normalised score fusion by default, reciprocal-rank fusion selectable, applied only when one is present), a breadth-first cascade with depth decay (available but off by default: `maxDepth` 0), the confidence lifecycle, persistence (the graph JSON plus, from graph version 4, a binary vectors file with binary16 components bound to their entries by an FNV-1a fingerprint; an entry may record its `author`, the `name` of the profile that wrote it, which alone decides the profiles that see it, see [memory.md](memory.md#ownership)), and embedding provider protocols. The graph, BM25 path, default selectors, and persistence — including the hand-written binary16 conversion and the fingerprint — remain dependency-free; the opt-in OpenAI-compatible embedding adapter and ZenCODE diagnostic seams live in the same implementation-private target and are not installed when a store opens. Retrieval is also pluggable end to end through a `MemoryQueryAnalyzer` (default `DirectMemoryQueryAnalyzer`, which uses the prompt verbatim as the query), a `MemorySelector` (default `TopScoreMemorySelector`) and a `MemoryContextFormatter` (default `BulletMemoryContextFormatter`); every default is dependency-free and makes no network call. The engine additionally exposes `context(for:)` (a ready-to-inject memory block); opening a product store never installs a network-backed component or makes a generation request. `ZenCODERuntime` wires automatic recall through its `MemoryTurnCoordinator`: it calls the store's `context(for:scope:)` inline before every turn and is on by default over the dependency-free BM25 path (no second LLM call — the formatted block rides the turn's own outgoing request). Durable entries are read and written explicitly by the main model through the five `memory.*` tools (`memory.read` / `memory.search` / `memory.write` / `memory.update` / `memory.archive`), guided by the memory section of the system prompt (`MemoryService.toolUsagePromptSection(readOnly:)`). The `MemoryVerifier` protocol is deprecated in favour of `MemorySelector`. This source area is implementation-private within `ZenCODERuntime`, not a separate SwiftPM target or public library product. |
 | `Sources/ZenPackageMetadata` | The generated bundled-feature catalog (`ZenBundledFeatureCatalog.swift` and `feature-catalog.json`) and its renderer, shared by `Scripts/GenerateFeatureCatalog.swift` and `feature.promote`. It is the only place of the root package where features are named, and it is not a public product. |
 | `Sources/Features/<Feature>` | A self-contained optional SwiftPM package with its own `Package.swift`, `Sources/`, and `feature-distribution.json`, which declares its catalog record and what it asks of the host. Most have no test target; `ConfluenceTools`, `GitTools`, `MacosTools`, `SwiftTools`, and `XcodeTools` declare package-local ones, which carry the tests of their own rules. It is outside the root graph; keep the entry point thin and place implementation in feature-owned support or library targets. The marker `// zencode:package-path` must immediately precede the root `.package(name: "ZenCODE", path: "../../..")` dependency so installation can rewrite only that path. |
-| `Sources/ZenCRON` | The standalone SwiftPM package of the `ZenCRON` executable, the host that cron runs for scheduled prompts (see [ZenCRON Host](#zencron-host)): `Package.swift`, the `ZenCRON` executable target with a single `main.swift`, and the package-local `ZenCRONTests` target. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature: it has no catalog entry and no manifest, and it is not a composition root. It has no dependencies, and it depends on none of `zen`, `ZenCODECore`, `ZenCODERuntime`, and the other targets, nor do they depend on it. `ZenCODERuntime` knows it only through its installed path, its name, and its `--zencron-version` output (`Support/Scheduling/ZenCRONInstallation*.swift`); the one thing the two share is the `PATH` search rule of `ZenCronJobCommand.locateZen(onPath:)`, which ZenCRON repeats and which changes together with it. |
-| `Sources/ZenApp` | The standalone SwiftPM package of the ZenCODE macOS app (package `ZenApp`, product `ZenCODE`, executable target `ZenCODEApp`, plus one library product per library target, which exists only so that Xcode creates the schemes the SwiftUI previews need; see [ZenCODE for macOS](app.md)): a native SwiftUI app for macOS 26 (Liquid Glass, in the colors of the terminal UI) that replicates the terminal chat. It is a host app of the public Chat API (see [Embedding ZenCODECore in a Host App](embedding.md)) and its own composition root, `ZenAppRuntime`: one `ChatSessionHost` over the production runner for the sessions of the window, and `ZenWorkspaceWindow` holding the sessions of the app's one window (a single `Window` scene, with no tabs), possibly of different project folders, one slot per session, each on a dedicated runner (`usesDedicatedRunner`, a sibling of the host's runner), so that every session changes its model, agent, thinking level, tools, and skills without interrupting the others, and `/models` and `/think` change only their session (`persistsModelSelections: false`); the Full Access mode stays app-wide, set on every runner. Live, the voice session that drives the other sessions (see [Live](app.md#live)), is apart: at every start `ZenLiveController` and `ZenLiveRuntime` compose a second `ChatSessionHost`, with its own runner, `ChatToolConsentAuthorizer`, and `SwiftFeatureRuntime`, all released at its stop, so that no other session gets the `sessions.*` tools; the Live session is not in `ZenWorkspaceWindow.sessions` and runs on that host's runner. Live voice is one `VoiceModeSession` for the windows and a new one for each start of Live, never two microphones at once: the one in use stops before the other starts. The `sessions.*` tools are those of the `live-sessions` feature, whose process is the app's own executable, started through a symbolic link in a private temporary folder: `ZenCODEMain.main()`, synchronous, recognizes that role before anything else (`ZenLiveFeatureProcess.runIfStartedFromLink()`), and the process has the app run every call over a Unix socket in that folder, which serves only a child of the app, of the same user, that runs the same executable. The feature's identity is in no distributed catalog, since it is no optional package, and Live puts it first in its runtime, so no installed feature takes its tools over. `ZenLiveAnswer`, what `sessions.answer` can give a waiting request, holds no tool consent, folder access, or attachment: keep it so, as only the user gives those. The package has `Package.swift`, the library targets `ZenAppTheme` (the terminal palette as SwiftUI colors, read from the shared `XTermPalette`), `ZenAppMarkdown` (the Markdown renderer on swift-markdown, with code highlighting, diffs, and tables), `ZenAppSession` (the composition and the window model, without SwiftUI; `ZenProjectRegistry`, which keeps the projects the app knows and their saved sessions, from the `paths` of each `<support>/projects/<project key>/project.json`, which it writes, and the `workspacePath` of each `agents.json`, and which takes a removed project out of those files; and `ZenWorktreeClosure`, which closes a worktree: the one of a `--worktree` launch before the app quits, any other once its last session closed), `ZenAppTranscript` (the conversation views), `ZenAppControls` (composer, status bar, consent sheet, and menus), and the `ZenCODEApp` executable target (the app shell, with the Worktree window that asks how to close a worktree, and the opening of the folders macOS hands to the running app). It has no test target: the CI job `macos` builds it with `swift build --package-path Sources/ZenApp`. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature. It consumes only the public products `ZenCODECore`, `ToolCore`, and `FeatureKit` of the root package, through the path dependency `path: "../.."`, and swift-markdown, which the root graph already resolves; the root graph and `zen` never depend on it, and root commands do not build it. On macOS only, `zen --ui` builds the package in release mode from the source checkout (the one `zen` was built from, else the installer copy in `<support>/source`) into `<support>/app` (SwiftPM scratch path `app/build`, installed executable and resource bundles in `app/current`, rebuilt when the build stamp of the running `zen` changes). It then keeps a self-contained, ad hoc signed copy of `app/current` as `/Applications/ZenCODE.app` (bundle identifier `com.zencode.app`, `LSMultipleInstancesProhibited`, icon written by the app itself with `ZenCODE --write-app-icon PATH`, and the build stamp in its `Info.plist`, so it is renewed when missing or of another build; a bundle with another identifier is never replaced) and opens it through LaunchServices (`ZenAppWorkspaceLauncher`): an app that is not running is started with the forwarded options, the workspace, and the terminal's environment, while a running one is handed the workspace folder, which reaches `ZenAppDelegate.application(_:open:)`. When the bundle cannot be used (a support directory other than `~/.zencode`, or a bundle that cannot be added or replaced), `zen` starts `app/current/ZenCODE` as a detached process instead (`ZenAppProcessLauncher`), one instance per run. The install lock covers the build, the install, and the opening. The app run from its bundle sends its output to `<support>/app/ZenCODE.log` and, opened without `--working-directory`, shows its projects and opens no session. The root package knows the app only by its package path, its product name, its bundle identifier, and its install and log locations (`Support/App`, compiled only on macOS), as it knows ZenCRON, so the root graph still has no build dependency on it. Inside the package, `ZenAppTheme` depends on no other target of the package (only on `ZenCODECore`, for `XTermPalette`), `ZenAppMarkdown`, `ZenAppTranscript`, and `ZenAppControls` depend on `ZenAppTheme`, `ZenAppSession` on no other target of the package, and only `ZenCODEApp` depends on all of them. |
-| `Sources/ZenCODERuntime` | The shared runtime, target and library product `ZenCODERuntime`. Runtime domains: `Agent`, `Remote`, `Tools`, `Features`, `Context`, `Memory`, `FileChanges`, `Chat`, `Local`, `Models`, `Presentation`, `Runtime` (`Configuration`, `IO`, `Sessions`), `Skills`, `Telegram`, `Voice`, and `Support`, plus `Resources` (the DS4 shim sources, excluded from the target). It depends on no file of `ZenCODECore`: the terminal UI, setup, ACP, and `Runtime/Launcher` are never reached from it. The live models have a client in `Remote/Realtime` and a link, a controller and audio devices in `Voice/Realtime` and `Voice/Mode` (see *Live voice* under the Compatibility Contract). The `Memory` domain is an async facade over the internal `Memory/Engine` implementation: `MemoryGraphLocation`, `MemoryGraphStore`, `MemoryService`, and the automatic-recall pipeline (`MemoryTurnCoordinator`, `MemoryTurnContext`, `MemoryAutomationSettings`). `MemoryService+Documents.swift` is removed. ZenCODERuntime exposes its own public DTOs (re-exported by ZenCODECore) (`MemoryEntry`, `MemoryScope`, `MemoryCategory` under `Models`) that preserve the 1.1.x contract (`id: UUID`, `Hashable`, journal-shaped scope); the internal engine implementation keeps its graph types hidden behind the facade. |
+| `Sources/ZenApp` | The standalone SwiftPM package of the ZenCODE macOS app (package `ZenApp`, product `ZenCODE`, executable target `ZenCODEApp`, plus one library product per library target, which exists only so that Xcode creates the schemes the SwiftUI previews need; see [ZenCODE for macOS](app.md)): a native SwiftUI app for macOS 26 (Liquid Glass, in the colors of the terminal UI) that replicates the terminal chat. It is a host app of the public Chat API (see [Embedding ZenCODECore in a Host App](embedding.md)) and its own composition root, `ZenAppRuntime`: one `ChatSessionHost` over the production runner for the sessions of the window, and `ZenWorkspaceWindow` holding the sessions of the app's one window (a single `Window` scene, with no tabs), possibly of different project folders, one slot per session, each on a dedicated runner (`usesDedicatedRunner`, a sibling of the host's runner), so that every session changes its model, agent, thinking level, tools, and skills without interrupting the others, and `/models` and `/think` change only their session (`persistsModelSelections: false`); the Full Access mode stays app-wide, set on every runner. Each slot also brings a `SessionToolHost` of its session (`ChatSlotDescriptor.sessionToolHost`, run by its `ZenSessionGuide`), so a session whose tool selection has `sessions` guides other sessions of the window (see [Session Tools](#session-tools)). Live voice is one `VoiceModeSession` for the app (see *Live voice* under the Compatibility Contract). The package has `Package.swift`, the library targets `ZenAppTheme` (the terminal palette as SwiftUI colors, read from the shared `XTermPalette`), `ZenAppMarkdown` (the Markdown renderer on swift-markdown, with code highlighting, diffs, and tables), `ZenAppSession` (the composition and the window model, without SwiftUI; `ZenProjectRegistry`, which keeps the projects the app knows and their saved sessions, from the `paths` of each `<support>/projects/<project key>/project.json`, which it writes, and the `workspacePath` of each `agents.json`, and which takes a removed project out of those files; and `ZenWorktreeClosure`, which closes a worktree: the one of a `--worktree` launch before the app quits, any other once its last session closed), `ZenAppTranscript` (the conversation views), `ZenAppControls` (composer, status bar, consent sheet, and menus), and the `ZenCODEApp` executable target (the app shell, with the Worktree window that asks how to close a worktree, and the opening of the folders macOS hands to the running app). It has no test target: the CI job `macos` builds it with `swift build --package-path Sources/ZenApp`. It sits outside the root graph, which declares none of its products or targets, and it is not an optional feature. It consumes only the public products `ZenCODECore` and `ToolCore` of the root package, through the path dependency `path: "../.."`, and swift-markdown, which the root graph already resolves; the root graph and `zen` never depend on it, and root commands do not build it. On macOS only, `zen --ui` builds the package in release mode from the source checkout (the one `zen` was built from, else the installer copy in `<support>/source`) into `<support>/app` (SwiftPM scratch path `app/build`, installed executable and resource bundles in `app/current`, rebuilt when the build stamp of the running `zen` changes). It then keeps a self-contained, ad hoc signed copy of `app/current` as `/Applications/ZenCODE.app` (bundle identifier `com.zencode.app`, `LSMultipleInstancesProhibited`, icon written by the app itself with `ZenCODE --write-app-icon PATH`, and the build stamp in its `Info.plist`, so it is renewed when missing or of another build; a bundle with another identifier is never replaced) and opens it through LaunchServices (`ZenAppWorkspaceLauncher`): an app that is not running is started with the forwarded options, the workspace, and the terminal's environment, while a running one is handed the workspace folder, which reaches `ZenAppDelegate.application(_:open:)`. When the bundle cannot be used (a support directory other than `~/.zencode`, or a bundle that cannot be added or replaced), `zen` starts `app/current/ZenCODE` as a detached process instead (`ZenAppProcessLauncher`), one instance per run. The install lock covers the build, the install, and the opening. The app run from its bundle sends its output to `<support>/app/ZenCODE.log` and, opened without `--working-directory`, shows its projects and opens no session. The root package knows the app only by its package path, its product name, its bundle identifier, and its install and log locations (`Support/App`, compiled only on macOS), so the root graph still has no build dependency on it. Inside the package, `ZenAppTheme` depends on no other target of the package (only on `ZenCODECore`, for `XTermPalette`), `ZenAppMarkdown`, `ZenAppTranscript`, and `ZenAppControls` depend on `ZenAppTheme`, `ZenAppSession` on no other target of the package, and only `ZenCODEApp` depends on all of them. |
+| `Sources/ZenCODERuntime` | The shared runtime, target and library product `ZenCODERuntime`. Runtime domains: `Agent`, `Remote`, `Tools`, `Features`, `Context`, `Memory`, `FileChanges`, `Chat`, `Models`, `Presentation`, `Runtime` (`Configuration`, `IO`, `SessionLink`, `Sessions`), `Skills`, `Telegram`, `Voice`, and `Support`. It depends on no file of `ZenCODECore`: the terminal UI, setup, ACP, and `Runtime/Launcher` are never reached from it. The live models have a client in `Remote/Realtime` and a link, a controller and audio devices in `Voice/Realtime` and `Voice/Mode` (see *Live voice* under the Compatibility Contract). `Runtime/SessionLink` is the local channel between two `zen` processes (see [Session Tools](#session-tools)). The `Memory` domain is an async facade over the internal `Memory/Engine` implementation: `MemoryGraphLocation`, `MemoryGraphStore`, `MemoryService`, and the automatic-recall pipeline (`MemoryTurnCoordinator`, `MemoryTurnContext`, `MemoryAutomationSettings`). `MemoryService+Documents.swift` is removed. ZenCODERuntime exposes its own public DTOs (re-exported by ZenCODECore) (`MemoryEntry`, `MemoryScope`, `MemoryCategory` under `Models`) that preserve the 1.1.x contract (`id: UUID`, `Hashable`, journal-shaped scope); the internal engine implementation keeps its graph types hidden behind the facade. |
 | `Sources/ZenCODECore` | Target and library product `ZenCODECore`: the terminal UI (`TUI`), the interactive setup (`Setup`), ACP, the CLI composition (`Runtime/Launcher`), and `ChannelCommands`, the terminal commands a channel without a terminal runs on the session controller and its interaction host (`ChannelFeatureCommand`, which the macOS app runs for `/feature` over the terminal's feature renderers and prompts, and `ChannelCronCommand`, which it runs for `/cron` over the terminal's crontab parsing, validations, and reports; and `ChannelCommandCompletion`, the completion of slash commands, their arguments, and live mentions, which the terminal's prompt editor and the app's composer both project into their own suggestion rows), over `ZenCODERuntime`, which it depends on and re-exports (`ZenCODERuntimeReexport.swift`), so its importers see the whole public API of the runtime unchanged. Every file that uses the runtime imports `ZenCODERuntime` explicitly; the runtime symbols these areas use are `package`. |
-| `Sources/ZenCODERuntime/Tools/Direct/SubAgents` | Delegated-agent lifecycle and dispatch. `agent.create` requires an explicit configured profile and normally derives the child tool grant from that profile. Every session delegates by profile name, and the `profile` must be associated with the delegator's own project wherever the item works; model-authored creation arguments and task metadata cannot add, remove, or replace profile tools. An optional `workingDirectory` (an existing directory equal to or inside the coordinator's) sets the directory the child works in; files, shell, git, project memory, and project-agent association follow it. When the resolved child profile is the same as the coordinator profile, the child inherits the coordinator's effective session allowlist so session-local additions and removals are preserved; only child-intrinsic skills, collaboration, and applicable task-reporting tools are added, with the profile's `readOnly` core-tool policy reapplied. Different profiles (including Reviewer and Planner) retain their own grant boundaries. Model bindings are optional: a profile without bindings inherits the main session's selected model and provider when `model` is omitted; profiles with bindings still require an explicitly authorized model reference. The one exception to the rule that model-authored arguments never change the tools of a session is the exposure of a Builder's feature: a sub-agent with the `builder` role carries a *Delegated feature development* section in its system prompt (`DirectSubAgentRuntime.delegatedFeatureDevelopmentSection`) and the ID of the session that called `agent.create` (`delegatingSessionID`) in its tool execution identity, both set by the runtime and never read from the arguments; `DirectToolExecutor+FeatureExposure.swift` lets a child with the coordinator's own profile (under a restricted grant) read the exposures of the delegating session by feature ID, so it sees the feature without names added to its allowlist and a revocation reaches it at its next call, and appends each new exposure once to an `agent.*` result of the delegating session; for a delegated Builder, `feature.scaffold`, `feature.build`, `feature.install`, and `feature.enable` also refuse a feature whose tool names, aliases, or prefixes start with the namespace of a core tool or collide with another loaded feature, and a reload drops the exposure of a feature whose loaded routing no longer passes that check, which is a check on the ordinary path and not a sandbox (see *Session exposure of Builder features* under the Compatibility Contract). A child cannot create sub-agents: it borrows only the `agent.list`, `agent.get`, and `agent.message` surface of its parent, and a delegated executor (`DirectToolExecutor.isDelegatedExecutor`: its execution context is a sub-agent's, or it borrows the parent's `agent.*` executor) neither lists nor runs `agent.create`, `agent.wait`, `agent.close`, `tasks.create`, `tasks.retry`, or `tasks.cancel` (`delegatedSurfaceOwnerToolNames`), whatever its grant, even an unrestricted (`nil`) or pattern one; a call fails with `toolNotAllowed` at the `coreCoordinationGrant` dispatch step, before the borrowed dispatch can answer. A child with no task also gets no `tasks.list`, `tasks.get`, or `tasks.update`, and its system prompt carries no *Task workflow policy*. The filter lives in `DirectToolExecutor+Descriptors.swift` and `DirectToolExecutor+Execution.swift`, not in `SubAgentToolGrant`; a root session is unchanged. `createAgents` also registers the `<agent id>_session` session of a child with no task in `SessionTaskOrchestrator` (`registerDelegatedSession`; in memory only, never in a checkpoint) from creation until close, interrupt, cancellation, or shutdown (not failure, since the backend can be reactivated), and `requireRootAccess` and the task operations refuse every task-graph or task-lifecycle mutation from it with `permissionDenied`, so it cannot open a private task graph; the orchestrator resolves no task graph for that session (it is not mapped to its root session), and its executor offers it no `tasks.*` tool anyway. |
-| `Sources/ZenCODERuntime/Runtime/Sessions` | Neutral session state and persistence, including the authoritative task DAG, attempt fencing, execution scopes, atomic task-graph checkpoints, startup enumeration/recovery, the session checkpoint tree (`SessionCheckpointTree`), and the lookups of the saved sessions by session id (`TerminalSessionStore.savedSessionFiles(in:)`, `savedSession(sessionID:workingDirectory:preferringAutosaveChannel:)`, `autosavedSessionFiles(sessionID:autosaveChannel:)`, `autosavedSessionFiles(autosaveChannel:workingDirectory:)`, `deleteSavedSessionFile(_:)` in `TerminalSessionStore+Lookup.swift`: they decode only a header of each file, `TerminalSavedSessionHeader`, skip hidden, temporary, and DS4 checkpoint files and every file that cannot be read, and rename or migrate nothing; ACP restores, lists, and deletes its saved sessions through them, since a client knows a session only by its id). Workflow-sourced graphs require sub-agent execution attempts, while coordinator tool grants remain independent of that lifecycle constraint. The orchestrator also keeps, in memory and never in a checkpoint, the registrations of delegated sessions: a session with no task can mutate no graph, and the root session owns its task graph. `resumeTaskGraph(_:workingDirectory:)` and `adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` need root access, for the source checkpoint as well when it differs from the target: a delegated session is refused with `permissionDenied`. Each registration refuses a session that already holds a role it cannot share: another delegated registration, an execution scope, or task-graph state of its own. Startup recovery is graph-specific and moves the graph into the session that is running (`SessionTaskOrchestrator.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)`, in `SessionTaskOrchestrator+ResumeAdoption.swift`): the orchestrator restores the owning session, which interrupts its persisted active attempts and blocks their tasks, activates exactly the operator-selected graph in the current session, which keeps its id, archives that session's other active graphs, and writes the graph as the current one into the current session's checkpoint first; only then does it remove the graph from the old checkpoint, deleted when nothing resumable remains while its other graphs stay. If that second write fails the graph is still resumed and at worst offered again at the next startup, never lost. The move works before the runtime session exists (the terminal, whose session creation finds the adopted graph, so `currentGraphID` is persisted before backend creation) and after it (Telegram, ACP, the app); a graph that already belongs to the session is resumed in place (`resumeTaskGraph(_:workingDirectory:)`). A negative validation persists `failed`; `tasks.retry` returns the task to `pending`, and retrying a failed attempt always claims a fresh workflow attempt through a new `agent.create(taskID:)` rather than resuming the prior agent. Separately, once a task-bound attempt completes, the agent may optionally remain in a runtime-only, non-persisted `.standby` state for conversational follow-up turns over direct messages that do not mutate the task graph; standby is bounded by a turn budget and an idle timeout, and is released when the graph becomes terminal, when a newer attempt supersedes it, or when the budget/timeout is exhausted. Standby turns are never task attempts, never reopen the completed attempt, and never change `task.activeAttemptID`. `AgentCoreSessionRunner` owns one orchestrator and injects it into every backend; its internal `AgentCoreBackendManager`, `AgentCoreSessionSnapshotStore`, and `AgentCoreAuthorizationRouter` isolate backend generations, session snapshot incarnations, and authorization lifecycle without changing the runner facade. The runner declaration itself keeps only actor state, initializers, local-exec access mode, session creation/options, and skill selection, with domain companions (`+PromptTurn`, `+SessionLifecycle`, `+SharedChat`, `+SnapshotAuthorization`, `+MCP`, `+Tasks`, `+SavedSessions`) implementing prompt-turn execution, session/backend lifecycle, shared-chat turns, snapshot/authorization routing, MCP wiring, task-graph projection, and saved-session persistence for the same actor. Direct task tools are stateless adapters and TUI/ACP code only projects or requests orchestrator-owned snapshot restoration. |
+| `Sources/ZenCODERuntime/Tools/Direct/SubAgents` | Delegated-agent lifecycle and dispatch. `agent.create` requires an explicit configured profile and normally derives the child tool grant from that profile. Every session delegates by profile name, and the `profile` must be associated with the delegator's own project wherever the item works; model-authored creation arguments and task metadata cannot add, remove, or replace profile tools. An optional `workingDirectory` (an existing directory equal to or inside the coordinator's) sets the directory the child works in; files, shell, git, project memory, and project-agent association follow it. When the resolved child profile is the same as the coordinator profile, the child inherits the coordinator's effective session allowlist so session-local additions and removals are preserved; only child-intrinsic skills, collaboration, and applicable task-reporting tools are added, with the profile's `readOnly` core-tool policy reapplied. Different profiles (including Reviewer and Planner) retain their own grant boundaries. Model bindings are optional: a profile without bindings inherits the main session's selected model and provider when `model` is omitted; profiles with bindings still require an explicitly authorized model reference. The one exception to the rule that model-authored arguments never change the tools of a session is the exposure of a Builder's feature: a sub-agent with the `builder` role carries a *Delegated feature development* section in its system prompt (`DirectSubAgentRuntime.delegatedFeatureDevelopmentSection`) and the ID of the session that called `agent.create` (`delegatingSessionID`) in its tool execution identity, both set by the runtime and never read from the arguments; `DirectToolExecutor+FeatureExposure.swift` lets a child with the coordinator's own profile (under a restricted grant) read the exposures of the delegating session by feature ID, so it sees the feature without names added to its allowlist and a revocation reaches it at its next call, and appends each new exposure once to an `agent.*` result of the delegating session; for a delegated Builder, `feature.scaffold`, `feature.build`, `feature.install`, and `feature.enable` also refuse a feature whose tool names, aliases, or prefixes start with the namespace of a core tool or collide with another loaded feature, and a reload drops the exposure of a feature whose loaded routing no longer passes that check, which is a check on the ordinary path and not a sandbox (see *Session exposure of Builder features* under the Compatibility Contract). A child cannot create sub-agents: it borrows only the `agent.list`, `agent.get`, and `agent.message` surface of its parent, and a delegated executor (`DirectToolExecutor.isDelegatedExecutor`: its execution context is a sub-agent's, or it borrows the parent's `agent.*` executor) neither lists nor runs `agent.create`, `agent.wait`, `agent.close`, `tasks.create`, `tasks.retry`, or `tasks.cancel` (`delegatedSurfaceOwnerToolNames`), whatever its grant, even an unrestricted (`nil`) or pattern one; a call fails with `toolNotAllowed` at the `coreCoordinationGrant` dispatch step, before the borrowed dispatch can answer. A child with no task also gets no `tasks.list`, `tasks.get`, or `tasks.update`, and its system prompt carries no *Task workflow policy*. The filter lives in `DirectToolExecutor+Descriptors.swift` and `DirectToolExecutor+Execution.swift`, not in `SubAgentToolGrant`; a root session is unchanged. A delegated executor does not have the `sessions.*` tools either (see [Session Tools](#session-tools)). `createAgents` also registers the `<agent id>_session` session of a child with no task in `SessionTaskOrchestrator` (`registerDelegatedSession`; in memory only, never in a checkpoint) from creation until close, interrupt, cancellation, or shutdown (not failure, since the backend can be reactivated), and `requireRootAccess` and the task operations refuse every task-graph or task-lifecycle mutation from it with `permissionDenied`, so it cannot open a private task graph; the orchestrator resolves no task graph for that session (it is not mapped to its root session), and its executor offers it no `tasks.*` tool anyway. |
+| `Sources/ZenCODERuntime/Runtime/Sessions` | Neutral session state and persistence, including the authoritative task DAG, attempt fencing, execution scopes, atomic task-graph checkpoints, startup enumeration/recovery, the session checkpoint tree (`SessionCheckpointTree`), and the lookups of the saved sessions by session id (`TerminalSessionStore.savedSessionFiles(in:)`, `savedSession(sessionID:workingDirectory:preferringAutosaveChannel:)`, `autosavedSessionFiles(sessionID:autosaveChannel:)`, `autosavedSessionFiles(autosaveChannel:workingDirectory:)`, `deleteSavedSessionFile(_:)` in `TerminalSessionStore+Lookup.swift`: they decode only a header of each file, `TerminalSavedSessionHeader`, skip hidden and temporary files and every file that cannot be read, and rename or migrate nothing; ACP restores, lists, and deletes its saved sessions through them, since a client knows a session only by its id). Workflow-sourced graphs require sub-agent execution attempts, while coordinator tool grants remain independent of that lifecycle constraint. The orchestrator also keeps, in memory and never in a checkpoint, the registrations of delegated sessions: a session with no task can mutate no graph, and the root session owns its task graph. `resumeTaskGraph(_:workingDirectory:)` and `adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` need root access, for the source checkpoint as well when it differs from the target: a delegated session is refused with `permissionDenied`. Each registration refuses a session that already holds a role it cannot share: another delegated registration, an execution scope, or task-graph state of its own. Startup recovery is graph-specific and moves the graph into the session that is running (`SessionTaskOrchestrator.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)`, in `SessionTaskOrchestrator+ResumeAdoption.swift`): the orchestrator restores the owning session, which interrupts its persisted active attempts and blocks their tasks, activates exactly the operator-selected graph in the current session, which keeps its id, archives that session's other active graphs, and writes the graph as the current one into the current session's checkpoint first; only then does it remove the graph from the old checkpoint, deleted when nothing resumable remains while its other graphs stay. If that second write fails the graph is still resumed and at worst offered again at the next startup, never lost. The move works before the runtime session exists (the terminal, whose session creation finds the adopted graph, so `currentGraphID` is persisted before backend creation) and after it (Telegram, ACP, the app); a graph that already belongs to the session is resumed in place (`resumeTaskGraph(_:workingDirectory:)`). A negative validation persists `failed`; `tasks.retry` returns the task to `pending`, and retrying a failed attempt always claims a fresh workflow attempt through a new `agent.create(taskID:)` rather than resuming the prior agent. Separately, once a task-bound attempt completes, the agent may optionally remain in a runtime-only, non-persisted `.standby` state for conversational follow-up turns over direct messages that do not mutate the task graph; standby is bounded by a turn budget and an idle timeout, and is released when the graph becomes terminal, when a newer attempt supersedes it, or when the budget/timeout is exhausted. Standby turns are never task attempts, never reopen the completed attempt, and never change `task.activeAttemptID`. `AgentCoreSessionRunner` owns one orchestrator and injects it into every backend; its internal `AgentCoreBackendManager`, `AgentCoreSessionSnapshotStore`, and `AgentCoreAuthorizationRouter` isolate backend generations, session snapshot incarnations, and authorization lifecycle without changing the runner facade. The runner declaration itself keeps only actor state, initializers, local-exec access mode, session creation/options, and skill selection, with domain companions (`+PromptTurn`, `+SessionLifecycle`, `+SharedChat`, `+SnapshotAuthorization`, `+MCP`, `+Tasks`, `+SavedSessions`) implementing prompt-turn execution, session/backend lifecycle, shared-chat turns, snapshot/authorization routing, MCP wiring, task-graph projection, and saved-session persistence for the same actor. Direct task tools are stateless adapters and TUI/ACP code only projects or requests orchestrator-owned snapshot restoration. |
 | `Sources/ZenCODERuntime/Telegram` | Telegram remote-control runtime: Bot API transport, long-polling, pairing, channel state, voice-attachment download, tool-call permission brokering, safe tool-call presentation, and the ordered per-turn progress reporter (responses, reasoning blocks, tool activity, task-graph card, and sub-agent status; `TerminalTelegramTurnActivity` shapes the texts of the reasoning, activity, and status messages). `TerminalTelegramControlService` retains lifecycle and ingress coordination; pairing, wire effects, attachments, and the command registry are separated into dedicated runtime files. It depends only on `Foundation`/`FoundationNetworking`, `ToolCore`, and neutral runtime contracts (`Agent` settings, `Agent` tool-authorization requests, `ToolCallPresentation`, voice input); it must not depend on terminal presentation types. `TelegramChannel` (`Chat/Channels/Telegram`) is the only adapter that binds this runtime to a chat session, as the Telegram channel of a slot of the `ChatSessionHost`; the TUI and ACP hand their slot to it and back through the host (`TUI/Chat/Telegram/TerminalChat+Telegram.swift`, `ACP/Telegram/ZenCODEACPBridge+TelegramCommand.swift`); `zen --telegram` (`Runtime/Launcher/ZenCODETelegramRunner.swift`, with its process handling and log in `Runtime/Launcher/ZenCODETelegramProcess.swift`) opens a `.telegram` slot that it hands to the `TelegramChannel` at startup and never takes back. |
 | `Sources/ZenCODECore/ACP` | ACP protocol adaptation only: JSON-RPC routing, parsing, lifecycle, and event encoding. Tool-call updates are wire-normalized here: the ACP `kind` of a call is what the call does, as ACP v1 names it, the same for every client (`ACPToolKind`, the one rule shared by the `tool_call` and its completion: `edit`, `delete`, or `move` for a change of project files that names their locations, `read`, `search`, `execute`, or `fetch` from the presentation the tool declares, and `other` for everything else; Xcode draws a label of its own for every kind other than `other` and ignores the title, which is accepted to follow the standard), and `locations` are absolute paths resolved against the session workspace rather than the agent process directory. Each execution of a sub-agent is one `tool_call` updated in place until its final state, with its tools, comments, shared-chat messages, and answer (`Updates/ACPSubAgentRowPresentation.swift`, `ACPSubAgentActivity.swift`, and `ACPSubAgentObserver.swift`); only its calls that change files or ask a permission have a row of their own. `ACP/Telegram` holds `ACPSessionChannelHooks`, the composition and the environment of the turns the Telegram channel runs on an ACP slot, the collection of the attach notices for the reply to `/telegram on`, and the `/telegram` command itself (`ZenCODEACPBridge+TelegramCommand.swift`). The history replay of ACP v1's `session/load` (`replaySessionHistory`; its `session/resume` replays nothing, while v2's replays on request, see [ACP protocol versions](#acp-protocol-versions)) renders the log entries rebuilt from the runtime history (`ChatTurnEntry.kinds(fromTranscript:)`), each prompt as the operator typed it. A `session/prompt` turn runs in phases (prepare, route, execute, settle; `Routing/ZenCODEACPBridge+Prompt.swift` and `+PromptExecution.swift`), each of its exits that answers a stop reason publishes the turn's final task-graph plan and writes the reply before releasing the reservation, an `@name` at the start of a prompt addresses the live chat and never changes the agent of the session, which is the one it was opened with (`Routing/ZenCODEACPBridge+AgentProfiles.swift`), and `/skills` is answered off the model (`Routing/ZenCODEACPBridge+SkillsCommand.swift`): a bare line answers the numbered installed catalog with the selected rows ticked and the shared usage line, since an ACP slot's interaction host offers consent only and the terminal's menu is not available, every line with arguments runs the shared command (`all`, `none`, a name, a number, `install`, `uninstall`), the selection it applies is what the following turns run (`effectiveAgentSkills(sessionID:selectedAgent:)`, which is also what the ACP slot's Telegram channel applies), and it is written into the saved session and adopted by `session/load` when it is not the one the agent declares, the attachments of a prompt are typed by the `mimeType` or name they declare and are read off the actor, bounded in size, and confined to the session workspace and the system temporary directories (`Routing/ZenCODEACPBridge+Attachments.swift`), a lifecycle request fenced by a `session/close` answers `-32602` while a `shutdown` stays silent, and the id a `session/load`/`session/resume` opens is claimed before its first suspension (`sessionRestores`, `Coordinator/ZenCODEACPBridge.swift`) so two restores of one id never open two incarnations; `session/new` and the restore of a session that is not live share the opening of the new incarnation, the install of its MCP servers (`installACPProvidedMCPServers`, `Lifecycle/ZenCODEACPBridge+SessionMCPServers.swift`: a server whose normalized id, `DirectMCPToolRuntime.externalServerID(for:)`, is that of a feature loaded in the injected `SwiftFeatureRuntime` is not installed, whatever the session's own tool grant selects, because the feature is the integration's only connection; the session is granted that feature's tool names instead, exactly those a profile selecting `feature:<id>` gets from `TerminalToolSelectionCatalog`, computed on the statuses of that runtime and added where the descriptors of the installed servers are, in `sessionBaseAllowedToolNames`; a server with no loaded feature of its id is installed, and the comparison is by id only, with no integration named in the core), and the cleanup of both on failure (`withNewIncarnation`, `Lifecycle/ZenCODEACPBridge+Lifecycle.swift`). The bridge saves each session as a saved session of its project at the end of every turn, under a project-wide save lock and checking that the name is still its own, restores it in `session/load` and `session/resume` of a session that is not live, and deletes it in `session/delete` (`Lifecycle/ZenCODEACPBridge+SessionPersistence.swift`), and lists the saved sessions in `session/list` (`Lifecycle/ZenCODEACPBridge+SessionList.swift`), through `TerminalSessionStore` in `Runtime/Sessions`. |
-| `Sources/ZenCODERuntime/Chat` | Channel-neutral chat-session layer consumed by `TUI`, ACP, the headless runner and the Telegram runner in `Runtime/Launcher`, and a host app through its public API (see [Embedding ZenCODECore in a Host App](embedding.md)); the headless runner composes its session configuration and prompt skills from a controller and does not instantiate `TerminalChat`. The layer contains no terminal, ACP, or JSONL types: the layout helpers that `Chat/Channels/Telegram` reads live with the runtime in `Presentation/Terminal` (see the note on the Telegram channel in the `Sources/ZenCODECore/TUI` row). `ChatSessionController` (one per session, isolated to the `ChatSessionActor` global actor) runs the turn pipeline: the purpose-specific coordinator tools from the single `ChatTurnPurpose` table, `/plan` finalization and `/goal` continuation, the bounded session transcript, file-change tracking (`TurnFileChangeCoordinator`, `SessionFileArtifactHistory`), and the mapping of runtime events onto a `ChatSessionPresenter`, which a channel may bind to one request (ACP prompts). `ChatSessionStateStore` keeps the transient command state and the turn fence under one lock, so a channel in another isolation domain can check its own fences and update that state in one synchronous step, and `cancelActiveTurn` fences a turn that is still unwinding. The controller also owns the session operations (`ChatSessionController+Sessions.swift`: new, save, save under a name, list, delete, compact, and the save of the DS4 engine checkpoint; `+SessionRestore.swift`: load, restore from a checkpoint, and the restore of the DS4 engine checkpoint) and the selections (`+ModelSelection.swift`: initial model and model; `+ThinkingSelection.swift`: thinking level; `+AgentSelection.swift`: agent and the project's agents; `+ToolSelection.swift`: tools; `+SkillSelection.swift`: skills with install and uninstall; `+SessionRecreation.swift`: the runtime session recreated for the selection; `+WorkspaceAccess.swift`: the workspace-folder access request that follows an agent or tool selection; `+Selection.swift` keeps the session state and the steps that apply the selection to the runtime session), and composes the session configuration and system prompt from them (`+Composition.swift`). `+RealtimeVoice.swift` attaches the live voice link of a live model and presents its voice turns as chat turns, with their transcript, artifacts, file-change summary and plan progress (see *Live voice* under the Compatibility Contract). The startup offer of the task graphs that earlier sessions left incomplete is one shared flow, `ChatSessionController.offerResumableTaskGraphs(choiceHost:)` (`+ResumeTaskGraph.swift`), used by the terminal, Telegram, ACP (with a session-scoped `elicitation/create` form only when the client advertises `elicitation.form`), and the macOS app: it lists the resumable graphs of the project without those of its own session and of the sessions another slot of the host runs (`ChatSessionHost.liveSessionIDs()`), asks for the resume, the deletion, or a fresh start through the `ChatInteractionHost` menus, moves the chosen graph into the controller's session with `ChatSessionManagementRuntime.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` (the session keeps its id), and returns its notices for the channel to present when it is ready (`presentSessionNotices(_:)`). A channel without a multiple-choice menu deletes every listed graph. A channel gives it a `ChatSessionEnvironment`, the immutable launch facts read once from `AgentConfiguration` (hosted models and agent profiles, explicit and launch model, launch agent, tool-round and output limits, app mode, initial skills, feature runtime), so Chat never reads environment variables, the current directory, or the terminal. The operations run on `ChatSessionManagementRuntime`, the wider runtime contract that `AgentCoreSessionRunner` implements (session create, restore, reset, rebuild, and compaction, model preload, live voice attachment, prompt-skill selection, DS4 checkpoints, task graphs, tool descriptors) next to the turn-only `ChatSessionRuntime`. A `choose…` operation asks the host for a menu and, without the matching capability, returns the non-interactive output of its command instead; a `select…` operation applies a choice. Results reach the channel as `ChatSessionNotice` values, through `ChatSessionPresenter.presentSessionNotice` as they happen or in the `ChatSelectionOutcome` and `ChatSessionOperationOutcome` that an operation returns, and `ChatSessionNoticeText` is the exact text the terminal writes for each; the selection and the saved-session link (`ChatSessionState`) are mirrored to the channel through `presentSessionStateChanged`. A channel's own steps between the runtime steps of an operation (status bar, panel suggestions, response-language lock) and the response-language section of its prompt go through the weakly held `ChatSessionChannelHooks`, whose steps of a session replacement and of a compaction are one `incarnationDidChange(reason:)` with a `ChatIncarnationChange`. `ChatModelCatalog` (`Chat/Models`) lists, searches, and validates the models, resolves the thinking level and the default model, and saves a choice as the global default unless the channel supplies `hostedModels`; the terminal and ACP share it, while ACP keeps its epochs, fences, reconfiguration with rollback, and prompt composition. `ChatInteractionHost` declares `ChatChannelCapabilities` (tool consent, serial consent dialogs, single choice, multiple choice, focused multiple choice, text input, live file artifacts, external open, attachment picker, client-owned approvals); its public additions are source-compatible, each with a default: `chooseManyWithFocus(…)` (default `nil`, returning a `ChatFocusedChoice` with the ticked items and the confirmed one), `requestWorkspaceAccess(_:)` (default grants, taking a `ChatWorkspaceAccessRequest`), `openExternal(_:)` (default throws, taking a `ChatOpenTarget`), `pickAttachment(startingAt:)` (default `nil`), `pickAttachments(startingAt:)` (default: the single file of `pickAttachment(startingAt:)`), and `ChatChoiceItem.group` and `isCurrent`. The terminal host declares menus, text input, external open, and the attachment picker only when stdin or `/dev/tty` is an interactive terminal, and the headless host offers nothing. `ChatToolConsentAuthorizer` is the single consent policy behind `LocalExecPermissionAuthorizer` and `ACPPermissionBroker`, and refuses gated tools with a diagnostic when the host offers no consent. The controller also resolves and runs the shared slash commands (`Chat/Commands`: `ChatCommandRegistry`, `ChatCommandFence`, `ChatPlanningCommandPolicy`; `handleCommandLine(_:context:)`) and owns the task-graph observer and the sub-agent refresh that publish the semantic overviews of `Chat/Contracts/ChatOverviewState.swift`; `Chat/Queue` holds the bounded prompt queue (`ChatPromptQueue`). `Chat/Channels/Telegram` holds the Telegram channel (`TelegramChannel`, its `TelegramChannelPresenter`, and `TelegramChannelRegistry`), which the slot owns and which implements the generic single and multiple choice menus of `ChatInteractionHost` as inline buttons, so the controller's menus show in the linked chat instead of answering with the non-interactive output of their command; the controller presents through the slot's `ChatSlotPresenter` and the observers (`ChatSessionObserver`, through the internal `ChatObservedPresenter` of `Chat/Contracts`). `Chat/Contracts/SharedChatMentionParser.swift` parses and sanitizes live `@mentions` for every channel, with the wording of its refusals in `SharedChatMentionParser+Messages.swift` (as `ChatSessionNoticeText+Channels.swift` holds the `/telegram` and prompt-queue texts that Telegram, the terminal, and the app show alike, each adding its own line ending), and `Chat/Contracts/SharedChatMessageLabel.swift` builds the route label of a live message for every channel that shows one (the terminal reader and the macOS app; the terminal's `sharedChatIncomingCardRoute` forwards to it). `Chat/Runtime` holds `ChatSessionRuntimeFactory`, which builds the session runner (`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:)`): the backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `Chat/Host` holds the session host, the container of the chat sessions of one process (see *The session host* under the Compatibility Contract): `ChatSessionHost`, the slots a channel opens (`ChatSlotDescriptor`, `ChatSlotIdentity`, `ChatSlotInteraction`, `ChatSlotID`), the incarnations they run (`ChatSessionIncarnation`, with their epochs), the prompt reservation (`ChatPromptReservation`, `ChatSessionOperationState`), the shell snapshot of the host (`ChatShellSnapshot`, `ChatShellTelegramState`, `ChatSessionHost+Shell.swift`), the Telegram router and dispatcher shared per host, and the sleep assertion; the task graphs stay with the runner's orchestrator. `Chat/State` holds the observable session state: `ChatSessionStateReducer`, a presenter that builds a `ChatSessionSnapshot` from one ordered log per session, and `ChatPendingRequestHost`, a host that publishes the operator interactions in that snapshot until the client resolves them (see the transient rule above), and that implements `pickAttachments(startingAt:)` by publishing `ChatPendingRequest.Kind.pickAttachments(startingAt:)`, resolved with `Answer.attachments(_:)`. The public API of the layer follows the semver rule of the Compatibility Contract; `ChatCommandFence`, `ChatPlanningCommandPolicy`, `ChatSessionStateStore`, and `ChatCommandState` are internal. Channels keep their transport, the rendering of the overviews, their own commands (the terminal's `/telegram`, `/voice`, `/feature`, `/cron`, `/exit`, and `/tools logs`, and ACP's `/telegram`), the handover of their slot to Telegram and back, voice, and the steps only they have (the terminal's status bar). |
-| `Sources/ZenCODECore/TUI` | Terminal-only state, input, rendering, and presentation. `TerminalChatRenderCoordinator` is the sole actor owner of stateful chat writes and streaming formatter/cursor state; the coordinator declaration itself keeps only actor state, initializers, and cursor topology, while cohesive implementation units live in same-domain extension files (streaming and write coalescing, transcript messages, tool-block lifecycle and row ownership, the live tool-call preview, overview arbitration, diagnostics/snapshot barriers, and low-level channel output). Its actor-confined overview arbitration, tool-block accounting, and per-channel/pending-write value state live in `TerminalChatRenderState` value types, while stateless text normalization lives in `TerminalChatTextFormatting`, `TerminalTranscriptRendering` and `TerminalTranscriptTextBlock` (`Chat/Presentation`) are the one rendering of the blocks of a transcript (the prompt band and the rule between turns, the `💬` mark and the Markdown of a response, the title, Markdown, and style of a reasoning block), shared by the coordinator, live and when it replays a restored session, and by the `/subagent` detail, which differ only in their `TerminalTranscriptSurface` (the scrollback or a panel of a given width; tool calls share `TerminalChat.toolPresentationRows`), `TerminalMarkdownStreamFormatter` owns incremental Markdown state, `TerminalToolCallPreviewFormatter` is the pure state machine that draws a file write or edit while its tool call streams (rows written as they arrive and repainted in color with a carriage return and the same cells, never with an erase sequence), and `TerminalWidth` centralizes cached terminal-width probes, on which `TerminalTextMetrics` builds the text and geometry measures (display width, physical rows, terminal columns); both live in `ZenCODERuntime` (`Presentation/Terminal`). Several pure helpers have moved out of the extensions of `TerminalChat` into namespace enums: `ToolArgumentReader`, `ToolLanguageHint` (with the public `TerminalChat.codeLanguageHint(forPath:)` as forwarder), `ToolMutationClassifier` and `ToolSnippetRenderer` for the source rows of a tool call (`Chat/Presentation`), `TerminalSubAgentOverviewLayout` for the sub-agent overview, and `TerminalTaskGraphLayout` for the task-graph Markdown. The Telegram channel reads four functions of these enums (`TerminalSubAgentOverviewLayout.statusRows`, `partialResponses`, and `markdownResponses`, and `TerminalTaskGraphLayout.markdown`), so they live in `ZenCODERuntime`, under `Presentation/Terminal`, with the terminal-text primitives they build on (`TerminalANSIText`, `TerminalStyle`, `TerminalMarkdownPalette`, `TerminalWidth`, and `TerminalTextMetrics`): the declaration of `TerminalSubAgentOverviewLayout` with its inline rows, its activity line at the inline density, and its responses, whose types (`TerminalSubAgentPartialResponse` and `TerminalSubAgentMarkdownResponse`) the coordinator names `TerminalChatRenderCoordinator.SubAgentPartialResponse` and `SubAgentMarkdownResponse`. `TUI/Chat/Tools` extends the layout with the rest of the section (densities, row budget, elision, physical rows, the canonical tool rows, and the rendered thinking paragraph; `TerminalChat` keeps publication and refresh). They produce terminal-styled rows (ANSI, indentation); the ANSI is stripped downstream: the channel strips the task graph and the response headings with `TerminalANSIText` (`TelegramChannelPresenter+Overviews.swift`), and the Telegram runtime strips the status rows (`TerminalTelegramTurnActivity.singleLine`, in `Telegram/Presentation/TerminalTelegramTurnActivity.swift`). `TerminalStatusBar` separately owns status and input-panel rendering state. `TerminalChat` is one slot of a `ChatSessionHost` (`ChatSlotIdentity.terminal`, `publishesState: false`, `keepsSelectionOnNewSession: true`), opened in its `init` with its first session, and runs the controller of the slot's current incarnation (`chatSession`); it follows the slot through the host's incarnation observer when `/sessions new` or `/sessions load` replace the session, while the slot's Telegram channel follows the new controller by itself and its own per-session steps keep running in the channel hooks; the host is given by `ZenCODECommandLineRunner` or built over the runner the chat receives or creates, and ends the chat's session with `closeSession(in:)`. Shared runtime types must not be introduced here. Telegram runtime lives under `Telegram` and the channel of a slot under `Chat/Channels/Telegram`; in `TUI/Chat/Telegram`, `TerminalChat+Telegram.swift` holds the `/telegram` command, the notice sink, the status line, the dormant admission, the catch-up rendering, and the adoption of a turn still running from Telegram. |
+| `Sources/ZenCODERuntime/Chat` | Channel-neutral chat-session layer consumed by `TUI`, ACP, the headless runner and the Telegram runner in `Runtime/Launcher`, and a host app through its public API (see [Embedding ZenCODECore in a Host App](embedding.md)); the headless runner composes its session configuration and prompt skills from a controller and does not instantiate `TerminalChat`. The layer contains no terminal, ACP, or JSONL types: the layout helpers that `Chat/Channels/Telegram` reads live with the runtime in `Presentation/Terminal` (see the note on the Telegram channel in the `Sources/ZenCODECore/TUI` row). `ChatSessionController` (one per session, isolated to the `ChatSessionActor` global actor) runs the turn pipeline: the purpose-specific coordinator tools from the single `ChatTurnPurpose` table, `/plan` finalization and `/goal` continuation, the bounded session transcript, file-change tracking (`TurnFileChangeCoordinator`, `SessionFileArtifactHistory`), and the mapping of runtime events onto a `ChatSessionPresenter`, which a channel may bind to one request (ACP prompts). `ChatSessionStateStore` keeps the transient command state and the turn fence under one lock, so a channel in another isolation domain can check its own fences and update that state in one synchronous step, and `cancelActiveTurn` fences a turn that is still unwinding. The controller also owns the session operations (`ChatSessionController+Sessions.swift`: new, save, save under a name, list, delete, and compact; `+SessionRestore.swift`: load and restore from a checkpoint) and the selections (`+ModelSelection.swift`: initial model and model; `+ThinkingSelection.swift`: thinking level; `+AgentSelection.swift`: agent and the project's agents; `+ToolSelection.swift`: tools; `+SkillSelection.swift`: skills with install and uninstall; `+SessionRecreation.swift`: the runtime session recreated for the selection; `+WorkspaceAccess.swift`: the workspace-folder access request that follows an agent or tool selection; `+Selection.swift` keeps the session state and the steps that apply the selection to the runtime session), and composes the session configuration and system prompt from them (`+Composition.swift`). `+RealtimeVoice.swift` attaches the live voice link of a live model and presents its voice turns as chat turns, with their transcript, artifacts, file-change summary and plan progress (see *Live voice* under the Compatibility Contract). The startup offer of the task graphs that earlier sessions left incomplete is one shared flow, `ChatSessionController.offerResumableTaskGraphs(choiceHost:)` (`+ResumeTaskGraph.swift`), used by the terminal, Telegram, ACP (with a session-scoped `elicitation/create` form only when the client advertises `elicitation.form`), and the macOS app: it lists the resumable graphs of the project without those of its own session and of the sessions another slot of the host runs (`ChatSessionHost.liveSessionIDs()`), asks for the resume, the deletion, or a fresh start through the `ChatInteractionHost` menus, moves the chosen graph into the controller's session with `ChatSessionManagementRuntime.adoptResumableTaskGraph(_:intoSessionID:workingDirectory:)` (the session keeps its id), and returns its notices for the channel to present when it is ready (`presentSessionNotices(_:)`). A channel without a multiple-choice menu deletes every listed graph. A channel gives it a `ChatSessionEnvironment`, the immutable launch facts read once from `AgentConfiguration` (hosted models and agent profiles, explicit and launch model, launch agent, tool-round and output limits, app mode, initial skills, feature runtime), so Chat never reads environment variables, the current directory, or the terminal. The operations run on `ChatSessionManagementRuntime`, the wider runtime contract that `AgentCoreSessionRunner` implements (session create, restore, reset, rebuild, and compaction, model preload, live voice attachment, prompt-skill selection, task graphs, tool descriptors) next to the turn-only `ChatSessionRuntime`. A `choose…` operation asks the host for a menu and, without the matching capability, returns the non-interactive output of its command instead; a `select…` operation applies a choice. Results reach the channel as `ChatSessionNotice` values, through `ChatSessionPresenter.presentSessionNotice` as they happen or in the `ChatSelectionOutcome` and `ChatSessionOperationOutcome` that an operation returns, and `ChatSessionNoticeText` is the exact text the terminal writes for each; the selection and the saved-session link (`ChatSessionState`) are mirrored to the channel through `presentSessionStateChanged`. A channel's own steps between the runtime steps of an operation (status bar, panel suggestions, response-language lock) and the response-language section of its prompt go through the weakly held `ChatSessionChannelHooks`, whose steps of a session replacement and of a compaction are one `incarnationDidChange(reason:)` with a `ChatIncarnationChange`. `ChatModelCatalog` (`Chat/Models`) lists, searches, and validates the models, resolves the thinking level and the default model, and saves a choice as the global default unless the channel supplies `hostedModels`; the terminal and ACP share it, while ACP keeps its epochs, fences, reconfiguration with rollback, and prompt composition. `ChatInteractionHost` declares `ChatChannelCapabilities` (tool consent, serial consent dialogs, single choice, multiple choice, focused multiple choice, text input, live file artifacts, external open, attachment picker, client-owned approvals); its public additions are source-compatible, each with a default: `chooseManyWithFocus(…)` (default `nil`, returning a `ChatFocusedChoice` with the ticked items and the confirmed one), `requestWorkspaceAccess(_:)` (default grants, taking a `ChatWorkspaceAccessRequest`), `openExternal(_:)` (default throws, taking a `ChatOpenTarget`), `pickAttachment(startingAt:)` (default `nil`), `pickAttachments(startingAt:)` (default: the single file of `pickAttachment(startingAt:)`), and `ChatChoiceItem.group` and `isCurrent`. The terminal host declares menus, text input, external open, and the attachment picker only when stdin or `/dev/tty` is an interactive terminal, and the headless host offers nothing. `ChatToolConsentAuthorizer` is the single consent policy behind `LocalExecPermissionAuthorizer` and `ACPPermissionBroker`, and refuses gated tools with a diagnostic when the host offers no consent. The controller also resolves and runs the shared slash commands (`Chat/Commands`: `ChatCommandRegistry`, `ChatCommandFence`, `ChatPlanningCommandPolicy`; `handleCommandLine(_:context:)`) and owns the task-graph observer and the sub-agent refresh that publish the semantic overviews of `Chat/Contracts/ChatOverviewState.swift`; `Chat/Queue` holds the bounded prompt queue (`ChatPromptQueue`). `Chat/SessionTools` holds what the hosts of the `sessions.*` tools share (see [Session Tools](#session-tools)). `Chat/Channels/Telegram` holds the Telegram channel (`TelegramChannel`, its `TelegramChannelPresenter`, and `TelegramChannelRegistry`), which the slot owns and which implements the generic single and multiple choice menus of `ChatInteractionHost` as inline buttons, one menu at a time and the others in order, so the controller's menus show in the linked chat instead of answering with the non-interactive output of their command; the controller presents through the slot's `ChatSlotPresenter` and the observers (`ChatSessionObserver`, through the internal `ChatObservedPresenter` of `Chat/Contracts`). `Chat/Contracts/SharedChatMentionParser.swift` parses and sanitizes live `@mentions` for every channel, with the wording of its refusals in `SharedChatMentionParser+Messages.swift` (as `ChatSessionNoticeText+Channels.swift` holds the `/telegram` and prompt-queue texts that Telegram, the terminal, and the app show alike, each adding its own line ending), and `Chat/Contracts/SharedChatMessageLabel.swift` builds the route label of a live message for every channel that shows one (the terminal reader and the macOS app; the terminal's `sharedChatIncomingCardRoute` forwards to it). `Chat/Runtime` holds `ChatSessionRuntimeFactory`, which builds the session runner (`makeSessionRunner(toolAuthorizationHandler:featureRuntime:mcpRuntime:backendFactory:sessionToolHost:)`): the backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `Chat/Host` holds the session host, the container of the chat sessions of one process (see *The session host* under the Compatibility Contract): `ChatSessionHost`, the slots a channel opens (`ChatSlotDescriptor`, `ChatSlotIdentity`, `ChatSlotInteraction`, `ChatSlotID`), the incarnations they run (`ChatSessionIncarnation`, with their epochs), the prompt reservation (`ChatPromptReservation`, `ChatSessionOperationState`), the shell snapshot of the host (`ChatShellSnapshot`, `ChatShellTelegramState`, `ChatSessionHost+Shell.swift`), the Telegram router and dispatcher shared per host, and the sleep assertion; the task graphs stay with the runner's orchestrator. `Chat/State` holds the observable session state: `ChatSessionStateReducer`, a presenter that builds a `ChatSessionSnapshot` from one ordered log per session, and `ChatPendingRequestHost`, a host that publishes the operator interactions in that snapshot until the client resolves them (see the transient rule above), and that implements `pickAttachments(startingAt:)` by publishing `ChatPendingRequest.Kind.pickAttachments(startingAt:)`, resolved with `Answer.attachments(_:)`. The public API of the layer follows the semver rule of the Compatibility Contract; `ChatCommandFence`, `ChatPlanningCommandPolicy`, `ChatSessionStateStore`, and `ChatCommandState` are internal. Channels keep their transport, the rendering of the overviews, their own commands (the terminal's `/telegram`, `/voice`, `/feature`, `/cron`, `/exit`, and `/tools logs`, and ACP's `/telegram`), the handover of their slot to Telegram and back, voice, and the steps only they have (the terminal's status bar). |
+| `Sources/ZenCODECore/TUI` | Terminal-only state, input, rendering, and presentation. `TerminalChatRenderCoordinator` is the sole actor owner of stateful chat writes and streaming formatter/cursor state; the coordinator declaration itself keeps only actor state, initializers, and cursor topology, while cohesive implementation units live in same-domain extension files (streaming and write coalescing, transcript messages, tool-block lifecycle and row ownership, overview arbitration, diagnostics/snapshot barriers, and low-level channel output). Its actor-confined overview arbitration, tool-block accounting, and per-channel/pending-write value state live in `TerminalChatRenderState` value types, while stateless text normalization lives in `TerminalChatTextFormatting`, `TerminalTranscriptRendering` and `TerminalTranscriptTextBlock` (`Chat/Presentation`) are the one rendering of the blocks of a transcript (the prompt band and the rule between turns, the `💬` mark and the Markdown of a response, the title, Markdown, and style of a reasoning block), shared by the coordinator, live and when it replays a restored session, and by the `/subagent` detail, which differ only in their `TerminalTranscriptSurface` (the scrollback or a panel of a given width; tool calls share `TerminalChat.toolPresentationRows`), `TerminalMarkdownStreamFormatter` owns incremental Markdown state, and `TerminalWidth` centralizes cached terminal-width probes, on which `TerminalTextMetrics` builds the text and geometry measures (display width, physical rows, terminal columns); both live in `ZenCODERuntime` (`Presentation/Terminal`). Several pure helpers have moved out of the extensions of `TerminalChat` into namespace enums: `ToolArgumentReader`, `ToolLanguageHint` (with the public `TerminalChat.codeLanguageHint(forPath:)` as forwarder), `ToolMutationClassifier` and `ToolSnippetRenderer` for the source rows of a tool call (`Chat/Presentation`), `TerminalSubAgentOverviewLayout` for the sub-agent overview, and `TerminalTaskGraphLayout` for the task-graph Markdown. The Telegram channel reads four functions of these enums (`TerminalSubAgentOverviewLayout.statusRows`, `partialResponses`, and `markdownResponses`, and `TerminalTaskGraphLayout.markdown`), so they live in `ZenCODERuntime`, under `Presentation/Terminal`, with the terminal-text primitives they build on (`TerminalANSIText`, `TerminalStyle`, `TerminalMarkdownPalette`, `TerminalWidth`, and `TerminalTextMetrics`): the declaration of `TerminalSubAgentOverviewLayout` with its inline rows, its activity line at the inline density, and its responses, whose types (`TerminalSubAgentPartialResponse` and `TerminalSubAgentMarkdownResponse`) the coordinator names `TerminalChatRenderCoordinator.SubAgentPartialResponse` and `SubAgentMarkdownResponse`. `TUI/Chat/Tools` extends the layout with the rest of the section (densities, row budget, elision, physical rows, the canonical tool rows, and the rendered thinking paragraph; `TerminalChat` keeps publication and refresh). They produce terminal-styled rows (ANSI, indentation); the ANSI is stripped downstream: the channel strips the task graph and the response headings with `TerminalANSIText` (`TelegramChannelPresenter+Overviews.swift`), and the Telegram runtime strips the status rows (`TerminalTelegramTurnActivity.singleLine`, in `Telegram/Presentation/TerminalTelegramTurnActivity.swift`). `TerminalStatusBar` separately owns status and input-panel rendering state. `TerminalChat` is one slot of a `ChatSessionHost` (`ChatSlotIdentity.terminal`, `keepsSelectionOnNewSession: true`, and `publishesState` and `mirrorsRequests` only with `--session-link`; `TUI/Chat/SessionLink` then serves the calls of the linked `zen`, while without it `TUI/Chat/SessionTools` hosts the `sessions.*` tools of the interactive chat and `TUI/SessionTabs` opens their tabs, see [Session Tools](#session-tools)), opened in its `init` with its first session, and runs the controller of the slot's current incarnation (`chatSession`); it follows the slot through the host's incarnation observer when `/sessions new` or `/sessions load` replace the session, while the slot's Telegram channel follows the new controller by itself and its own per-session steps keep running in the channel hooks; the host is given by `ZenCODECommandLineRunner` or built over the runner the chat receives or creates, and ends the chat's session with `closeSession(in:)`. Shared runtime types must not be introduced here. Telegram runtime lives under `Telegram` and the channel of a slot under `Chat/Channels/Telegram`; in `TUI/Chat/Telegram`, `TerminalChat+Telegram.swift` holds the `/telegram` command, the notice sink, the status line, the dormant admission, the catch-up rendering, and the adoption of a turn still running from Telegram. |
 | `Sources/zen` | The executable composition root, command-line dispatch (`--setup` among the options, which runs the interactive setup and exits), the startup configuration gate that stops every mode except ACP when the configuration is missing or invalid, optional-feature installer CLI, and, on macOS only, the `--ui` launcher of the macOS app: `ZenCODEMain` validates the forwarded options with `ZenAppLaunchCommand` (runtime, `Support/App`), stops with the not-configured message when ZenCODE is not configured, and lets `ZenAppLaunchCommand.run` build, install, and open the app, so that the terminal returns at once. The backend is chosen in one place of the runtime, `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are composition roots that inject it; no other layer of `ZenCODERuntime` or `ZenCODECore` chooses a backend. `ZenCODEMain` passes it to `ZenCODECommandLineRunner.main(arguments:backendFactory:)`. `ZenCODEMain` handles `zen --setup` itself, through `ZenCODESetupCommand.run()` (Core, `Setup/ZenCODESetupCommand.swift`), before it reaches the command-line runner; no setup handler exists, and a chat never rebuilds its configuration or its TUI around a setup. |
-| `Tests` | Root-package unit targets: `ToolCoreTests`, `FeatureKitTests`, `FeatureMCPBridgeKitTests`, `LocalToolsSupportTests`, and `ZenCODECoreTests`, which depends on both `ZenCODECore` and `ZenCODERuntime` and adds `@testable import ZenCODERuntime` where a file uses runtime internals. `ZenCODECoreTests` keeps only the core suites: the memory engine and its persistence (`Memory/Engine`) and the journal timestamps (`Memory`), the memory facade, persisted-format and session-store contracts (`Storage`), ACP compatibility and wire formats (`ACP`), the task-graph orchestrator, sub-agents and provider accounts (`Runtime`), provider streams (`Remote`), permissions and file boundaries (`Tools`), file undo (`FileChanges`), invalid manifests and cleanup (`Setup`), bundled-feature catalog parity and feature consent (`Features`), and the public Chat API and consent (`Chat`). `Sources/ZenCRON`, `Sources/Features/ConfluenceTools` and `Sources/Features/MacosTools` have package-local tests; `Sources/ZenApp` and the remaining features have no test target. |
+| `Tests` | Root-package unit targets: `ToolCoreTests`, `FeatureKitTests`, `FeatureMCPBridgeKitTests`, `LocalToolsSupportTests`, and `ZenCODECoreTests`, which depends on both `ZenCODECore` and `ZenCODERuntime` and adds `@testable import ZenCODERuntime` where a file uses runtime internals. `ZenCODECoreTests` keeps only the core suites: the memory engine and its persistence (`Memory/Engine`) and the journal timestamps (`Memory`), the memory facade, persisted-format and session-store contracts (`Storage`), ACP compatibility and wire formats (`ACP`), the task-graph orchestrator, sub-agents and provider accounts (`Runtime`), provider streams (`Remote`), permissions and file boundaries (`Tools`), file undo (`FileChanges`), invalid manifests and cleanup (`Setup`), bundled-feature catalog parity and feature consent (`Features`), and the public Chat API and consent (`Chat`). `Sources/Features/ConfluenceTools` and `Sources/Features/MacosTools` have package-local tests; `Sources/ZenApp` and the remaining features have no test target. |
 
 The former public `ZenCODESetup` module is intentionally folded into
 `ZenCODECore`; repository consumers import `ZenCODECore` for setup APIs.
@@ -2815,8 +2837,6 @@ Sources/ZenCODERuntime/
 │       └── Coordinator/SessionRunner/  # AgentCoreSessionRunner and its domain companions
 ├── Features/                 # Optional-feature catalog, management, runtime, and scaffold
 │   └── Catalog/ Management/ Runtime/ Scaffold/
-├── Local/
-│   └── DS4/                  # The in-process DS4 engine: library, generation, and tools
 ├── Models/                   # Public DTOs such as MemoryEntry, plus Thinking/
 ├── Presentation/             # Styling-free presentation policy shared by every channel
 │   └── Terminal/             # Terminal-text primitives, task-graph and sub-agent overview layouts
@@ -2824,7 +2844,7 @@ Sources/ZenCODERuntime/
 │   └── Realtime/             # Live provider client: model registry, dialects, connection, and the voice attachment
 ├── Runtime/                  # Configuration/, IO/, Sessions/ (Launcher/ is in ZenCODECore)
 ├── Support/                  # Cross-cutting helpers split by concern
-│   └── Compatibility/ Diagnostics/ Prompting/ Process/ Storage/
+│   └── App/ Compatibility/ Diagnostics/ Prompting/ Process/ Scheduling/ Secrets/ Storage/
 ├── Telegram/
 │   ├── Transport/            # Bot API, multipart encoding, and rate governance
 │   ├── Routing/              # Dispatcher, mailbox, leases, routes, and update offsets
@@ -2848,7 +2868,7 @@ Sources/ZenCODECore/
 │   └── Rendering/            # Markdown/, CodeBlocks/, StatusBar/
 └── Setup/
     ├── Profiles/             # Agent instructions, bindings, and tool/skill selection
-    ├── Models/               # Providers, catalogs, model selection, and DS4 setup
+    ├── Models/               # Providers, catalogs, and model selection
     ├── Interaction/          # Menus, prompts, and response language
     ├── Integrations/         # Features, memory embeddings, and Telegram setup with the Linux voice-message files
     └── Maintenance/          # Data management and configuration reset
@@ -2869,8 +2889,8 @@ Tests/ZenCODECoreTests/
 ```
 
 Other top-level areas under `Sources/ZenCODERuntime/` (not expanded above) are
-`Chat`, `Context`, `FileChanges`, `Local`, `Memory`, `Resources`, `Skills`,
-`Statistics`, and `Tools`; `Remote` and `Voice` show only the subtrees of the
+`Chat`, `Context`, `FileChanges`, `Memory`, `Skills`, `Statistics`, and
+`Tools`; `Remote` and `Voice` show only the subtrees of the
 live models, and keep their other files and directories at their root.
 
 `Setup` retains its runner, requirement, and shared setup types at the root.
@@ -2880,7 +2900,7 @@ second coordinator or task-graph owner.
 ## Core and Optional Features
 
 The core (`Sources/ZenCODERuntime`, `ZenCODECore`, `ToolCore`, `FeatureKit`,
-`FeatureMCPBridgeKit`, `LocalToolsSupport`, `zen`, `ZenCRON`, and the root
+`FeatureMCPBridgeKit`, `LocalToolsSupport`, `zen`, and the root
 `Package.swift`) knows generic contracts only. No optional feature is named in
 it: no ID or product, no tool name or namespace, no source path, and no text or
 rule written for one feature, in code, comments, or model-facing text. Nothing
@@ -3051,8 +3071,6 @@ is chosen in one place of the runtime,
 `ChatSessionRuntimeFactory.productionBackendFactory`; `zen` and a host app are
 composition roots that inject it; no other layer of `ZenCODERuntime` or
 `ZenCODECore` chooses a backend.
-`Sources/ZenCRON` is outside this graph: it depends on none of these modules
-and none of them depends on it.
 
 ## Memory Ownership and Persistence
 
@@ -3204,6 +3222,428 @@ agents record in the root's history without `DirectSubAgentRuntime` or
 which needs no backend and starts no discovery. The history is never part of a
 snapshot, a checkpoint, the ACP wire, or the public API.
 
+## Session Tools
+
+The `sessions.*` tools (`SessionTool`, in `Sources/ZenCODERuntime/Tools/Sessions`)
+let a session work on the other sessions of a host: list, open, prompt, message,
+inspect, read, answer, stop, and show them. None of them deletes a session, and
+only `sessions.send` can close one, with `/exit` (**Closing** below). Otherwise
+the user closes them, by hand or when asked as the session that opened them ends
+(**Closing** below, in the terminal and in the app). The runtime declares and
+dispatches them, and the host of the sessions runs them. The sessions of the
+macOS app and the interactive terminal chat are such hosts (see **App host** and
+**Terminal host** below). An embedder offers the tools as described in
+[Session Tools](embedding.md#session-tools).
+
+**Host.** Only a runner built with a `SessionToolHost` has them
+(`ChatSessionRuntimeFactory.makeSessionRunner(…sessionToolHost:)`, `nil` by
+default). Its closure gets each `SessionToolCall` and returns what the model
+reads. Its `surface` words the descriptors. Its `instructions`, if any, are a
+section of the system prompt, after the working-directory and worktree
+sections, of a session that may call one of the tools
+(`ChatSessionController.sessionToolsSection`). The host travels in
+`AgentRuntimeConfiguration.sessionToolHost` to the `DirectToolExecutor` of
+every backend the runner builds. A slot can bring its own
+(`ChatSlotDescriptor.sessionToolHost`): `ChatSessionHost` then runs it on a
+dedicated runner built with it (`makeSiblingRunner(sessionToolHost:)`), so each
+call reaches the host of the session that made it. Without one, a slot keeps the
+host of `ChatSessionHost.runner`, on that runner or on a sibling of it.
+`ChatSessionController.offersSessionTools` says whether the model of a session
+can call the tools now.
+
+**Offer.** The descriptors of the host come before those of tool providers, MCP
+servers, and features, so none of them takes these names. They are not in
+`DirectToolCatalog.baseDescriptors` or `coreDescriptors`, so a `readOnly`
+profile that selects them keeps them. Their tool group is `sessions`
+(`TerminalToolSelectionCatalog.sessionsKey`), which exists only where there is a
+host (`ChatSessionManagementRuntime.sessionToolDescriptors`). The profile editor
+of setup lists it too, with the descriptors of a terminal host
+(`SessionToolHost.descriptors(for:)`), so that saving a profile keeps
+`sessions`. Without a host, a profile that names the group (`sessions` or
+`session`) is granted nothing by that name.
+
+**Run.** The `sessionTool` step of the dispatch chain (`DirectToolDispatchStep`)
+serves a call before the consent gate: these tools ask no consent.
+
+**Delegated agents.** A delegated executor
+(`DirectToolExecutor.isDelegatedExecutor`) neither offers nor runs them,
+whatever its grant.
+
+**Questions of the user.** A plain prompt of a guiding session answers a Goal or
+Planner question that the guided session waits for
+(`ChatSessionController.awaitsReply()`) only when the last turn there was of the
+guiding session (`SessionToolNews.isTurnOfController`). Otherwise the line does
+not run and is not taken as the reply: the guided session says so, and the guide
+is told with a `lineEnded` event (`SessionToolReply.waitsForUserReplyText`).
+Slash commands run as usual.
+
+**Shared logic.** `Sources/ZenCODERuntime/Chat/SessionTools` holds what every
+host shares:
+
+- `SessionToolAnswer`: what `sessions.answer` can give a waiting request. It
+  never gives a tool consent, access to a folder, or an attachment: keep it so,
+  as only the user gives those. What the user decides in a Telegram chat is a
+  `SessionToolUserAnswer`, another type (**Telegram** below).
+- `SessionToolUserRequest` and `SessionToolUserAnswer`: a request that only the
+  user can decide, as another session needs it to ask it in their Telegram
+  chat, and what they decided there.
+- `SessionToolText` and `SessionToolFacts`: the text of `sessions.status` and
+  `sessions.read`.
+- `SessionToolPrompt`: what `sessions.send` and `sessions.open` may send, which
+  is text and a few slash commands, never one that removes plans.
+  `line(for:acceptsExit:)` also takes `/exit`, without arguments, which both
+  hosts ask for in `sessions.send` alone.
+- `SessionToolReply`, with `SessionToolSubmission` and `SessionToolStop`: the
+  line of `sessions.list`, and what `sessions.send`, `sessions.message`,
+  `sessions.answer`, and `sessions.stop` answer.
+- `SessionToolSurface` (`app` or `terminal`): the words for where the user of a
+  session is, and the `instructions` of the system prompt for each.
+- `SessionToolTargets`: the project, agent, and model that a call names.
+- `SessionToolWatch` (with `SessionToolTurnEnd`): what is new in a guided
+  session since it was watched: the turns that end, the requests that open, and
+  the messages of its shared chat, each once.
+- `SessionToolNews`, over `SessionToolWatch`: turns what happens in a guided
+  session, as its host reports the turns and lines of the channel, into
+  `SessionToolEvent`s, each saying whether a call of the guiding session started
+  it (`isWorkOfController`) and whether only the user can decide it
+  (`needsUser`). A `request` event that only the user can decide, and that is
+  work of the guiding session, also carries it in `userRequest`. The end of a
+  turn of the channel is told once the channel closed it. The end of a turn that
+  the guiding session stops is not news, unless the turn completed.
+- `SessionToolEvent`: a message of the shared chat is a `message` event when it
+  is to the user, and a `chat` event otherwise. Both carry it whole
+  (`SessionToolChatMessage`), with the label of `SharedChatMessageLabel.route`
+  made in the guided session, which alone knows the names of its participants:
+  the guide shows every one in its own chat reader. A `chat` event is work of
+  the guiding session when the last turn of the channel was, and the message is
+  not one that the guiding session wrote. It is never a notice (`isNotice`),
+  only something the model is told of (`isToldToModel`).
+- `SessionToolNotices`: what the model is told. An event that `isNotice` (about
+  work of the guiding session, not only the end of a request, nor a `chat`) is
+  held, and one that `startsTurn` (a notice that does not need the user) makes
+  `beginTelling()` return the prompt of a turn. So does one that needs the user
+  when the host receives it with `startsTurnForUser`, as both hosts do while
+  voice is on or Telegram drives the guiding session. At most 20 notices are
+  held: the oldest are left out first, requests last, and the prompt says how
+  many. Only the last turn end of each session is kept, and a prompt carries
+  about 4,000 characters. The latest 10 `chat` messages are held apart: they
+  start no turn, take the place of no notice, and get the room that the notices
+  leave in the prompt, the newest first. A turn that did not tell them
+  (`endTelling(isTold: false)`) holds them again. When the turn starts is the
+  host's choice.
+- `SessionToolNoticeText`: the words of a notice, for the model and, in a few
+  words, for the screen (`screenLine(project:title:label:)`, over
+  `screenName(project:title:)`). An answer or a message over 750 characters is
+  cut to its first and last 350, and the options of a request to about 900.
+
+**Terminal host.** `TerminalSessionTools`
+(`Sources/ZenCODECore/TUI/Chat/SessionTools`) is the host of the terminal, with
+surface `terminal` and its own `instructions`. `ZenCODECommandLineRunner` makes
+one only for the interactive chat (interactive input, and a terminal on standard
+error) of a launch without `--session-link`, so a session opened this way opens
+no other.
+
+- **Sessions.** It guides only the sessions it opened, with ids `s1`, `s2`, …
+  that are never reused. They belong to the terminal: `/sessions new` and
+  `/sessions load` keep them, and when `zen` ends their links close and their
+  tabs go on, unless the user closes them (**Closing** below).
+- **Calls.** `sessions.open` checks the project, agent, model, and prompt before
+  a tab opens (see **Tabs**). `sessions.show` brings the tab forward,
+  `sessions.list` asks each session for its own line, and the other calls go over
+  the link.
+- **Known projects.** `sessions.open` takes the folder of the guiding session and
+  those of `KnownProjectFolders` (`Agent/Settings/Store`, `package`): the `paths`
+  of each `<support>/projects/*/project.json` of version 1, which the macOS app
+  writes, and the `workspacePath` of each `agents.json`. The files are only read,
+  and only existing folders outside the support and temporary directories count.
+- **Notices.** A notice, and a closed session, writes a row at once
+  (`TerminalChatRenderCoordinator.writeSessionNotice`), which waits while an
+  answer streams or a menu or panel is open. While the session offers the tools
+  (`offersSessionTools`), the events are also held in `SessionToolNotices`. A
+  turn that ended, a line that ended without a turn, a question that a call can
+  answer, and a message to the user start a turn; a request that only the user
+  can decide and a closed session wait for it. While voice is on and not paused
+  (`VoiceModeSession.state`, live voice or text-to-speech), or while Telegram
+  drives the slot, such a request starts a turn too, so that its answer tells
+  the user; the agent still cannot answer it, and one resolved before the turn
+  starts is dropped. Without the tools nothing starts and what was held is
+  dropped. A request that the Telegram chat asks at once is not held at all.
+  The user's requests reach the slot (**Telegram** below) also without the
+  tools, since the user decides them, not the model.
+- **Shared chats.** While the session offers the tools, `TerminalSessionTools`
+  holds the message of each `message` or `chat` event, with its label followed
+  by `[project · title]`, sender first as a long label is cut on the right: at
+  most `SharedChatReadingBuffer.capacity`, the oldest dropped, and none once the
+  tools are off. It wakes the panel loop
+  (`TerminalChatRuntimeEvent.guidedSharedChatReady`, one wake at a time, not
+  waited for), which takes them all into its `SharedChatReadingBuffer`: so a loop
+  busy with a menu never holds back the events of the link. A room observed again
+  keeps these messages (`keepOnlyGuidedMessages()`), which do not come back; a
+  new or loaded session starts empty.
+- **When.** Notices within 500 ms of the first go together. The panel loop starts
+  the turn (`TerminalPromptOrigin.notice`, a hidden prompt) once it has no turn
+  and no queued prompt, no reply to a Goal or Planner question is awaited
+  (`ChatSessionController.awaitsReply()`), and Telegram does not drive the slot.
+  While Telegram drives it, the slot's channel starts the turn instead, from the
+  `SessionToolNoticeSource` of `TerminalSessionTools`; one turn tells at a time,
+  whoever started it.
+  It also waits for the live voice, as a text turn drops the results of the tools
+  that a voice turn still runs: until no voice turn is open
+  (`ChatSessionController.isRealtimeVoiceTurnOpen`) and no live answer plays, and
+  a second more. A turn that fails before the model answers keeps its notices for
+  the next one; those of a turn that the user stops are not told again. Nothing
+  limits how many such turns follow each other.
+- **Closing.** Once a chat ended normally, with its status bar stopped and
+  before the menu of a Git worktree, `TerminalChat`
+  (`offerOpenedSessionsClosureIfNeeded()`) asks, on an interactive terminal,
+  whether to close the sessions still open: keep them, the default and the
+  answer of `Esc`, or close them. A chat that fails, or that a signal ends, asks
+  nothing, and they stay open. From the question on nothing is told of them.
+  `TerminalSessionTools.closeSessions(within:)` sends each an `exit` of the link
+  (see **Link**), all together, waits up to 10 seconds for each link to close,
+  and then closes its tab. tmux, WezTerm, and kitty close it with its process;
+  in Terminal.app and iTerm2 a script does (`TerminalTab.closeAfterExit()`),
+  which in Terminal.app waits up to 5 seconds for the tab to be no longer busy
+  and leaves a busy one open. A session that does not end, and a tab that stays,
+  are a row on standard output.
+  A `/exit` of `sessions.send` closes one session before that. The host marks it
+  before the call (`Session.isExiting`, taken back when the call fails), and
+  once its link closes it closes the tab in the same way; a tab that stays is a
+  row on screen, or none after the chat has ended.
+
+**App host.** Every session of the macOS app has a `ZenSessionGuide`
+(`Sources/ZenApp/Sources/ZenAppSession`), the `sessionToolHost` of its slot, with
+surface `app` and its `instructions`. The tools show only while its selection has
+`sessions`.
+
+- **Sessions.** It sees every open session of the window but its own. A call
+  gives a session its id the first time it sees it, never used again, and only
+  those ids name a session.
+- **Rules.** A session has one guide (`ZenWindowSession.guidedBy`). Guiding
+  starts with the first call that writes (`sessions.open`, `send`, `message`, or
+  `answer`); `sessions.stop` needs a session the guide could guide, and starts
+  nothing. A guided session guides none, and one that guides, or is opening a
+  session, cannot be guided, so notices never go round in a circle. Guiding ends
+  when either session closes, or when the guide's selection loses `sessions`;
+  `/sessions new` and `/sessions load` keep it
+  (`SessionToolNews.followNewSession()`). What a guide that left had queued still
+  runs, as nobody's.
+- **Calls.** They run in the app's process. `sessions.open` takes the projects of
+  the app and the folders of the open sessions, opens a slot without changing
+  the selection, and waits up to 3 seconds: an opening that takes longer goes on,
+  and its failure is a row and a notice. A prompt goes through the line routing
+  of the session, so a session at work queues it. `sessions.send` also takes
+  `/exit`, which `sessions.open` refuses as a first prompt: the routing refuses a
+  command while a line runs, but `submitFromGuide(_:)` queues this one, so it
+  interrupts nothing. `sessions.answer` takes the requests of a turn or of a
+  line the guide sent (`ZenRunningLines` keeps who opened each one).
+  `sessions.show` selects the session unless the user is writing or the session
+  on screen waits for an answer, and brings the window forward unless the target
+  waits for something only the user decides.
+- **Notices.** The guide keeps a `SessionToolNews` for each session it guides and
+  holds its events in `SessionToolNotices`. A notice writes a row in the guide at
+  once. One that starts a turn runs it with a hidden prompt, after 500 ms of
+  gathering, once the guide is free: no line runs or waits, no turn generates, no
+  reply to a Goal or Planner question is awaited, Telegram does not drive it,
+  and its live voice is quiet, plus a second. While Telegram drives the guide,
+  its channel runs the turn instead (**Telegram** below). As in the terminal, a
+  turn that fails before the model answers keeps its notices, and nothing limits
+  how many turns follow each other. No notice moves the window. While voice
+  follows the guide and is not paused (`ZenWindowSession.isVoiceActive`, live
+  voice or text-to-speech), or Telegram drives the guide, a request that only
+  the user can decide starts a turn too, as in the terminal, unless the chat
+  asks it; `sessions.answer` still refuses it.
+- **Shared chats.** The message of a `message` or `chat` event goes to the
+  guide's reader (`sharedChat`) with its label followed by `[project · title]`.
+  `sessions.read` of a session gives the messages of its own room only
+  (`SharedChatReadingBuffer.roomMessages`).
+- **Voice.** See *Live voice* under the Compatibility Contract.
+- **Closing.** The user's `/exit` in a session that opened sessions which are
+  still open (`ZenSessionGuide.openedSessions`: those of `sessions.open`, kept
+  when it stops guiding them) or still opening (`pendingOpenings`) sets
+  `ZenWindowSession.closeQuestion` and selects the session; while it asks, no
+  queued line and no notice turn starts there. `answerClose(_:with:)` closes
+  them too, closes the session alone, or cancels. To close them it marks the
+  openings (`Opening.isUnwanted`), so each closes as soon as it opens without
+  joining the window, and releases the guide first, so their closes are not
+  told; then `ZenWorkspaceWindow.closeSession(_:)` closes each and last the
+  session itself. Closing the window or quitting asks nothing.
+  An `/exit` that is not the user's, as one of `sessions.send`, closes its
+  session alone (`requestExit(from:)`): it asks nothing, does not select the
+  session, and leaves open those it opened; while the question is on screen it
+  does nothing. No queued line starts once the session is to close, and the
+  guide is told that it closed, not that the line ended without a turn.
+
+**Telegram.** A guiding session that Telegram drives keeps guiding. Its slot
+keeps what the chat asks and where the notices come from
+(`ChatSessionHost+GuidedSessions.swift`), and its `TelegramChannel` asks and
+tells them while it drives the slot (`TelegramChannel+GuidedSessions.swift`).
+`zen --telegram` has no `sessions.*` tools, so none of this.
+
+- **Requests.** `SessionToolNews` sets `userRequest` for a tool consent of work
+  of the guiding session, and for the folder access and the menus that a session
+  asks during the startup after `sessions.open`. A
+  `SessionToolUserRequest` is `nil` for a line of text, an attachment, a menu
+  with focus, and a request whose JSON is over 512 KiB, which is never cut, as
+  the user would decide on something else: those are decided only in their
+  session. The host hands each request to its slot
+  (`addGuidedRequest(_:of:named:in:answer:)`, `true` while Telegram drives it)
+  and takes it back when it ends, when the session closes, or when it guides
+  none (`removeGuidedRequest(_:in:)`, `removeGuidedRequests(of:in:)`,
+  `removeGuidedRequests(in:)`). The slot keeps them, oldest first, so that the
+  channel asks them when it starts driving, when its route changes, and, when
+  one did not reach the chat, at its next message. `/telegram off` withdraws
+  them from the chat only.
+- **Asking.** A consent and a folder access are permission cards in the queue of
+  the channel's permission broker; a menu is asked after the one that waits
+  (`ChoiceMenuTurns`). Their titles start with `[project · title]`. A card
+  without a reply in 10 minutes is a refusal; a menu does not expire. A folder
+  whose *Always* is saved is granted without asking, and an *Always* given for a
+  folder in the chat is saved in `permissions.json` by the guiding `zen`, not as
+  the terminal's trust of the folder. A request that ends elsewhere while the
+  chat shows it is followed by `[project · title] no longer waits for your
+  answer here.`
+- **Answer.** What the user did in the chat is a `SessionToolUserAnswer`, made
+  only there: no `sessions.*` call can make or give one. The terminal sends it
+  over the link (`SessionLinkPeer.sendDecision(_:forRequest:)`, `decision`
+  below), and the app resolves it in the slot of the guided session, both with
+  `requestAnswer` as the user's own answer. The first answer wins, and a late
+  one is ignored. An *Always* for a tool is saved by the session that asked.
+- **Notices.** The host gives the slot a `SessionToolNoticeSource`
+  (`setNoticeSource(_:in:)`) and calls `noticesAreReady(in:)` when it has
+  notices. The channel starts a hidden turn on its route once it is free: no
+  task of its own, no generation, no queued prompt, no turn still closing, no
+  question that takes the next message or a tap (a permission card does not
+  hold it back), and no awaited Goal or Planner reply. It asks `begin` for the
+  prompt and calls `end` with how the turn ended: `.told`, `.failed` (before the
+  model answered: nothing is tried again until a new notice), or `.notStarted`
+  (tried again once the channel is free again, or told by whoever drives the
+  slot by then). The shared chats of the guided sessions are not relayed to
+  Telegram: a message to the user is a notice.
+
+**Link.** `Sources/ZenCODERuntime/Runtime/SessionLink` is a local channel
+between two `zen` processes of the same user: the one that guides sends
+`sessions.*` calls, and the other runs them and sends news back. All of it is
+`package`. The `zen` that guides creates a `SessionLinkInvitation`, takes its one
+`SessionLinkPeer` with `accept(timeout:)`, and sends each `SessionLinkCall` with
+`call(_:)`. The invited `zen` connects with
+`SessionLinkClient.connect(path:handler:)` and runs the calls. An invitation is
+for one peer, and no `zen` stays listening. The invited `zen` gets the path of
+the socket with `--session-link PATH` (`AgentConfiguration.sessionLinkPath`), an
+internal option that is not in the help and is for the terminal chat only, also
+with `--tui` and `--worktree`. `sessions.open` of the terminal creates the
+invitation and starts such a `zen` in a new tab (see **Tabs** below).
+
+- **Guided terminal.** `TerminalSessionLink`
+  (`Sources/ZenCODECore/TUI/Chat/SessionLink`) serves the calls on
+  `ChatSessionActor`, beside the panel loop and not through its FIFO, so a call
+  can read, answer, and stop while a menu is open. Only a prompt, `/exit`
+  included, goes through the queue of the loop (`TerminalPromptOrigin.link`); the
+  terminal shows that it comes from the other session, and the user's draft and
+  staged attachments stay.
+  `sessions.stop` asks no confirmation: it stops the turn with its sub-agents and
+  closes the card of `Esc`; without a turn it cancels only a waiting request that
+  a call could answer. `sessions.open` and `sessions.show` are not served. During
+  the startup `sessions.list` and `sessions.status` answer, `sessions.send` is
+  held until the loop consumes its events, and the other calls are refused. While
+  Telegram drives the terminal, `sessions.send`, `sessions.message`,
+  `sessions.answer`, and `sessions.stop` are refused. A `decision` of the link
+  resolves its pending request, also one that only the user can decide and
+  during the startup, and the terminal's question closes; one that comes too
+  late is ignored. A link that cannot connect,
+  or that ends, is only a notice, and a terminal without the panel closes it. While
+  the link is open the status bar shows `🔗` (`TerminalStatusBar.guidedGlyph`),
+  after the full-access dot and the voice.
+- **Exit.** An `exit` of the link ends the chat as `/exit` does
+  (`TerminalInteractivePanelLoop.exitFromLink()`): the queued prompts are
+  dropped, the running command is cancelled with its menu, the card of `Esc`
+  closes, the turn stops with its sub-agents, and every waiting request is
+  refused, also those only the user can decide. The loop then ends its normal
+  way, and the link closes only once the chat has ended. One that comes during
+  the startup takes effect when the loop starts. A `/exit` sent with
+  `sessions.send` waits in the queue like any prompt, so it interrupts nothing,
+  and once it runs ends the chat in the same way.
+- **News.** `TerminalSessionNews` reports what happens in the session to a
+  `SessionToolNews`, and sends the guiding `zen` the `SessionToolEvent`s it
+  returns. The work of the controller is what the link started.
+- **Requests.** With `--session-link` the terminal's slot has
+  `publishesState: true` and `ChatSlotDescriptor.mirrorsRequests`: every
+  incarnation has a `ChatPendingRequestHost` that also asks the terminal's own
+  host (`channelHost`). What the session asks that host is then both on the
+  terminal and in the snapshot, and the first answer or refusal wins.
+- **Permissions.** The user account is the trust boundary; the link has no other
+  authentication. The socket is in a folder `zen-link-<pid>-<random>` of the
+  temporary directory that only the user can open (mode 0700). The folder and the
+  socket are removed when the peer greets, or when the invitation is cancelled,
+  times out, fails, or is released, and a new invitation removes the folders that
+  ended processes left behind. The invited `zen` connects only to such a folder of
+  its own user, and neither side passes the socket to child processes. A call
+  can answer (see `SessionToolAnswer` above) a menu or a question only of a turn
+  that the panel loop runs, also one the user started, or of a command that the
+  link sent (`ChatRequestOrigin.allowsSessionTools`): those of the user's
+  commands and of the startup are the user's, and so is a multiple choice menu
+  with focus (`ChatPendingRequest.Kind.isUserOnly`). A `decision` is not a call:
+  it carries only what the user did in the Telegram chat of the guiding `zen`,
+  and may give a consent. Keep it so: no `sessions.*` call may make one.
+- **Format.** A frame is a 4-byte big-endian length and that many bytes of JSON,
+  at most 1 MiB in each direction. `type` names the message: `hello` (`version`;
+  the first one, from the invited `zen`), `call` (`id`, `tool`, `session`,
+  `arguments`), `cancel` (`id`), `result` (`id`, `text`, `isError`), `event`
+  (`event`: `kind`, `title`, `label`, `text`, `request`, `needsUser`,
+  `isWorkOfController`, `chat`, `userRequest`), which the invited `zen` sends
+  and nothing answers, `decision` (`request`, `answer`), by which the guiding
+  `zen` sends what the user decided about a `userRequest`, and `exit` (no
+  fields), by which it asks the other one to end. Nothing answers these two: the
+  end of the request is an event, and the close of the link says that the other
+  `zen` is done.
+  The `kind` of an event is `turnEnded`, `lineEnded`, `request`, `requestEnded`,
+  `message`, or `chat`; `chat`, of the last two, holds the shared-chat `message`
+  whole and its `route`. The guiding `zen` keeps at most 64 events that it has
+  not read. The version is 1, and another one ends the invitation. A message with
+  an unknown `type` is ignored (so a `zen` without `exit` goes on), and data that
+  is not a message closes the connection. A result that does not fit in a frame
+  comes back as an error. Calls may run at the same time. A call waits at most
+  25 seconds; then, or when its task is cancelled, the guiding `zen` sends
+  `cancel`. After a call that timed out or lost the connection, the action may
+  have been performed.
+- **Limits.** `sessions.status` misses the closing notices of commands that the
+  terminal writes by itself. The questions of `/feature` and the closing menu of
+  a Git worktree are not published, so a call sees neither. As `Esc` does,
+  `sessions.stop` leaves the background jobs of `local.exec` running. The path of
+  the socket must fit in 103 bytes, or the invitation fails.
+- **Tabs.** `Sources/ZenCODECore/TUI/SessionTabs` opens the other `zen`.
+  `TerminalSessionOpener` recognizes the terminal, creates the invitation, opens a
+  tab that runs this `zen` with `--working-directory`, `--session-link`, and
+  `--agent` and `--model` when given, and waits 30 seconds for it to connect. The
+  user stays on their tab; `TerminalTab.show()` brings the new one to the front. A
+  tab that does not open, and a cancelled task, cancel the invitation; a `zen` that
+  does not connect leaves its tab open, and the error says to look at it. Of the
+  environment only `ZENCODE_SUPPORT_DIRECTORY` is passed on (through
+  `/usr/bin/env`), never a key or a secret.
+
+  - **Terminals**, in the order in which the environment is read: tmux (`TMUX`);
+    without it nothing over SSH (`SSH_CONNECTION`, `SSH_TTY`); WezTerm
+    (`WEZTERM_PANE`); kitty (`KITTY_WINDOW_ID`); on macOS iTerm2 and Terminal.app
+    (`TERM_PROGRAM`). Elsewhere the error names them.
+  - **Arguments.** Names of folders, agents, and models never become commands.
+    tmux, WezTerm, and kitty get them as arguments, without a shell; for tmux a
+    final `;`, which would end its command, is escaped, and so is every `#` of the
+    `-c` folder, which tmux expands as a format where `#(…)` runs a command. iTerm2
+    and Terminal.app get a line typed into the user's shell (zsh, bash, or fish):
+    a space, `clear;`, and every argument in single quotes, with quotes and
+    backslashes outside them; a line break or another control character is refused.
+  - **Terminal.app** has no scripting command for a tab, and a simulated Cmd-T
+    needs the Accessibility permission, so `zen` uses the service *New Terminal Tab
+    at Folder*, then goes back to the previous tab and app and types the command in
+    the new tab. Without the service it opens a window instead.
+  - **Permissions.** macOS may ask the Automation permission of the terminal to
+    control iTerm2 or Terminal.app (System Settings > Privacy & Security >
+    Automation). kitty needs `allow_remote_control` and `listen_on`: without a
+    socket `kitty @` would talk through the terminal whose input `zen` is reading.
+  - **Limits.** `show()` does not raise the terminal over the other apps with tmux
+    and WezTerm. kitty expands environment variables in the folder a tab starts in,
+    though not in `--working-directory`.
+
 ## Delegated Turn Events and Cancellation
 
 `DirectSubAgentRuntime` tells the live turns of the delegated agents to one
@@ -3290,6 +3730,10 @@ the owner's sessions (terminal and ACP) and their optional private topics:
   }
 }
 ```
+
+This is the manifest as `AgentSettingsManifestStore` reads it. Where the system
+has a secret store, `botToken` is not in the file (see
+[Settings and Secret Storage](#settings-and-secret-storage)).
 
 `TerminalTelegramSessionRouter` accepts ingress only when both the private chat
 and sender match `(linkedChatID, ownerUserID)`. It serializes route create,
@@ -3432,12 +3876,9 @@ isolated scratch directory) and checks its `--list-tools` output after
 installation, and runs `swift test --package-path` when the package declares a
 test target; a ZenApp change builds `Sources/ZenApp`, which has none. A change to
 a `feature-distribution.json` regenerates the catalog, and
-`CoreFeatureSeparationTests` keeps feature names out of the core. A ZenCRON
-change additionally runs
-`swift test --package-path Sources/ZenCRON`, which the CI jobs `zencron-package`
-(Linux) and `macos` also run. `Scripts/test-all.sh` runs the tests of every
-package that declares a test target in parallel, the root package and ZenCRON.
-Validate shell syntax
+`CoreFeatureSeparationTests` keeps feature names out of the core.
+`Scripts/test-all.sh` runs the tests of every package that declares a test
+target in parallel, the root package included. Validate shell syntax
 with `bash -n Scripts/*.sh`, and finish with `git diff --check`.
 
 The version/release contract is documented in [release.md](release.md): a
@@ -3522,9 +3963,11 @@ decided at the edges:
   the client knows, and how much of each one's output it has. It holds no output:
   the runtime keeps the last 2 MB of each process, and an update is built from it
   when its turn to be written comes, so a slow client neither slows a process nor
-  grows a queue. The jobs come from the `DirectExecJobRegistry` of the runner,
-  which every backend it builds, and every delegated agent's, reports to: a job
-  carries its root session, and its end is seen also when its backend is gone.
+  grows a queue. The secrets of ZenCODE are hidden in that output, as in a poll
+  (see [Secrets in tool results](#secrets-in-tool-results)). The jobs come from
+  the `DirectExecJobRegistry` of the runner, which every backend it builds, and
+  every delegated agent's, reports to: a job carries its root session, and its
+  end is seen also when its backend is gone.
 - `ACPUserMessageLedger` (`SessionState.userMessages`) holds the message ids and
   idempotency keys. The runtime history knows neither, so the ledger pairs them
   with it by the text the model received, from the last message backwards,

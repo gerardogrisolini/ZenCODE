@@ -9,9 +9,8 @@ can talk to while they work, routing each task to the cheapest model strong enou
 for it, and tools built on request as compiled Swift packages. It is one native
 binary with no Node runtime, for the terminal and for ACP clients, including
 Xcode 27, and it runs on macOS, Linux, and Windows (via WSL), all the way down to a
-Raspberry Pi. Bring any OpenAI-compatible API key, run a local
-[DS4](https://github.com/antirez/ds4) model in-process from an existing checkout,
-or sign in with your existing ChatGPT or Claude subscription.
+Raspberry Pi. Bring any OpenAI-compatible API key, or sign in with your existing
+ChatGPT or Claude subscription.
 
 ![ZenCODE coordinating two sub-agents that edit Swift files and talk in the live shared chat](Docs/Images/zencode-subagents.gif)
 
@@ -22,12 +21,12 @@ or sign in with your existing ChatGPT or Claude subscription.
 - **Sub-agents you can talk to** — while sub-agents run, the operator, coordinator, and agents share a transient chat room: from the terminal, message the coordinator or broadcast to all agents with `@coordinator` / `@all`, or reach a specific agent by its handle. An agent that is already working answers right away through the chat and then resumes its current work. See [agents.md](Docs/agents.md).
 - **Capability-based routing** — each profile's model bindings carry a capability (1–10) and every task a complexity (1–10); the coordinator steers each task to the lowest-capability binding that still meets it. A sub-agent can only run on its profile's authorized bindings, and a session `/models` override never widens that. Setup can assign every profile's bindings, capability, and thinking from the public Arena agent leaderboard in one step. See [bindings.md](Docs/bindings.md) and [Bindings From The Arena Ranking](Docs/bindings.md#bindings-from-the-arena-ranking).
 - **Tools built on request** — the Builder generates a real Swift package (a Dynamic Swift Feature) as a durable tool; it runs out of process and uses the same contracts as bundled tools. Skills are selectable per session and installable from GitHub or a local folder. See [builder.md](Docs/builder.md).
-- **Full control over what the model can do** — granular `/tools` selection (filesystem, shell, Git, search, memory, sub-agents, Xcode, Figma, features), with change tracking and `/undo` as a safety net.
+- **Full control over what the model can do** — granular `/tools` selection (filesystem, shell, Git, search, memory, sub-agents, sessions that guide others in [terminal tabs](Docs/zen.md#sessions-in-other-tabs) or in the [macOS app](Docs/app.md#sessions-that-guide-others), Xcode, Figma, features), with change tracking and `/undo` as a safety net.
 - **Agentic workflows** — dependency-aware task graph with `/plan`, `/goal`, and `/review`; `/plan save` and `/plan load` hand plans between sessions of the same project. Incomplete task graphs are detected per project at startup and shown in a scrollable picker, so you can resume the selected graph or remove obsolete work.
 - **Durable project memory** — workspace-scoped facts are recalled automatically without bloating conversation history; default retrieval stays local with BM25, and optional embeddings add semantic ranking. `/memory` browses the entries of the current agent.
 - **ACP native** — connects over stdio to compatible clients, including **Xcode 27**, as a native coding agent.
 - **Provider-agnostic** — any OpenAI-compatible endpoint (OpenRouter, local servers, any `/v1` API), or a browser sign-in with your ChatGPT or Claude subscription.
-- **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or local.
+- **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or a local server.
 - **Automation-friendly** — run a one-shot prompt as plain text or consume the versioned `--jsonl` lifecycle stream from scripts and CI.
 - **Voice and remote control** — with a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint), `/voice` lets you speak to any agent and hear its answers live. You can also drive ZenCODE remotely via Telegram, where voice notes are transcribed on your machine (Apple speech recognition on macOS, sherpa-onnx on Linux) and become prompts. See [voice.md](Docs/voice.md).
 
@@ -40,11 +39,6 @@ ZenCODE supports several ways to run the model, all selected with `zen --setup`:
 - **Cloud API providers** — bring an API key for any OpenAI-compatible endpoint, including OpenRouter, local servers, and any `/v1`-compatible provider.
 - **ChatGPT Subscription** — sign in with your existing ChatGPT subscription through the browser. No API key required.
 - **Claude Subscription** — sign in with your existing Claude (Anthropic) subscription through the browser. No API key required.
-- **DS4 local runtime** — run a DS4 model in-process from an existing DS4 checkout,
-  with no server process. Select **DS4 local runtime (in-process engine)** in
-  `zen --setup` to choose the GGUF files and to build the small `libzencode-ds4`
-  library against your checkout with the toolchain of the chosen backend. Setup
-  does not download a checkout or models. See the [DS4 guide](Docs/ds4.md).
 
 ## Run
 
@@ -84,6 +78,14 @@ curl -fsSL "https://raw.githubusercontent.com/gerardogrisolini/ZenCODE/main/Scri
 The installer labels a moving ref clearly as a development build. See
 [release and reproducibility](Docs/release.md) for the full release procedure.
 
+The installer signs `zen` with a certificate that it creates in your login
+keychain, so that macOS recognizes every update. macOS asks to use its key at
+each installation: enter the password of your login keychain and choose
+**Allow**, not **Always Allow**. When your user can write the installation
+folder, for example a `/usr/local/bin` that Homebrew made yours, `zen` is signed
+ad hoc instead (see
+[Code Signing on macOS](Docs/zen.md#code-signing-on-macos)).
+
 Requires macOS 26 (Tahoe) or newer, Apple Silicon, Git, and a Swift 6.4 or
 newer toolchain from a compatible Xcode or Apple command line tools installation.
 The package's macOS deployment minimum is separate from the toolchain's host OS
@@ -103,7 +105,7 @@ curl -fsSL "https://raw.githubusercontent.com/gerardogrisolini/ZenCODE/main/Scri
   | bash
 ```
 
-Drive the agent through configured cloud, subscription, or local providers.
+Drive the agent through a configured cloud provider, subscription, or local server.
 Configure it with `zen --setup`, which also reconfigures it later; `zen` does
 not open setup by itself and, when the configuration is missing or invalid,
 stops with a message and exit status 1 (ACP excepted). The
@@ -134,8 +136,8 @@ HTTP/SSE generation, uses the shared cross-platform SwiftNIO transport.
 
 ## Quick Start
 
-Choose a cloud API provider, a ChatGPT or Claude subscription, or a local
-provider (see [Providers](#providers)) in the interactive setup:
+Choose a cloud API provider, a local server, or a ChatGPT or Claude subscription
+(see [Providers](#providers)) in the interactive setup:
 
 ```bash
 zen --setup
@@ -147,6 +149,13 @@ models** (see [First Setup](Docs/zen.md#first-setup)).
 
 Then start the agent with `zen`. To reconfigure ZenCODE later, leave the chat
 and run `zen --setup` again.
+
+API keys and sign-ins are kept in the login keychain on macOS, and encrypted
+with `systemd-creds` on Linux with systemd 256 or later. Older Linux systems,
+such as Ubuntu 24.04, keep them in plain text in `~/.zencode/settings.json`, and
+`zen --doctor` says so. A backup made from `zen --setup` always holds your tokens
+in plain text: protect it. See
+[Saved API Keys and Sign-ins](Docs/zen.md#saved-api-keys-and-sign-ins).
 
 ### Optional workspace guidance
 
@@ -232,12 +241,11 @@ JSONL records instead). `/cron add <schedule> -f <path>` reads the prompt from a
 file, checked when you add it and read again at every run. `/cron list` shows
 the numbered entries, `/cron run <n>` runs one now and reports in the terminal,
 and `/cron mailto` sets the recipient.
-Cron runs ZenCRON, a small program that starts `zen`, so that macOS asks for the
-privacy permissions of a job once and not after every update. Build ZenCRON once
-from `zen --setup` > **Scheduled prompts (ZenCRON)** before the first `/cron add`; it
-looks for `zen` in `/usr/local/bin`, where the installers put it. The
+Cron runs `zen`, which it looks for in `/usr/local/bin`, where the installers
+put it. On macOS `zen` moves the run into your login session, so you must be
+logged in to the Mac. The
 [scheduled prompts guide](Docs/zen.md#scheduled-prompts-crontab) covers
-schedules, mail, and troubleshooting.
+schedules, permissions, mail, and troubleshooting.
 
 ## Layout
 
@@ -249,7 +257,6 @@ schedules, mail, and troubleshooting.
 - `Sources/ZenCODERuntime`: the shared runtime: chat sessions, agents, remote providers, tools, skills, config, memory, sessions, Telegram, voice, and feature management.
 - `Sources/ZenCODECore`: the terminal UI, interactive setup, ACP, and the CLI launcher; it re-exports `ZenCODERuntime`.
 - `Sources/zen`: the `zen` composition root and command-line dispatch.
-- `Sources/ZenCRON`: the standalone SwiftPM package of ZenCRON, the program that cron runs for scheduled prompts. It has no dependencies, is outside the root graph, and is built by `zen --setup`, not by the installers.
 - `Sources/ZenApp`: the standalone SwiftPM package of ZenCODE for macOS, a native SwiftUI app that replicates the terminal chat. It is outside the root graph and is not built by the installers; see [Docs/app.md](Docs/app.md).
 - `Sources/Features`: self-contained optional SwiftPM feature packages. They own their implementations, are excluded from the root graph, and are installed on demand into `~/.zencode/features/<id>/` as local Builder-compatible features. The macOS-only Xcode integration lives entirely in `Sources/Features/XcodeTools`.
 - `Tests`: SwiftPM test targets.

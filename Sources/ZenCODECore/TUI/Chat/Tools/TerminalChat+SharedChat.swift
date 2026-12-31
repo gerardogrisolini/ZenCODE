@@ -104,26 +104,23 @@ extension TerminalChat {
     /// its route for the coordinator turn it triggers.
     @discardableResult
     func sendSharedChatMention(_ route: SharedChatMentionRoute) async -> Bool {
+        await deliverSharedChatMention(route) == nil
+    }
+
+    /// ``sendSharedChatMention(_:)`` of the message `messageID`, returning the
+    /// failure it wrote, or `nil`.
+    func deliverSharedChatMention(_ route: SharedChatMentionRoute, messageID: UUID = UUID()) async -> String? {
         let failure = await sessionRunner.deliverSharedChatMessage(
             route.text,
             to: route.destination,
-            rootSessionID: sessionID
+            rootSessionID: sessionID,
+            messageID: messageID
         ).failureMessage
         if let failure {
             await writeFailureMessage(failure + "\n")
         }
         await refreshSharedChatPanelSuggestions()
-        return failure == nil
-    }
-
-    /// Builds the reader's author label from the sender, original send time and
-    /// resolved recipients. Participant identities and delivery stay unchanged
-    /// (see ``SharedChatMessageLabel/route(for:participantMap:timeZone:)``).
-    nonisolated static func sharedChatIncomingCardRoute(
-        for message: AgentSharedChat.Message,
-        participantMap: [String: AgentSharedChat.Participant] = [:]
-    ) -> String {
-        SharedChatMessageLabel.route(for: message, participantMap: participantMap)
+        return failure
     }
 
     /// Replaces controls with visible inert text, preserving LF as the sole

@@ -134,7 +134,8 @@ extension RealtimeGenerationClient {
             modelDisplayName: modelID,
             sendAudio: { input.enqueue(.audio($0)) },
             endAudioStream: { input.enqueue(.end) },
-            playbackCut: { input.enqueue(.playbackCut($0)) }
+            playbackCut: { input.enqueue(.playbackCut($0)) },
+            idlePause: match.idlePause
         )
         let attachment = VoiceAttachment(link: link, input: input, onToolWillExecute: onToolWillExecute)
         let token = attachment.token

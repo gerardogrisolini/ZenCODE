@@ -156,8 +156,9 @@ func makeSession(
 `makeSessionRunner` uses `ChatSessionRuntimeFactory.productionBackendFactory`
 unless the app passes another `backendFactory`. That property is the one place
 of the runtime (`ZenCODERuntime`) that chooses a backend; the app, like `zen`,
-is a composition root that injects it. A `ChatSessionController` can still be
-built by hand with
+is a composition root that injects it. Its `sessionToolHost` (`nil` by default)
+adds the [session tools](#session-tools); a slot can bring its own. A
+`ChatSessionController` can still be built by hand with
 `ChatSessionController(sessionID:managementRuntime:environment:workingDirectory:presenter:host:authorizer:)`
 over the same runner, as the headless runner does: such a controller runs on
 its own, outside any slot, and switches session in place.
@@ -197,20 +198,19 @@ By default every slot runs on the host's `runner`, which has one model backend,
 so a model or agent change in one slot can interrupt the turns of the others. A
 slot that changes its model, agent, thinking level, tools, or skills while the
 other slots work sets `ChatSlotDescriptor.usesDedicatedRunner` to `true`
-(`false` by default): `openSlot(_:)` then creates a runner of its own for the
-slot, a sibling of the host's. The sibling shares the tool authorization
-handler, the MCP runtime with its connected servers, the feature runtime, the
-backend factory, the task-graph store, and the memory and DS4 registries, and
-has its own backend, sessions, authorization router, shared chat, and task
-orchestrator. `runner(in:)` returns the runner a slot runs on (`nil` for a slot
-that is not open): use it instead of `runner` for the runner-level calls of the
-slot's sessions, such as `subAgentSnapshotEvents(rootSessionID:)`. A dedicated
-runner starts in the standard access mode, so an app with an app-wide mode sets
-it on each runner with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the
-dedicated runner down without disconnecting the shared MCP servers, and
-`shutdown()` shuts every dedicated runner down before the host's. The local DS4
-engine stays one per process (see
-[Process boundary](architecture.md#process-boundary)).
+(`false` by default, always `true` with a `sessionToolHost`): `openSlot(_:)`
+then creates a runner of its own for the slot, a sibling of the host's. The
+sibling shares the tool authorization handler, the MCP runtime with its
+connected servers, the feature runtime, the backend factory, the task-graph
+store, and the memory registry, and has its own backend, sessions,
+authorization router, shared chat, and task orchestrator. `runner(in:)` returns
+the runner a slot runs on (`nil` for a slot that is not open): use it instead
+of `runner` for the runner-level calls of the slot's sessions, such as
+`subAgentSnapshotEvents(rootSessionID:)`. A dedicated runner starts in the
+standard access mode, so an app with an app-wide mode sets it on each runner
+with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the dedicated runner
+down without disconnecting the shared MCP servers, and `shutdown()` shuts every
+dedicated runner down before the host's.
 
 With the user's configured models, `/models` and `/think` save the choice as
 the default of the settings. A host whose sessions keep their own choices side
@@ -235,6 +235,57 @@ first session runner, `AgentRuntimeSettingsApplication.applyPersistedSettings()`
 the process does not observe `settings.json` afterwards. To choose the values
 itself it calls `ZenLogger.configure(_:)` and
 `UsageStatisticsRecorder.shared.setEnabled(_:)`. `ZENCODE_LOG` is ignored.
+
+## Saved API Keys and Sign-ins
+
+Where the system has a secret store, the API keys and sign-ins of
+`settings.json` are not in the file (see
+[Saved API Keys and Sign-ins](zen.md#saved-api-keys-and-sign-ins) in the guide).
+`AgentSettingsManifestStore` joins the two, so a host reads and saves the
+manifest as before.
+
+A host that uses the saved settings calls this once, after
+`AppStorageDirectory.configureSupportDirectoryURL(_:)`, before it reads them, and
+off the main actor:
+
+```swift
+try AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: true)
+```
+
+- It moves the secrets that are still in the file to the store.
+- With `operatorIsPresent: true` the system may open a window, for example to ask
+  for the keychain password, and the call waits for the answer. With `false` it
+  throws instead.
+- It does not report a missing or invalid `settings.json`. When only the move
+  fails, `warningSink` gets the reason (standard error by default) and the file
+  keeps the secrets; the next start or save tries again.
+
+While the store holds nothing and does not take secrets that were never moved,
+saves keep them in `settings.json`, with one visible warning per process. Once
+they have moved, they never go to the file again.
+
+Secrets that cannot be used throw `AgentSettingsSecretsError`, never an
+`AgentSettingsManifestStoreError`:
+
+| Case | Meaning |
+| --- | --- |
+| `unavailable` | The store does not give them now, or not to this program, or fails without saying that they are lost. |
+| `unreadable` | Nobody can read them any more; `zen --setup` offers to start over. |
+| `undecryptable` | Linux: the key of the system is missing, or the security chip refuses, as after a change of Secure Boot. Putting that back makes them readable again; `zen --setup` says how, and offers to start over. |
+| `notSaved` | The store did not take them; nothing was changed. |
+
+The configuration exists in all four cases, so do not treat them as "not
+configured". `AgentSettingsManifestStore.load()` returns `nil` for them as for a
+missing file: use `loadRequired()` to tell them apart.
+
+On macOS the keychain item trusts the program that saved it. A host is another
+program than `zen`, so macOS asks the user before the host reads the item that
+`zen` saved, and the reverse. Sign the host with a stable identity, or macOS asks
+again after every build. The tool results of a host's runners also have the saved
+secrets, and the keys and tokens that ZenCODE takes from the environment,
+replaced by `[redacted by ZenCODE]` (see
+[security.md](security.md#secrets-in-tool-results)). A test process never uses
+the store.
 
 ## Isolation
 
@@ -960,7 +1011,13 @@ await runner.detachSharedChatObservation(observation)
 - `SharedChatReadingBuffer` is the state machine of the reader (unread messages,
   opening, and navigation) that the terminal and the app keep: a value, bounded
   at `SharedChatReadingBuffer.capacity`, reset with its session and absent from
-  every session snapshot.
+  every session snapshot. A session that guides others
+  ([Session Tools](#session-tools)) also keeps there the messages of their
+  rooms: `append(_:guidedRoute:isReaderVisible:)` keeps one with its label,
+  `route(for:participantMap:timeZone:)` gives the label of any message,
+  `roomMessages` leaves those of the guided sessions out, and
+  `keepOnlyGuidedMessages()` prepares it for a room observed again, whose own
+  messages are replayed.
 - `AgentSharedChat.Destination.isCurrent(participants:)` tells whether a live
   mention still reaches its recipient: a `.direct` destination with one
   identifier is current only while it names an active agent in the roster, and
@@ -1142,6 +1199,12 @@ What happens at the handover:
 - The link belongs to the slot: a new or loaded session keeps the channel and
   the handover, and `rebind(sessionID:displayName:)` moves the session's
   topic to it. `closeSlot(_:)` and `shutdown()` shut the channel down.
+- For a slot whose session guides others with the `sessions.*` tools, the
+  channel also asks what only the user decides in those sessions and runs the
+  turns of their notices (see
+  [A guide that Telegram drives](#a-guide-that-telegram-drives)). It asks one
+  permission and one menu at a time: a menu that comes while another waits is
+  asked after it.
 - An *Always* given in the chat is saved in `permissions.json`, like one given in
   the terminal or in an app, unless the host that asks declares
   `ChatChannelCapabilities.clientOwnedApprovals`: its *Always* holds in memory for
@@ -1247,7 +1310,8 @@ followed by `setHost(_:followingSessionModel:)`; a window that runs a
 `/voice …` line passes `followingSessionModel: false`, so that the switch does
 not start a live voice that the line is about to decide on.
 
-A live voice that stays quiet for 5 minutes pauses itself instead of stopping:
+A live voice that stays quiet for 5 minutes, or for the inactivity pause of the
+model's settings (which can be none), pauses itself instead of stopping:
 the controller reports it with `VoiceModeCallbacks.autoPaused`, the session's
 `state.isPaused` turns `true`, the host is shown the reason, and live voice stays
 on (no opt-out, no `voiceModeDidStop()`). Only the audio is released: the link
@@ -1283,6 +1347,134 @@ default returns `nil`: `authorizeTool` asks the consent of the channel for the
 link's tool calls, and `onToolWillExecute` is awaited with each voice tool call
 before it runs, like the hook of a typed turn. The `ChatSessionController` presents
 the turns of the link as chat turns, as [the presenter](#presenter) describes.
+
+## Session Tools
+
+The `sessions.*` tools let a session work on the other sessions of the app: list,
+open, prompt, message, inspect, read, answer, stop, and show them. The runtime
+declares them and the app runs them; without a host they do not exist. The
+macOS app and the terminal chat of `zen` are built on them (see
+[Session Tools](architecture.md#session-tools) for the whole contract).
+
+The host is a `SessionToolHost`: its closure gets each call and returns what the
+model reads. When the app must know which session calls, give each slot a host
+of its own with `ChatSlotDescriptor.sessionToolHost`, as the macOS app does.
+Such a slot always runs on a [dedicated runner](#composition), built with it:
+
+```swift
+@ChatSessionActor
+func openGuidingSlot(
+    on sessionHost: ChatSessionHost,
+    workspaceURL: URL,
+    presenter: any ChatSessionPresenter,
+    interactionHost: any ChatInteractionHost,
+    authorizer: ChatToolConsentAuthorizer
+) throws -> ChatSlotID {
+    let tools = SessionToolHost(instructions: SessionToolSurface.app.instructions) { call in
+        guard call.tool == .list else {
+            throw SessionToolError("\(call.tool.rawValue) is not available in this app.")
+        }
+        return "No other session is open."
+    }
+    return try sessionHost.openSlot(ChatSlotDescriptor(
+        identity: .window("guide"),
+        workingDirectory: workspaceURL,
+        presenter: presenter,
+        interaction: .host(interactionHost),
+        authorizer: authorizer,
+        sessionToolHost: tools
+    ))
+}
+```
+
+A `sessionToolHost` passed to `makeSessionRunner` instead answers for every slot
+that brings none, whichever session calls.
+
+- The tools are in the `sessions` tool group
+  (`TerminalToolSelectionCatalog.sessionsKey`): put it in the tools of the
+  session's agent profile or in `selectTools(keys:)`.
+  `ChatSessionController.offersSessionTools` says whether the model of the
+  session can call them now.
+- `SessionToolHost.init(surface:instructions:run:)`: `surface`, `.app` by
+  default, words the tool descriptions; `instructions`, `nil` by default, is a
+  section of the system prompt for a session that may call one of the tools.
+  `SessionToolSurface.instructions` is the text of the macOS app or of the
+  terminal, and states their rules.
+- The core enforces no rule between sessions. Which session a call may write to,
+  and whether a guided one may guide, is up to the app. The macOS app gives a
+  session one guide, and a guided session guides none.
+- The calls ask no consent, so the app is responsible for what each one does.
+  Tool consent, access to a folder, and attachments stay the user's: never give
+  them from a call. So do the menus of the commands the user runs, which the app
+  tells apart by who opened the request.
+- Delegated agents do not have the tools.
+- `call.arguments` is not checked against the schema of the tool: read it with
+  `SessionToolArguments`. Throw `SessionToolError` to tell the model why a call
+  did nothing.
+
+Use the shared types where they fit:
+
+| Type | What it does |
+| --- | --- |
+| `SessionToolTargets` | Resolves the project, agent, and model a call names |
+| `SessionToolPrompt` | Turns a prompt into the line to run, and refuses the slash commands a call must not send. The description of `sessions.send` offers `/exit`, so read its prompt with `line(for:acceptsExit: true)` and close the session when the line is `exitCommand`; read the first prompt of `sessions.open` with `line(for:)`, which refuses it |
+| `SessionToolAnswer` | What `sessions.answer` gives a request; it refuses the kinds only the user decides (`ChatPendingRequest.Kind.isUserOnly`) |
+| `SessionToolReply`, `SessionToolSubmission`, `SessionToolStop` | The line of `sessions.list`, and the answers of the calls that act on a session |
+| `SessionToolFacts`, `SessionToolText` | The text of `sessions.status` and `sessions.read` |
+| `SessionToolNews`, `SessionToolEvent`, `SessionToolChatMessage` | What is news of a guided session, the messages of its shared chat included, and whether the guiding one started it |
+| `SessionToolNotices` | Holds what the model is told and writes the prompt of the turn that tells it |
+| `SessionToolNoticeText` | The words of a notice, and `screenLine(project:title:label:)` and `screenName(project:title:)` for what the user reads |
+| `SessionToolUserRequest`, `SessionToolUserAnswer`, `SessionToolNoticeSource` | What a guide that Telegram drives hands to its slot (see [A guide that Telegram drives](#a-guide-that-telegram-drives)) |
+
+To tell the guide, keep a `SessionToolNews` for each guided session, report to it
+what happens there, and give the events it returns to
+`SessionToolNotices.receive(_:from:headline:)`. For the new messages of its
+shared chat call `sharedChatDidGrow(_:participants:title:)`, and show the `chat`
+of each event in the guide, for example with
+`SharedChatReadingBuffer.append(_:guidedRoute:isReaderVisible:)` and the route
+followed by `screenName`. After an event that
+`startsTurn`, wait until the guide is free: no line runs or waits,
+`ChatSessionController.awaitsReply()` is `false`, and its live voice is quiet.
+Then run the prompt of `beginTelling()` as a turn whose prompt does not show,
+and call `endTelling(isTold:)`. While Telegram drives the guide, its channel
+runs that turn instead (see below).
+
+### A guide that Telegram drives
+
+While Telegram drives the slot of a guide, its user is not at the app. The
+guide's `TelegramChannel` then asks in the chat what only the user can decide in
+the guided sessions, and runs the turns that tell of them. Give the slot both,
+also while Telegram does not drive it:
+
+- **Requests.** For each event with a `userRequest`, call
+  `addGuidedRequest(_:of:named:in:answer:)` with the slot of the guide, a key of
+  the guided session, and `screenName(project:title:)`. It returns `true` while
+  Telegram drives the slot: do not give that event to
+  `SessionToolNotices.receive(_:from:headline:startsTurnForUser:)` then, as the
+  chat asks it already. Call `removeGuidedRequest(_:in:)` at the
+  `requestEnded` of the request, `removeGuidedRequests(of:in:)` when a guided
+  session closes or is guided no more, and `removeGuidedRequests(in:)` when the
+  guide has none. Make these calls in order: an addition and a removal that
+  follow each other must not swap places.
+- **Answers.** `answer` is called at most once, with what the user decided in
+  the chat, or a refusal when a permission got no reply in time; a folder that
+  the user already approved with *Always* is granted without asking. Resolve the
+  request of the guided session with it
+  (`ChatPendingRequestHost.resolve(_:answer:)` and
+  `SessionToolUserAnswer.requestAnswer`). It is the user's own decision, which
+  may give a consent: never make a `SessionToolUserAnswer`, or call `answer`,
+  from a call of the model.
+- **Notices.** Give the slot a `SessionToolNoticeSource` with
+  `setNoticeSource(_:in:)`, and call `noticesAreReady(in:)` when you have news
+  to tell. `begin` returns the prompt of `beginTelling()`, or `nil` when there
+  is nothing to tell or a turn of your own is telling; `end` is called once for
+  each prompt, with `.told`, `.failed`, or `.notStarted`. Call
+  `endTelling(isTold:)` with `true` for `.told` only. The channel asks again by
+  itself after `.notStarted`. After `.failed`, call `noticesAreReady(in:)` only
+  for a new notice, or the failing turn starts over and over.
+
+While Telegram drives the guide, pass `startsTurnForUser: true` to `receive`,
+so that a request that the chat cannot ask is told in a turn.
 
 ## Full Access
 
@@ -1330,8 +1522,8 @@ switch.
   never asked, and `ChatToolConsentAuthorizer` refuses every request with a
   diagnostic, unless an earlier approval covers it: a request exists only
   because a tool call needs consent, whatever its name.
-- **Channel commands.** `/voice`, the optional features (`/feature`),
-  ZenCRON, and `/cron` are channel commands, outside the Chat API; an app
+- **Channel commands.** `/voice`, the optional features (`/feature`), and `/cron`
+  are channel commands, outside the Chat API; an app
   runs `/voice` lines through its own `VoiceModeSession` (see
   [Voice Mode](#voice-mode)), and `/feature` and `/cron` lines through the
   `ChannelFeatureCommand` and `ChannelCronCommand` runners of `ZenCODECore`,
@@ -1509,7 +1701,11 @@ it comprises:
   `telegramChannelCreatingIfNeeded(in:primaryChannelDescription:)`,
   `stopTelegramTurnIfReserved(_:in:)`, and
   `admitLine(_:in:dormantCommands:)`, with `ChatSlotAdmission.DormantCommands`; the
-  channel's `stoppedNoticeText`;
+  channel's `stoppedNoticeText`; and, for a slot that guides others, the host's
+  `addGuidedRequest(_:of:named:in:answer:)`, `removeGuidedRequest(_:in:)`,
+  `removeGuidedRequests(of:in:)`, `removeGuidedRequests(in:)`,
+  `setNoticeSource(_:in:)`, and `noticesAreReady(in:)`, with
+  `SessionToolNoticeSource`;
 - live voice, in `Voice/Mode`: `VoiceModeSession` with
   `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller
   contract its factory uses (`VoiceModeController`, `VoiceModeCallbacks`, and

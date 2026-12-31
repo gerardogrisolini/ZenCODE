@@ -147,7 +147,7 @@ enum ZenSharedChatPanelLogic {
         return .message(ZenSharedChatPanelMessage(
             id: message.id,
             header: reader.headerText,
-            author: authorLine(for: message, participants: participants),
+            author: authorLine(for: message, in: reader, participants: participants),
             text: SharedChatMentionParser.terminalSafeText(message.text),
             canShowPrevious: index > 0,
             canShowNext: index < messages.count - 1
@@ -181,12 +181,14 @@ enum ZenSharedChatPanelLogic {
     }
 
     /// The author row of the terminal's reader: `Author: <route>`, on one
-    /// line and inert.
+    /// line and inert. A message of a guided session keeps the route `reader`
+    /// has for it.
     static func authorLine(
         for message: AgentSharedChat.Message,
+        in reader: ZenSharedChatReader,
         participants: [String: AgentSharedChat.Participant]
     ) -> String {
-        let route = SharedChatMessageLabel.route(for: message, participantMap: participants, timeZone: .current)
+        let route = reader.route(for: message, participantMap: participants, timeZone: .current)
         return "Author: \(SharedChatMentionParser.inlineTerminalSafeText(route))"
     }
 

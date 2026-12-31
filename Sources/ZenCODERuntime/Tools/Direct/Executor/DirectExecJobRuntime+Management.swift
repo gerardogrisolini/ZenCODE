@@ -43,7 +43,11 @@ extension DirectExecJobRuntime {
         guard let job = jobsByID[jobID] else {
             throw DirectExecJobError.jobNotFound(jobID)
         }
-        let snapshot = job.transcript.read(from: offset)
+        let snapshot = job.transcript.read(
+            from: offset,
+            hiding: secretFilter.refreshed(),
+            isComplete: job.status != .running
+        )
 
         var lines: [String] = [statusLine(for: job)]
         if snapshot.outputWasDropped {

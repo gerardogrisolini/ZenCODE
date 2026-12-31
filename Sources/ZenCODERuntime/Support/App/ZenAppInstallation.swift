@@ -14,8 +14,8 @@ import ZenPackageMetadata
 ///
 /// The app is the standalone SwiftPM package `Sources/ZenApp` of the source
 /// checkout. Core knows it only by its package path, its product name and its
-/// install location, as it knows ZenCRON: the root graph has no build
-/// dependency on it. Under the support directory:
+/// install location: the root graph has no build dependency on it. Under the
+/// support directory:
 ///
 /// - `app/build`: the SwiftPM scratch path, kept so that rebuilds are
 ///   incremental;

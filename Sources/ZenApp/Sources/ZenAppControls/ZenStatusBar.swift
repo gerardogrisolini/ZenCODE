@@ -40,6 +40,9 @@ public struct ZenStatusBarState: Equatable, Sendable {
     /// The app's voice mode, one for every window: while it is on, its
     /// indicator follows the red dot.
     public var voice: VoiceModeSessionState
+    /// Live voice follows another session than the one of the bar, which the
+    /// tooltip of its indicator says.
+    public var isVoiceElsewhere: Bool
 
     public init(
         isGenerating: Bool = false,
@@ -52,7 +55,8 @@ public struct ZenStatusBarState: Equatable, Sendable {
         subscriptionUsage: DirectAgentSubscriptionUsageStatus? = nil,
         gitStatus: TerminalGitStatusSummary? = nil,
         localExecAccessMode: AgentLocalExecAccessMode = .standard,
-        voice: VoiceModeSessionState = .off
+        voice: VoiceModeSessionState = .off,
+        isVoiceElsewhere: Bool = false
     ) {
         self.isGenerating = isGenerating
         self.turnStartedAt = turnStartedAt
@@ -65,6 +69,7 @@ public struct ZenStatusBarState: Equatable, Sendable {
         self.gitStatus = gitStatus
         self.localExecAccessMode = localExecAccessMode
         self.voice = voice
+        self.isVoiceElsewhere = isVoiceElsewhere
     }
 }
 
@@ -75,11 +80,12 @@ public struct ZenStatusBarState: Equatable, Sendable {
 /// The leading side lists the terminal UI's fragments joined by `" · "`
 /// (formatted by ``ZenStatusFormatting``): a red dot in full access, the
 /// app's voice indicator while voice mode is on (`mic.fill` listening,
-/// `mic.slash` paused, `waveform` reading aloud, with its tooltip), a
+/// `mic.slash` paused, `waveform` reading aloud, with its tooltip, which says
+/// when live voice follows another session), a
 /// spinner while generating, the agent's name, model and thinking, the
 /// context window with a small gauge, the live elapsed time (refreshed every
-/// second) or the last response duration, token counts, throughput,
-/// subscription usage, and the git summary.
+/// second) or the last response duration, token counts, subscription usage,
+/// and the git summary.
 public struct ZenStatusBar: View {
     @Environment(\.zenPalette) private var palette
     private let state: ZenStatusBarState
@@ -128,10 +134,13 @@ public struct ZenStatusBar: View {
                 .accessibilityLabel(ZenStatusFormatting.fullAccessAccessibilityLabel)
         case .voice:
             if let indicator = fragment.voiceIndicator {
+                let label = state.isVoiceElsewhere
+                    ? "\(indicator.label) in another session"
+                    : indicator.label
                 Image(systemName: indicator.symbolName)
                     .foregroundStyle(color(for: indicator.style))
-                    .help(indicator.label)
-                    .accessibilityLabel(indicator.label)
+                    .help(label)
+                    .accessibilityLabel(label)
             }
         case .activity:
             ProgressView()
@@ -205,12 +214,7 @@ struct ZenContextGauge: View {
         metrics: DirectAgentGenerationMetrics(
             promptTokenCount: 120,
             cachedPromptTokenCount: 800,
-            completionTokenCount: 32,
-            throughput: DirectAgentGenerationThroughput(
-                phase: .generation,
-                prefillTokensPerSecond: 512,
-                generationTokensPerSecond: 41.2
-            )
+            completionTokenCount: 32
         ),
         contextWindow: DirectAgentContextWindowStatus(
             usedTokens: 35_000,

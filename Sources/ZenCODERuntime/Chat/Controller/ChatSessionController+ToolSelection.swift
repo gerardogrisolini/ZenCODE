@@ -192,8 +192,8 @@ extension ChatSessionController {
 
     /// Applies the current tool selection to the running session and returns
     /// the allowed tool names. A changed allowlist rebuilds the session,
-    /// keeping its conversation; otherwise its options are updated. A runtime
-    /// failure is presented, not thrown.
+    /// keeping its conversation, unless live voice is attached to it; otherwise
+    /// its options are updated. A runtime failure is presented, not thrown.
     @discardableResult
     package func updateSessionToolOptions(
         discoverExternalTools: Bool = true
@@ -215,8 +215,11 @@ extension ChatSessionController {
             return (allowedToolNames, .sessionUpdated)
         }
 
+        // A live session takes its new tools in place, on another connection:
+        // a new one would close its voice.
         let rebuildsSession = previousSnapshot != nil
             && previousAllowedToolNames != .some(allowedToolNames)
+            && realtimeVoiceLink?.isOpen != true
         do {
             if rebuildsSession {
                 cacheKey = previousSnapshot?.cacheKey ?? cacheKey

@@ -335,12 +335,19 @@ struct ZenWindowComposer: View {
 /// The status bar of a window, the last line of its composer: the only view
 /// of the chrome that reads the
 /// status, which changes with every snapshot of a turn, and voice mode's
-/// state, the app's, which every window shows.
+/// state, the app's, which every window shows, also while live voice follows
+/// another session.
 struct ZenWindowStatusBar: View {
     let session: ZenWindowSession
 
     var body: some View {
-        ZenStatusBar(state: ZenStatusBarState(session.status, voice: session.voiceState))
+        let voice = session.voiceState
+        ZenStatusBar(state: ZenStatusBarState(
+            session.status,
+            voice: voice,
+            // Text-to-speech reads what the window shows.
+            isVoiceElsewhere: voice.isOn && !voice.isTextToSpeech && !session.isVoiceWindow
+        ))
     }
 }
 
@@ -359,7 +366,7 @@ struct ZenWindowToolbarModifier: ViewModifier {
 
 extension ZenStatusBarState {
     /// The status bar of a window, field by field, with the app's voice mode.
-    init(_ status: ZenWindowStatus, voice: VoiceModeSessionState) {
+    init(_ status: ZenWindowStatus, voice: VoiceModeSessionState, isVoiceElsewhere: Bool) {
         self.init(
             isGenerating: status.isGenerating,
             turnStartedAt: status.turnStartedAt,
@@ -371,7 +378,8 @@ extension ZenStatusBarState {
             subscriptionUsage: status.subscriptionUsage,
             gitStatus: status.gitStatus,
             localExecAccessMode: status.localExecAccessMode,
-            voice: voice
+            voice: voice,
+            isVoiceElsewhere: isVoiceElsewhere
         )
     }
 }

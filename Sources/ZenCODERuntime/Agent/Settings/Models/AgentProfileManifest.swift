@@ -389,7 +389,10 @@ public struct AgentProfile: Codable, Hashable, Sendable {
             if !matchingKeys.isEmpty {
                 selectedKeys.formUnion(matchingKeys)
             } else if let normalizedName = tool.nilIfBlank,
-                      !AgentProfileStore.isFeatureManagementToolReference(normalizedName) {
+                      !AgentProfileStore.isFeatureManagementToolReference(normalizedName),
+                      // Only a host of sessions has that group: nothing to
+                      // grant here, not even a tool of that name.
+                      !TerminalToolSelectionCatalog.isSessionsReference(normalizedName) {
                 allowedToolNames.insert(
                     AgentProfileStore.normalizedExternalToolReference(normalizedName) ?? normalizedName
                 )

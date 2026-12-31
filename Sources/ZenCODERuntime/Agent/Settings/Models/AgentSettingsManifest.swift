@@ -28,7 +28,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     }
 
     /// v15: providers are identified by stable string keys (`openrouter`,
-    /// `chatgpt`, `ds4`, ...) instead of UUIDs; remote API model ids are
+    /// `chatgpt`, ...) instead of UUIDs; remote API model ids are
     /// `<providerKey>:<modelID>` and API keys are keyed by provider key.
     /// ``AgentProviderKeyMigration`` rewrites older files at startup.
     public static let currentVersion = 15
@@ -304,17 +304,11 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         var providersByID: [String: AgentSettingsProviderManifest] = [:]
         for model in models {
             if let provider = model.provider {
-                let runtime = provider.ds4Runtime ?? model.ds4Runtime
-                providersByID[provider.id] = AgentSettingsProviderManifest(
-                    provider: provider.withDS4Runtime(runtime)
-                )
+                providersByID[provider.id] = AgentSettingsProviderManifest(provider: provider)
             }
         }
         for provider in providers {
-            let inheritedRuntime = providersByID[provider.id]?.ds4Runtime
-            providersByID[provider.id] = provider.ds4Runtime == nil
-                ? provider.withDS4Runtime(inheritedRuntime)
-                : provider
+            providersByID[provider.id] = provider
         }
         return providersByID.values.sorted {
             let comparison = $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle)

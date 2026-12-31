@@ -15,10 +15,9 @@ import ZenCODERuntime
 /// ZenCODE: cron mails each job's output, so the only delivery setting is the
 /// block's `MAILTO`.
 ///
-/// A line written by `/cron add` runs ZenCRON, the stable host built by
-/// `zen --setup`, by absolute path; ZenCRON starts `zen`, searched on the block's
-/// `PATH=`. Lines written before ZenCRON existed run a bare `zen` and stay
-/// valid: `/cron list`, `remove` and `run` handle both kinds.
+/// A line written by `/cron add` runs `zen`, which cron finds on the block's
+/// `PATH=`. On macOS that `zen` moves the run into the login session of the user
+/// (`ZenCronSession`).
 extension TerminalChat {
     nonisolated static let cronUsageMessage =
         "Usage: /cron [list] | add [-json] [-agent <name>] <schedule> [-f <path>] <prompt> | remove <n> | run <n> | mailto [address|none|default]\n"

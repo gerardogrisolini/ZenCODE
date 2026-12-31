@@ -32,78 +32,12 @@ extension ZenWindowSession {
         agent: AgentProfile? = nil,
         modelID: String? = nil
     ) async throws -> ZenWindowSession {
-        let window = try await open(
-            runtime: runtime,
-            workspace: workspace,
-            sessionHost: runtime.sessionHost,
-            authorizer: runtime.authorizer,
-            commands: .window
-        ) { controller in
-            await controller.applyInitialAgentSelectionIfNeeded()
-            try controller.applyInitialSkillSelectionIfNeeded()
-            var isStarted = false
-            if let agent {
-                _ = try await controller.selectAgent(agent)
-                isStarted = true
-            }
-            if let modelID {
-                // The model the session has already creates no session.
-                let change = try await controller.selectModel(id: modelID).change
-                isStarted = isStarted || change == .sessionRecreated
-            }
-            guard !isStarted else { return }
-            // As the terminal does before its startup summary, create the
-            // runtime session and load the model. Reading the tool descriptors
-            // then uses the live backend, including runtime-discovered feature
-            // tools such as Xcode, whose discovery may request authorization.
-            // The hooks start the first session's task-graph observer when
-            // the session is created (`sessionDidCreate(reason:)`) and move
-            // it with the session from now on.
-            try await controller.startInitialSession()
-        }
-        // The startup offer of the task graphs earlier sessions left
-        // incomplete, as the window's line, only when there is something
-        // to offer (ZenWindowSession+ResumeTaskGraph.swift). The window
-        // is not returned yet, so only a line of its new room could start
-        // during the pre-check; the window then offers nothing.
-        if await window.hasOfferableResumableTaskGraphs(), !window.isBusy {
-            window.startExclusive(.app) { [weak window] _ in
-                await window?.runResumableTaskGraphOffer()
-            }
-        }
-        return window
-    }
-
-    /// Opens the Live session on the host of `live`, in its access mode and
-    /// with its agent. The agent selection creates the one runtime session and
-    /// loads the model, so nothing else starts it; no task graph is offered.
-    static func openLive(on live: ZenLiveRuntime, runtime: ZenAppRuntime) async throws -> ZenWindowSession {
-        try await open(
-            runtime: runtime,
-            workspace: live.sessionHost.environment.launchWorkingDirectory,
-            sessionHost: live.sessionHost,
-            authorizer: live.authorizer,
-            commands: .live,
-            isLive: true
-        ) { controller in
-            _ = try await controller.selectAgent(live.agent)
-        }
-    }
-
-    /// Opens a slot of `sessionHost`; `startSession` prepares and creates its
-    /// first runtime session.
-    private static func open(
-        runtime: ZenAppRuntime,
-        workspace: URL,
-        sessionHost: ChatSessionHost,
-        authorizer: ChatToolConsentAuthorizer,
-        commands: ZenAppCommands,
-        isLive: Bool = false,
-        startSession: @ChatSessionActor (ChatSessionController) async throws -> Void
-    ) async throws -> ZenWindowSession {
         let id = UUID()
-        let hooks = ZenWindowHooks(locksLanguageOnCreation: isLive)
+        let hooks = ZenWindowHooks()
         let presenter = ZenWindowPresenter()
+        let sessionHost = runtime.sessionHost
+        // Before the slot, whose runner is built with its host.
+        let guide = ZenSessionGuide(runtime: runtime)
         let descriptor = ChatSlotDescriptor(
             identity: .window(id.uuidString.lowercased()),
             workingDirectory: workspace,
@@ -113,17 +47,19 @@ extension ZenWindowSession {
                 gatesWorkspaceAccess: false,
                 openExternal: runtime.openExternal
             ),
-            authorizer: authorizer,
+            authorizer: runtime.authorizer,
             channelHooks: hooks,
-            commandRegistry: commands.registry,
+            commandRegistry: ZenAppCommands.registry,
             defaultOrigin: .app,
             publishesState: true,
             keepsSelectionOnNewSession: true,
-            // The host of Live has one slot, which runs on the host's runner.
-            usesDedicatedRunner: !isLive
+            usesDedicatedRunner: true,
+            sessionToolHost: guide.host
         )
         let slotID = try await sessionHost.openSlot(descriptor)
         await ZenWindowSteps.bind(hooks: hooks, presenter: presenter, to: sessionHost, slotID: slotID)
+        // Where Telegram takes what the session is told of those it guides.
+        await sessionHost.setNoticeSource(guide.noticeSource, in: slotID)
         do {
             guard let runner = await sessionHost.runner(in: slotID) else {
                 throw ChatSessionHostError.unknownSlot
@@ -133,27 +69,64 @@ extension ZenWindowSession {
             await runner.setLocalExecAccessMode(accessMode)
             let sessionID = "\(ChatSlotDescriptor.defaultSessionIDPrefix)-\(UUID().uuidString.lowercased())"
             let incarnation = try await sessionHost.newSession(in: slotID, sessionID: sessionID)
-            try await startSession(incarnation.controller)
+            try await startSession(of: incarnation.controller, agent: agent, modelID: modelID)
             let window = ZenWindowSession(
                 id: id,
                 workspace: workspace,
                 runtime: runtime,
-                sessionHost: sessionHost,
-                commands: commands,
-                isLive: isLive,
                 hooks: hooks,
                 presenter: presenter,
+                guide: guide,
                 incarnation: incarnation,
                 runner: runner,
                 localExecAccessMode: accessMode
             )
             await window.start()
+            // The startup offer of the task graphs earlier sessions left
+            // incomplete, as the window's line, only when there is something
+            // to offer (ZenWindowSession+ResumeTaskGraph.swift). The window
+            // is not returned yet, so only a line of its new room could start
+            // during the pre-check; the window then offers nothing.
+            if await window.hasOfferableResumableTaskGraphs(), !window.isBusy {
+                window.startResumableTaskGraphOffer()
+            }
             return window
         } catch {
             // The host shuts the slot's runner down with the slot.
             await sessionHost.closeSlot(slotID)
             throw error
         }
+    }
+
+    /// Prepares the selection of the first session of a window and creates its
+    /// runtime session: with `agent` and `modelID`, or with the defaults.
+    @ChatSessionActor
+    private static func startSession(
+        of controller: ChatSessionController,
+        agent: AgentProfile?,
+        modelID: String?
+    ) async throws {
+        await controller.applyInitialAgentSelectionIfNeeded()
+        try controller.applyInitialSkillSelectionIfNeeded()
+        var isStarted = false
+        if let agent {
+            _ = try await controller.selectAgent(agent)
+            isStarted = true
+        }
+        if let modelID {
+            // The model the session has already creates no session.
+            let change = try await controller.selectModel(id: modelID).change
+            isStarted = isStarted || change == .sessionRecreated
+        }
+        guard !isStarted else { return }
+        // As the terminal does before its startup summary, create the
+        // runtime session and load the model. Reading the tool descriptors
+        // then uses the live backend, including runtime-discovered feature
+        // tools such as Xcode, whose discovery may request authorization.
+        // The hooks start the first session's task-graph observer when
+        // the session is created (`sessionDidCreate(reason:)`) and move
+        // it with the session from now on.
+        try await controller.startInitialSession()
     }
 
     private func start() async {

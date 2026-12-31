@@ -17,6 +17,8 @@ public enum AgentStandaloneSystemPrompt {
     ///   whose `cwd` is a `--worktree` worktree
     ///   (``SystemPromptBuilder/worktreeSection(name:path:)``), placed right
     ///   after the working-directory section; `nil` otherwise.
+    /// - Parameter sessionToolsSection: What the host of the `sessions.*`
+    ///   tools says of them, for a session that may call one; `nil` otherwise.
     /// - Parameter promptFiles: The files already read for the session
     ///   (``AgentStandalonePromptFiles``, loaded with the same
     ///   `locksModelToSession`), so the composition reads nothing from disk;
@@ -32,6 +34,7 @@ public enum AgentStandaloneSystemPrompt {
         selectedSkillSection: String? = nil,
         responseLanguageSection: String? = nil,
         worktreeSection: String? = nil,
+        sessionToolsSection: String? = nil,
         promptFiles: AgentStandalonePromptFiles? = nil
     ) -> SystemPromptSections {
         let promptFiles = promptFiles ?? AgentStandalonePromptFiles.load(
@@ -75,7 +78,8 @@ public enum AgentStandaloneSystemPrompt {
             allowedToolNames: allowedToolNames,
             selectedSkillSection: selectedSkillSection,
             responseLanguageSection: responseLanguageSection,
-            worktreeSection: worktreeSection
+            worktreeSection: worktreeSection,
+            sessionToolsSection: sessionToolsSection
         )
     }
 }

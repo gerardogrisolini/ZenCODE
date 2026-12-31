@@ -261,6 +261,7 @@ extension SupportDirectoryArchive {
                 manifest: manifest,
                 to: stagingURL
             )
+            try markSettingsAsComplete(in: stagingURL, destinationURL: destinationURL)
         } catch {
             throw SupportDirectoryArchiveError.importFailed(error.localizedDescription)
         }
@@ -321,6 +322,29 @@ extension SupportDirectoryArchive {
             fileCount: manifest.entries.count,
             totalBytes: try Manifest.totalSize(of: manifest.entries)
         )
+    }
+
+    /// Makes the secrets of the imported `settings.json` the only ones. The
+    /// keychain of a Mac still has those of the directory that is replaced, and
+    /// without this they would join the imported ones. They move to the store,
+    /// in place of the old ones, at the next start or save.
+    static func markSettingsAsComplete(in stagingURL: URL, destinationURL: URL) throws {
+        let stagedURL = stagingURL.appendingPathComponent(AgentSettingsManifestStore.settingsFilename)
+        let settingsURL = destinationURL.appendingPathComponent(AgentSettingsManifestStore.settingsFilename)
+        guard FileManager.default.fileExists(atPath: stagedURL.path) else { return }
+        // A store that holds nothing, or none at all, has nothing to mix.
+        switch try? AgentSettingsSecretsStore(settingsURL: settingsURL).holding(fresh: true) {
+        case .unsupported:
+            return
+        case let .generations(held) where held.isEmpty:
+            return
+        case .generations, nil:
+            break
+        }
+        let store = AgentSettingsSecretsStore(settingsURL: stagedURL)
+        if let marked = store.markedAsComplete(try Data(contentsOf: stagedURL)) {
+            try SensitiveFilePermissions.write(marked, to: stagedURL)
+        }
     }
 
     /// Hard-links the destination's `.manifests.lock` into the staging directory

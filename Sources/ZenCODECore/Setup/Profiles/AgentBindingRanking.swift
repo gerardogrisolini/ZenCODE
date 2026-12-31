@@ -49,8 +49,7 @@ enum AgentBindingRanking {
         /// The matched models with their standard row, best first (see
         /// ``places(of:)``).
         let ranked: [RankedModel]
-        /// The configured models the leaderboard does not know and the ones that
-        /// run locally, in catalog order.
+        /// The configured models the leaderboard does not know, in catalog order.
         let unranked: [AgentSettingsModelManifest]
         /// Why no agent was changed although some model is ranked: a short
         /// English sentence without final punctuation that names the profile
@@ -72,8 +71,7 @@ enum AgentBindingRanking {
     ///   ``normalizedKey(_:)``, ``splitDateToken(_:)``), or to the one of an
     ///   earlier version of it, or of the latest version when it names none
     ///   (``splitVersion(_:)``). The rows of that name are its variants, one for
-    ///   each thinking level. A model that runs locally is not matched: the
-    ///   leaderboard measures the hosted one.
+    ///   each thinking level.
     /// - The standard row is the highest score among the rows without a level
     ///   or with a level the model offers (`availableThinkingSelections`), and
     ///   the highest of all the rows when none is compatible. Reporter and
@@ -111,7 +109,7 @@ enum AgentBindingRanking {
         var matched: [Variants] = []
         var unranked: [AgentSettingsModelManifest] = []
         for model in models {
-            guard !runsLocally(model), let match = match(for: model, in: groups) else {
+            guard let match = match(for: model, in: groups) else {
                 unranked.append(model)
                 continue
             }
@@ -417,11 +415,6 @@ enum AgentBindingRanking {
             .prefix(count)
             .sorted { $0.offset < $1.offset }
             .map(\.element)
-    }
-
-    /// Whether `model` is served by the local DS4 runtime.
-    private static func runsLocally(_ model: AgentSettingsModelManifest) -> Bool {
-        model.ds4Runtime != nil || model.provider?.ds4Runtime != nil
     }
 
     private static func binding(for ranked: RankedModel) -> AgentModelBinding {

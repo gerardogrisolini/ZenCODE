@@ -36,7 +36,7 @@ package enum ZenAppLaunchCommand {
 
     /// Options of the other modes, refused with `--ui`.
     static let conflictingOptions: Set<String> = [
-        "-p", "--prompt", "-f", "--jsonl", "--acp", "--tui", "--telegram",
+        "-p", "--prompt", "-f", "--jsonl", "--acp", "--tui", "--telegram", "--session-link",
         "--max-tool-rounds", "--max-output-tokens"
     ]
 
@@ -261,8 +261,21 @@ package enum ZenAppLaunchCommand {
                 layout: layout,
                 stamp: stamp,
                 writeIcon: { icon in try await tools.writeAppIcon(executable, icon) },
-                sign: { bundle in try await tools.signAppBundle(bundle) }
+                sign: { bundle in
+                    let fingerprint = tools.signingCertificate()
+                    if fingerprint != nil {
+                        tools.writeOutput(signingRequestMessage)
+                    }
+                    return try await tools.signAppBundle(bundle, fingerprint)
+                }
             )
+            if case let .adHoc(identityFailure?) = result.signature {
+                tools.writeError(
+                    "ZenCODE: \(destination.path) is signed ad hoc, not with the signing identity of zen "
+                        + "(\(identityFailure)). It works, but macOS takes it for a new app and may ask for "
+                        + "its permissions again.\n"
+                )
+            }
             if let iconFailure = result.iconFailure {
                 tools.writeError(
                     "ZenCODE: \(destination.path) has the generic icon: its icon could not be written (\(iconFailure)).\n"
@@ -279,6 +292,16 @@ package enum ZenAppLaunchCommand {
             return nil
         }
     }
+
+    /// Printed before the app is signed with the local identity, when macOS
+    /// asks the user to confirm. `Scripts/signing-support.sh` says the same for
+    /// `zen`.
+    static let signingRequestMessage = """
+        Signing ZenCODE.app with the signing identity of zen. macOS asks to use its key: enter the password \
+        of the keychain (normally the one of your Mac) and choose "Allow", not "Always Allow", which would \
+        let any program sign a fake zen and read your saved tokens.
+
+        """
 
     /// Runs the release build, then asks SwiftPM for its bin directory.
     static func build(
@@ -383,9 +406,15 @@ extension ZenAppLaunchCommand {
         /// Writes the icon of `ZenCODE.app` to `icon` with the installed app
         /// `executable` (`ZenAppInstallation.writeApplicationIcon`).
         var writeAppIcon: @Sendable (_ executable: URL, _ icon: URL) async throws -> Void
-        /// Signs `ZenCODE.app` ad hoc, in place
-        /// (`ZenAppInstallation.signApplicationBundle`).
-        var signAppBundle: @Sendable (_ bundle: URL) async throws -> Void
+        /// The certificate `zen` is signed with, if any
+        /// (`ZenCodeSigning.runningCertificateFingerprint`).
+        var signingCertificate: @Sendable () -> String?
+        /// Signs `ZenCODE.app` in place, with the identity of the certificate
+        /// or else ad hoc (`ZenAppInstallation.signApplicationBundle`).
+        var signAppBundle: @Sendable (
+            _ bundle: URL,
+            _ fingerprint: String?
+        ) async throws -> ZenAppInstallation.ApplicationBundleSignature
         var writeOutput: @Sendable (String) -> Void
         var writeError: @Sendable (String) -> Void
 
@@ -430,18 +459,22 @@ extension ZenAppLaunchCommand {
             writeAppIcon: { executable, icon in
                 try await ZenAppInstallation.writeApplicationIcon(executable: executable, icon: icon)
             },
-            signAppBundle: { bundle in
-                try await ZenAppInstallation.signApplicationBundle(bundle)
+            signingCertificate: { ZenCodeSigning.runningCertificateFingerprint() },
+            signAppBundle: { bundle, fingerprint in
+                try await ZenAppInstallation.signApplicationBundle(
+                    bundle,
+                    fingerprint: fingerprint,
+                    keychain: ProcessInfo.processInfo.environment[ZenCodeSigning.keychainEnvironmentKey]?.nilIfBlank
+                )
             },
             writeOutput: { AgentOutput.standardOutput.writeString($0) },
             writeError: { AgentOutput.standardError.writeString($0) }
         )
     }
 
-    /// The real `swift`, started the way the ZenCRON build starts it: the
-    /// toolchain found like `SwiftFeatureRuntime` does, the developer
-    /// environment with the toolchain first on `PATH`, a timeout, and a
-    /// periodic progress call.
+    /// The real `swift`: the toolchain found like `SwiftFeatureRuntime` does,
+    /// the developer environment with the toolchain first on `PATH`, a timeout,
+    /// and a periodic progress call.
     private static func runSwift(
         arguments: [String],
         workingDirectory: URL,

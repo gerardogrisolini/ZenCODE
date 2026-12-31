@@ -169,44 +169,9 @@ public protocol AgentRuntimeBackend: Actor {
     ) async throws -> DirectAgentResponse
 
     func snapshotSession(id: String) -> AgentRuntimeSessionSnapshot?
-
-    /// Persists the engine KV cache of `sessionID` to `url`. Called ONLY when
-    /// the user saves a session explicitly. Backends with an in-process engine
-    /// (DS4) write the live state of the session; they never open the model nor
-    /// evaluate a prompt for it. The default implementation does nothing.
-    func saveEngineCheckpoint(
-        sessionID: String,
-        to url: URL
-    ) async throws -> AgentEngineCheckpointSaveOutcome
-
-    /// Loads the engine KV cache stored at `url` into `sessionID`, and
-    /// re-attaches the private replay data of the checkpoint to the restored
-    /// messages. Called ONLY when a saved session is loaded. `onEvent` receives
-    /// the engine status when the model has to be opened. The default
-    /// implementation does nothing.
-    func restoreEngineCheckpoint(
-        sessionID: String,
-        from url: URL,
-        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async -> AgentEngineCheckpointRestoreOutcome
 }
 
 extension AgentRuntimeBackend {
-    public func saveEngineCheckpoint(
-        sessionID _: String,
-        to _: URL
-    ) async throws -> AgentEngineCheckpointSaveOutcome {
-        .notApplicable
-    }
-
-    public func restoreEngineCheckpoint(
-        sessionID _: String,
-        from _: URL,
-        onEvent _: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async -> AgentEngineCheckpointRestoreOutcome {
-        .notApplicable
-    }
-
     public func activeToolDescriptors(
         sessionID _: String?
     ) async -> [DirectToolDescriptor] {

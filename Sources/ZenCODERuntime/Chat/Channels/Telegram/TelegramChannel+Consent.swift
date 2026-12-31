@@ -123,17 +123,22 @@ extension TelegramChannel {
         case .allowOnce:
             return true
         case .allowAlways:
-            do {
-                try LocalExecPermissionPolicy.saveAlwaysAllowed(authorization)
-            } catch {
-                ZenLogger.warning(
-                    .diagnostics,
-                    "Failed to save an \"always\" approval: \(error.localizedDescription)"
-                )
-            }
+            saveAlwaysAllowed(authorization)
             return true
         case .denyOnce, .denyAlways, nil:
             return false
+        }
+    }
+
+    /// Saves the *Always* given to `authorization`, the access to a folder.
+    func saveAlwaysAllowed(_ authorization: AgentToolAuthorizationRequest) {
+        do {
+            try LocalExecPermissionPolicy.saveAlwaysAllowed(authorization)
+        } catch {
+            ZenLogger.warning(
+                .diagnostics,
+                "Failed to save an \"always\" approval: \(error.localizedDescription)"
+            )
         }
     }
 
@@ -240,8 +245,8 @@ extension TelegramChannel {
         return true
     }
 
-    /// Refuses the readers still waiting, the menu waiting for a tap
-    /// included: the channel stops reading the chat.
+    /// Refuses the readers still waiting, the menu waiting for a tap and those
+    /// waiting their turn included: the channel stops reading the chat.
     func cancelPendingReaders() {
         if let reader = pendingLineReader {
             pendingLineReader = nil
@@ -251,9 +256,10 @@ extension TelegramChannel {
             pendingAttachmentReader = nil
             reader.continuation.resume(returning: nil)
         }
+        choiceMenuTurns.refuseWaiters()
         if let reader = pendingChoiceReader {
             pendingChoiceReader = nil
-            reader.continuation.resume(returning: nil)
+            reader.continuation.resume(returning: .withdrawn)
         }
     }
 

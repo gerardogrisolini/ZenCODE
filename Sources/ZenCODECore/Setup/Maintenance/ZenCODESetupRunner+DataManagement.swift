@@ -131,8 +131,15 @@ extension ZenCODESetupRunner {
                     }
                 }
                 if imported == true {
-                    // An imported backup may predate settings v15: migrate it
-                    // to provider keys before setup reads it again.
+                    // The backup has its API keys and sign-ins in plain text:
+                    // they move to the secret store of the system.
+                    do {
+                        try AgentSettingsManifestStore.prepareSecrets(operatorIsPresent: true)
+                    } catch {
+                        write("\(error.localizedDescription)\n")
+                    }
+                    // It may also predate settings v15: migrate it to provider
+                    // keys before setup reads it again.
                     AgentProviderKeyMigration.migrateIfNeededReportingFailures()
                     await MemoryGraphStoreRegistry.shared.reset()
                     return .dataReplaced
@@ -224,7 +231,8 @@ extension ZenCODESetupRunner {
             """
             Export writes every file under:
             \(supportDirectoryURL.path)
-            The archive contains provider credentials and is not encrypted.
+            The archive contains every API key and sign-in, also the ones kept in
+            the secret store of the system, and is not encrypted.
 
             """
         )

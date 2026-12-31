@@ -16,8 +16,9 @@ extension ZenDoctor {
     static func configurationSection(
         paths: ManifestPaths,
         fileManager: FileManager,
-        settingsRead: ManifestReadOutcome<AgentSettingsManifest>
+        settings: SettingsRead
     ) -> ZenDoctorSection {
+        let settingsRead = settings.manifest
         var checks: [ZenDoctorCheck] = []
 
         let settingsURL = paths.settings
@@ -35,8 +36,9 @@ extension ZenDoctor {
             agentsURL: agentsURL
         ))
 
-        // settings.json contains provider keys, so its privacy is worth checking
-        // whenever the file is present (even if it does not decode).
+        // settings.json contains provider keys where the system has no store for
+        // them, so its privacy is worth checking whenever the file is present
+        // (even if it does not decode).
         if case .missing = settingsRead {
             // No file: nothing to report.
         } else {
@@ -46,11 +48,24 @@ extension ZenDoctor {
                 url: settingsURL,
                 fileManager: fileManager
             ))
+            checks.append(secretsCheck(settings.secrets, settingsURL: settingsURL))
+        }
+        let invalidCopyURL = paths.supportDirectory
+            .appendingPathComponent(AgentSettingsManifestStore.invalidManifestCopyFilename)
+        if fileManager.fileExists(atPath: invalidCopyURL.path) {
+            checks.append(ZenDoctorCheck(
+                id: "configuration.invalidSettingsCopy",
+                title: "Copy of an invalid settings.json",
+                status: .warning,
+                detail: "\(invalidCopyURL.path) may hold API keys and sign-ins in plain text.",
+                remedy: "Delete it when you no longer need it."
+            ))
         }
 
         // Model configuration summary (counts and names only, never keys).
         if case let .value(manifest) = settingsRead {
-            checks.append(modelsCheck(manifest))
+            let knowsKeys = if case .unavailable = settings.secrets { false } else { true }
+            checks.append(modelsCheck(manifest, knowsKeys: knowsKeys))
             checks.append(selectedModelCheck(manifest))
         } else {
             checks.append(
@@ -146,10 +161,49 @@ extension ZenDoctor {
         }
     }
 
-    private static func modelsCheck(_ manifest: AgentSettingsManifest) -> ZenDoctorCheck {
+    private static func secretsCheck(_ location: SecretsLocation, settingsURL: URL) -> ZenDoctorCheck {
+        let status: ZenDoctorStatus
+        let detail: String
+        var remedy: String?
+        switch location {
+        case .nowhere:
+            status = .info
+            detail = "None is saved."
+        case .store:
+            status = .ok
+            #if os(macOS)
+            detail = "In the login keychain of macOS, not in settings.json."
+            #else
+            detail = "In \(SupportDirectoryArchive.encryptedSecretsFilename), which systemd encrypts for this user "
+                + "of this computer, not in settings.json."
+            #endif
+        case let .file(storeProblem?):
+            status = .warning
+            detail = "In plain text in \(settingsURL.path): this system has no secret store ZenCODE can use "
+                + "(\(storeProblem))."
+            remedy = "Nothing to do in ZenCODE: they move by themselves at the first start with a store"
+                + " (on Linux, a running systemd 256 or later)."
+        case .file(nil):
+            status = .warning
+            detail = "In plain text in \(settingsURL.path)."
+            remedy = "Start zen once: it moves them to the secret store of the system, or says why it cannot."
+        case let .unavailable(error):
+            status = .failure
+            detail = error.localizedDescription
+        }
+        return ZenDoctorCheck(
+            id: "configuration.secrets",
+            title: "API keys and sign-ins",
+            status: status,
+            detail: detail,
+            remedy: remedy
+        )
+    }
+
+    private static func modelsCheck(_ manifest: AgentSettingsManifest, knowsKeys: Bool) -> ZenDoctorCheck {
         let count = manifest.models.count
         let remoteProvidersWithoutKey = manifest.models.compactMap { model -> AgentRemoteProvider? in
-            guard model.kind == .remoteAPI,
+            guard knowsKeys, model.kind == .remoteAPI,
                   let provider = model.provider,
                   provider.requiresAPIKey else {
                 return nil

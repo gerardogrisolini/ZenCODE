@@ -67,9 +67,8 @@ public enum ChatIncarnationChange: Sendable, Equatable {
     /// The saved session's runtime session, prompt skills, and task graph are
     /// restored. `transcript` is the conversation to present, oldest first;
     /// `contextWindow` the context window the session was saved with. Sent
-    /// before the loaded notice is presented and the engine checkpoint is
-    /// restored: the point where a channel that replays a restored
-    /// conversation presents it.
+    /// before the loaded notice is presented: the point where a channel that
+    /// replays a restored conversation presents it.
     case savedSessionDidRestore(
         transcript: [AgentRuntimeMessage],
         contextWindow: DirectAgentContextWindowStatus?
@@ -97,11 +96,10 @@ public enum ChatIncarnationChange: Sendable, Equatable {
 /// channel through the ``ChatSessionPresenter`` or the operation's result.
 /// The one exception is ``ChatIncarnationChange/savedSessionDidRestore(transcript:contextWindow:)``,
 /// the point where a channel that replays a restored conversation presents
-/// it, so that the replay precedes the loaded notice and the engine
-/// checkpoint exactly where it always did; the operation's result carries the
-/// same transcript for channels that set no hooks. The approval of a plan
-/// (`/plan approve`) calls ``responseLanguageShouldLock()`` before its
-/// implementation turn starts.
+/// it, so that the replay precedes the loaded notice; the operation's result
+/// carries the same transcript for channels that set no hooks. The approval
+/// of a plan (`/plan approve`) calls ``responseLanguageShouldLock()`` before
+/// its implementation turn starts.
 ///
 /// The shared dispatcher of slash commands
 /// (``ChatSessionController/handleCommandLine(_:context:)``) calls the

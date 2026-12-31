@@ -166,6 +166,9 @@ public enum ChatGPTSubscriptionAuthService {
     /// request in flight per token so simultaneous expired-session checks and
     /// 401/403 upgrade retries do not race to use the same token.
     private static let refreshCoordinator = ChatGPTSubscriptionRefreshCoordinator()
+    private static let credentialRenewal = SubscriptionCredentialRenewal<CodexAgentCredentials>(
+        providerTitle: AgentRemoteProvider.chatGPTSubscriptionDisplayTitle
+    )
     private static let authorizeURL = URL(string: "https://auth.openai.com/oauth/authorize")!
     private static let redirectURI = "http://localhost:1455/auth/callback"
     private static let scope = "openid profile email offline_access"
@@ -232,18 +235,16 @@ public enum ChatGPTSubscriptionAuthService {
             // spending a consumed refresh token. Environment credentials are
             // never re-read.
             return try await SubscriptionRefreshLock.withLock { () async throws -> CodexAgentCredentials in
-                var stored: CodexAgentCredentials?
-                if environmentAccessToken() == nil {
-                    stored = try? loadCredentials(accountID: accountID)
+                try await credentialRenewal.renew(credentials, accountID: accountID) {
+                    guard environmentAccessToken() == nil else { return nil }
+                    let id = accountID ?? AgentSubscriptionAccountsManifest.primaryAccountID
+                    return try AgentSettingsManifestStore.loadBeforeCredentialRenewal()?
+                        .chatGPTSubscriptionAccounts.first { $0.id == id && $0.credentials.isComplete }?.credentials
+                } save: {
+                    try saveCredentials($0, accountID: accountID)
+                } request: {
+                    try await tokenRefresher($0.refreshToken)
                 }
-                if let stored,
-                   stored.accessToken != credentials.accessToken,
-                   !stored.isExpiredOrNearlyExpired {
-                    return stored
-                }
-                let renewedCredentials = try await tokenRefresher((stored ?? credentials).refreshToken)
-                try ChatGPTSubscriptionAuthService.saveCredentials(renewedCredentials, accountID: accountID)
-                return renewedCredentials
             }
         }
         return refreshedCredentials

@@ -5,13 +5,16 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The live voice settings of `zen --setup` > Providers and models: for each
-//  live (realtime) model of a provider, the voice and, on a custom endpoint
-//  (a local or self-hosted OpenAI Realtime compatible server), the model that
-//  transcribes the user's speech. They are stored in the model's
-//  `generation.overrides` (`realtimeVoice`, `realtimeInputTranscriptionModel`)
-//  and applied when the live session connects. The audio sample rate is fixed
-//  and is not a setting. Before the voice menu the setup shows the page where
-//  the provider's voices can be heard, when it has one; it plays no audio.
+//  live (realtime) model of a provider, the voice, on a custom endpoint
+//  (a local or self-hosted OpenAI Realtime compatible server) the model that
+//  transcribes the user's speech, the silence before an answer where the
+//  provider documents it, and the inactivity pause. They are stored in the
+//  model's `generation.overrides` (`realtimeVoice`,
+//  `realtimeInputTranscriptionModel`, `realtimeResponseDelaySeconds`,
+//  `realtimeIdlePauseMinutes`) and applied when the live session connects. The
+//  audio sample rate is fixed and is not a setting. Before the voice menu the
+//  setup shows the page where the provider's voices can be heard, when it has
+//  one; it plays no audio.
 //
 
 import Foundation
@@ -28,6 +31,46 @@ extension ZenCODESetupRunner {
 
     /// The value that stands for "no value" in a live voice text prompt.
     static let liveVoiceClearInput = "-"
+
+    /// What the answer to a live voice number prompt stands for.
+    enum LiveVoiceNumber<Value: Equatable>: Equatable {
+        /// No value: the default applies.
+        case unset
+        case value(Value)
+        /// Not a number in the accepted range.
+        case invalid
+    }
+
+    /// The seconds of silence `typed` stands for; a point or a comma separates
+    /// the decimals.
+    static func liveVoiceResponseDelay(_ typed: String) -> LiveVoiceNumber<Double> {
+        guard let text = liveVoiceTextValue(typed) else {
+            return .unset
+        }
+        guard let seconds = Double(text.replacingOccurrences(of: ",", with: ".")),
+              AgentGenerationParameterOverrides.realtimeResponseDelaySecondsRange.contains(seconds) else {
+            return .invalid
+        }
+        return .value(seconds)
+    }
+
+    /// The minutes of the inactivity pause `typed` stands for; 0 never pauses.
+    static func liveVoiceIdlePauseMinutes(_ typed: String) -> LiveVoiceNumber<Int> {
+        guard let text = liveVoiceTextValue(typed) else {
+            return .unset
+        }
+        guard let minutes = Int(text),
+              AgentGenerationParameterOverrides.realtimeIdlePauseMinutesRange.contains(minutes) else {
+            return .invalid
+        }
+        return .value(minutes)
+    }
+
+    /// `seconds` without a needless decimal: `1`, `1.5`.
+    static func liveVoiceSecondsText(_ seconds: Double) -> String {
+        let text = String(seconds)
+        return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
+    }
 
     /// The live provider entry of a remote model, or `nil` when the model is
     /// not a live one.
@@ -95,10 +138,12 @@ extension ZenCODESetupRunner {
     static func hasLiveVoiceSettings(_ model: AgentSettingsModelManifest) -> Bool {
         model.generationParameterOverrides?.realtimeVoice != nil
             || model.generationParameterOverrides?.realtimeInputTranscriptionModel != nil
+            || model.generationParameterOverrides?.realtimeResponseDelaySeconds != nil
+            || model.generationParameterOverrides?.realtimeIdlePauseMinutes != nil
     }
 
-    /// The menu detail of a live model: its voice and, where it is a setting,
-    /// its input transcription model.
+    /// The menu detail of a live model: its voice, where it is a setting its
+    /// input transcription model, and the timing values that are set.
     static func liveVoiceDetail(
         _ model: AgentSettingsModelManifest,
         entry: RealtimeProviderEntry
@@ -119,6 +164,13 @@ extension ZenCODESetupRunner {
             } else {
                 detail += ", no transcription model"
             }
+        }
+        // A provider without a response delay ignores a stored one.
+        if entry.responseDelaySeconds != nil, let seconds = overrides?.realtimeResponseDelaySeconds {
+            detail += ", answers after \(liveVoiceSecondsText(seconds)) s"
+        }
+        if let minutes = overrides?.realtimeIdlePauseMinutes {
+            detail += minutes == 0 ? ", never pauses" : ", pauses after \(minutes) min"
         }
         return detail
     }
@@ -239,8 +291,67 @@ extension ZenCODESetupRunner {
             overrides.realtimeInputTranscriptionModel = transcription
             summary += " Input transcription: \(transcription ?? "server decides")."
         }
+
+        if let providerDelay = entry.responseDelaySeconds {
+            let range = AgentGenerationParameterOverrides.realtimeResponseDelaySecondsRange
+            let rangeText = "\(liveVoiceSecondsText(range.lowerBound)) to \(liveVoiceSecondsText(range.upperBound))"
+            let seconds = try promptLiveVoiceNumber(
+                "Seconds of silence before the answer",
+                savedValue: overrides.realtimeResponseDelaySeconds.map { liveVoiceSecondsText($0) },
+                help: "How long you stay silent before the provider takes your sentence as finished and answers: "
+                    + "\(liveVoiceSecondsText(providerDelay)) s by default, from \(rangeText). A high value makes the "
+                    + "answers slower; a low one can interrupt you when you pause. Enter keeps the value shown; "
+                    + "\(liveVoiceClearInput) (or an empty field when no value is shown) uses the provider's default.",
+                invalidMessage: "Enter a number of seconds from \(rangeText), or \(liveVoiceClearInput) for the default.",
+                parse: liveVoiceResponseDelay
+            )
+            overrides.realtimeResponseDelaySeconds = seconds
+            summary += " Answers after \(liveVoiceSecondsText(seconds ?? providerDelay)) s of silence."
+        }
+
+        let pauseRange = AgentGenerationParameterOverrides.realtimeIdlePauseMinutesRange
+        let defaultPauseMinutes = Int(RealtimeVoiceLink.defaultIdlePause.components.seconds / 60)
+        let pauseMinutes = try promptLiveVoiceNumber(
+            "Minutes without speech before live voice pauses",
+            savedValue: overrides.realtimeIdlePauseMinutes.map { String($0) },
+            help: "Live voice pauses itself after this many minutes without speech: \(defaultPauseMinutes) by default, "
+                + "0 means never, at most \(pauseRange.upperBound). Without the pause the microphone stays open and its "
+                + "audio keeps going to the provider, which may cost money. Enter keeps the value shown; "
+                + "\(liveVoiceClearInput) (or an empty field when no value is shown) uses the default.",
+            invalidMessage: "Enter a whole number of minutes from \(pauseRange.lowerBound) to \(pauseRange.upperBound), "
+                + "or \(liveVoiceClearInput) for the default.",
+            parse: liveVoiceIdlePauseMinutes
+        )
+        overrides.realtimeIdlePauseMinutes = pauseMinutes
+        let effectivePauseMinutes = pauseMinutes ?? defaultPauseMinutes
+        summary += effectivePauseMinutes == 0
+            ? " Never pauses."
+            : " Pauses after \(effectivePauseMinutes) min without speech."
+
         AgentOutput.standardError.writeString("\(summary)\n")
         return modelWithGenerationParameterOverrides(model, overrides.normalized().nilIfEmpty)
+    }
+
+    /// Asks for an optional number until the answer is one in range or no
+    /// value; an answer that is neither is reported and asked again.
+    private static func promptLiveVoiceNumber<Value: Equatable>(
+        _ label: String,
+        savedValue: String?,
+        help: String,
+        invalidMessage: String,
+        parse: (String) -> LiveVoiceNumber<Value>
+    ) throws -> Value? {
+        while true {
+            let typed = try promptString(label, defaultValue: savedValue, allowEmpty: true, help: help)
+            switch parse(typed) {
+            case .unset:
+                return nil
+            case let .value(value):
+                return value
+            case .invalid:
+                AgentOutput.standardError.writeString("\(invalidMessage)\n")
+            }
+        }
     }
 
     /// The trimmed value of a live voice text prompt; an empty answer and
@@ -270,8 +381,7 @@ extension ZenCODESetupRunner {
             generationParameterOverrides: overrides,
             apiKey: model.apiKey,
             thinkingOptions: model.thinkingOptions,
-            defaultThinkingSelection: model.defaultThinkingSelection,
-            ds4Runtime: model.ds4Runtime
+            defaultThinkingSelection: model.defaultThinkingSelection
         )
     }
 }

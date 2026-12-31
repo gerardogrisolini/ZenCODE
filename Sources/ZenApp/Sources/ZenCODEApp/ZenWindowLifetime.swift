@@ -32,14 +32,12 @@ import ZenAppSession
 /// whenever the window becomes the key one, changes its selected session, or
 /// opens its first session while already key, the runtime hears of it
 /// (``ZenAppRuntime/windowDidBecomeActive(_:)``), so voice mode follows the
-/// session the operator works in, and goes back to the selected one when Live
-/// stops. The notification of the hosting NSWindow,
+/// session the operator works in. The notification of the hosting NSWindow,
 /// rather than SwiftUI's active state, says exactly when this window became
 /// key, whether a click or the Window menu brought it forward, and keeps
 /// firing while SwiftUI hides the content; a sheet or a panel that takes the
 /// key status moves voice mode nowhere. The notification also reads the app's
-/// projects again (``ZenProjectRegistry/reload()``) and its live models
-/// (``ZenLiveModels/refresh()``).
+/// projects again (``ZenProjectRegistry/reload()``).
 @MainActor
 @Observable
 final class ZenWindowLifetime {
@@ -114,11 +112,9 @@ final class ZenWindowLifetime {
         ) { _ in
             MainActor.assumeIsolated {
                 self.windowDidBecomeKey()
-                // The projects, their saved sessions, and the configured
-                // models may have changed while the window was not the key
-                // one.
+                // The projects and their saved sessions may have changed
+                // while the window was not the key one.
                 Task { await self.runtime?.projects.reload() }
-                self.runtime?.liveModels.refresh()
             }
         }
         if window.isKeyWindow {
@@ -127,16 +123,12 @@ final class ZenWindowLifetime {
     }
 
     /// The hosting window became the key one or changed its selection: voice
-    /// mode follows its shown session from now on. Nothing before the first
-    /// session opened and once the window closed.
+    /// mode follows its selected session from now on. Nothing before the
+    /// first session opened and once the window closed.
     func windowDidBecomeKey() {
         guard !isWindowClosed, window?.isKeyWindow == true,
-              let workspaceWindow, let runtime else { return }
-        // With Live on screen the selected session too: voice mode stays on
-        // Live and goes back to that one.
-        for session in [workspaceWindow.selectedSession, workspaceWindow.shownSession].compactMap(\.self) {
-            runtime.windowDidBecomeActive(session)
-        }
+              let session = workspaceWindow?.selectedSession, let runtime else { return }
+        runtime.windowDidBecomeActive(session)
     }
 
     /// The hosting window closes: ``onWindowWillClose`` runs, then every

@@ -72,7 +72,7 @@ public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
     public let id: UUID = UUID()
     public let text: String
     /// Who sent it: it runs as theirs.
-    let origin: ZenLineOrigin
+    var origin: ZenLineOrigin
 
     init(text: String, origin: ZenLineOrigin) {
         self.text = text
@@ -84,6 +84,9 @@ public struct ZenQueuedLine: Identifiable, Equatable, Sendable {
 public enum ZenAppLaunchFailure: Error, Sendable, Equatable {
     /// The settings could not be read: setup has not run.
     case notConfigured(String)
+    /// ZenCODE is configured, but the keychain does not give it the API keys and
+    /// sign-ins: the description of the error, which says what to do.
+    case secretsUnavailable(String)
     /// An argument of the launch is wrong (an unknown agent, a missing or
     /// invalid value): the description of the error, shown without the setup
     /// hint of ``notConfigured(_:)``.
@@ -96,7 +99,7 @@ public enum ZenAppLaunchFailure: Error, Sendable, Equatable {
         switch self {
         case let .notConfigured(message), let .startFailed(message):
             message
-        case let .invalidArguments(description):
+        case let .invalidArguments(description), let .secretsUnavailable(description):
             "ZenCODE: \(description)"
         }
     }

@@ -8,6 +8,9 @@
 import Foundation
 import Synchronization
 
+/// The one way to the saved settings. Callers read and save them whole; the API
+/// keys and sign-ins among them are in the secret store of the system, not in
+/// `settings.json` (``AgentSettingsSecretsStore``).
 public enum AgentSettingsManifestStore {
     public static let settingsFilename = "settings.json"
     /// The copy `zen --setup` keeps of a settings manifest it could not load,
@@ -38,11 +41,100 @@ public enum AgentSettingsManifestStore {
     static func loadRequiredUnlocked(
         from url: URL
     ) throws -> AgentSettingsManifest {
-        try SensitiveManifestFile.loadUnlocked(
-            AgentSettingsManifest.self,
-            from: url,
-            failure: AgentSettingsManifestStoreError.self
-        )
+        try AgentSettingsSecretsStore(settingsURL: url).manifest()
+    }
+
+    /// The first thing a process does with the settings, once, off the main
+    /// actor and before it reads them: the secrets still in `settings.json` move
+    /// to the secret store of the system.
+    ///
+    /// Only with `operatorIsPresent` may the system open a window, for example
+    /// to ask for the password of the keychain after an update of a ZenCODE with
+    /// an ad hoc signature, and this waits for the answer. Without somebody in
+    /// front it throws instead.
+    ///
+    /// Secrets that cannot be read throw an ``AgentSettingsSecretsError``. When
+    /// only the move fails nothing is lost: `warningSink` gets the reason, once
+    /// in a process, the file keeps them, and the next start or save tries
+    /// again. A missing or invalid `settings.json` is not reported here.
+    public static func prepareSecrets(
+        operatorIsPresent: Bool,
+        warningSink: (String) -> Void = { AgentOutput.standardError.writeString("ZenCODE: \($0)\n") }
+    ) throws {
+        let url = settingsURL()
+        let directoryURL = url.deletingLastPathComponent()
+        let store = AgentSettingsSecretsStore(settingsURL: url)
+        // Also without a file: the setup that is going to write it needs what an
+        // earlier configuration left in the store, to replace it.
+        if operatorIsPresent { store.requestAccess() }
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+
+        var refusal: AgentSettingsSecretsError?
+        var failure: (any Error)?
+        try withManifestMutation(supportDirectoryURL: directoryURL) {
+            SupportDirectoryArchive.removeAbandonedSettingsCopies(in: directoryURL)
+            do {
+                refusal = try store.settle()
+            } catch let error as AgentSettingsSecretsError {
+                throw error
+            } catch {
+                failure = error
+            }
+        }
+        if let refusal {
+            store.warnOnce(of: refusal, to: warningSink)
+        }
+        // Not the store: the file itself could not be read or replaced.
+        if let failure {
+            warningSink("\(url.path) could not be updated. \(failure.localizedDescription)")
+        }
+    }
+
+    /// Throws unless a setup could save its API keys and sign-ins now: better
+    /// before the user enters them than at the end.
+    package static func checkSecretsCanBeSaved() throws {
+        try withManifestMutation {
+            try AgentSettingsSecretsStore(settingsURL: settingsURL()).checkAcceptsWrites()
+        }
+    }
+
+    /// Deletes every secret from the secret store of the system, and returns how
+    /// to put them back, or `nil` when the store had lost them and they cannot
+    /// come back (``AgentSettingsSecretsStore/removeSecrets()``). The caller
+    /// holds the lock of `SensitiveManifestCoordination`, and deletes
+    /// `settings.json` too.
+    package static func removeSecrets() throws -> (() throws -> Void)? {
+        try AgentSettingsSecretsStore(settingsURL: settingsURL()).removeSecrets()
+    }
+
+    /// The settings that `settings.json` has without its secrets, for a user who
+    /// starts over because the store lost them. Subscription accounts without
+    /// tokens are left out, and so is Telegram, which is nothing without its
+    /// token.
+    package static func loadRequiredWithoutSecrets() throws -> AgentSettingsManifest {
+        let url = settingsURL()
+        return try SensitiveManifestCoordination.withExclusiveLock(
+            supportDirectoryURL: url.deletingLastPathComponent()
+        ) {
+            try AgentSettingsSecretsStore(settingsURL: url).manifestWithoutStore()
+        }
+    }
+
+    /// The saved settings before a sign-in is renewed, read again whatever this
+    /// process knows; `nil` when there is no `settings.json`. A server may accept
+    /// a refresh token once only, so this throws, and the token must not be
+    /// used, unless its successor can be saved: the store has just taken a write,
+    /// or the secrets are still in the file (``AgentSettingsSecretsStore``).
+    static func loadBeforeCredentialRenewal() throws -> AgentSettingsManifest? {
+        var manifest: AgentSettingsManifest?
+        try withManifestMutation {
+            let store = AgentSettingsSecretsStore(settingsURL: settingsURL())
+            try store.checkAcceptsWrites()
+            do {
+                manifest = try store.manifest(fresh: true)
+            } catch AgentSettingsManifestStoreError.missingFile {}
+        }
+        return manifest
     }
 
     public static func save(
@@ -112,10 +204,11 @@ public enum AgentSettingsManifestStore {
         _ manifest: AgentSettingsManifest,
         to url: URL
     ) throws {
-        let data = try encodedData(for: manifest)
-        try SensitiveFilePermissions.write(data, to: url)
+        try AgentSettingsSecretsStore(settingsURL: url).save(encodedData(for: manifest))
     }
 
+    /// `manifest` as JSON, with every secret in it. It must not reach a file by
+    /// itself: see ``AgentSettingsSecretsStore``.
     static func encodedData(
         for manifest: AgentSettingsManifest
     ) throws -> Data {
@@ -242,7 +335,7 @@ public enum AgentSettingsManifestStore {
         do {
             return try loadRequiredUnlocked(from: settingsURL())
         } catch AgentSettingsManifestStoreError.missingFile(_) {
-            return AgentSettingsManifest(models: [])
+            return try AgentSettingsSecretsStore(settingsURL: settingsURL()).manifestOfMissingFile()
         }
     }
 

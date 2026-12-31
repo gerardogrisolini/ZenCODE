@@ -25,7 +25,8 @@ import Synchronization
 /// or until the host selects another live model. With any other model
 /// `/voice on` enables local text-to-speech for assistant messages, without a microphone.
 ///
-/// A live voice that stays quiet pauses itself after 5 minutes (see
+/// A live voice that stays quiet pauses itself after the live model's
+/// inactivity pause, 5 minutes unless its settings choose another or none (see
 /// ``VoiceModeCallbacks/autoPaused``): live voice stays on, only the audio is
 /// suspended, and the conversation, its tools and the agents it started run
 /// on. ``resume()``, `/voice resume` or a bare `/voice` listens again.

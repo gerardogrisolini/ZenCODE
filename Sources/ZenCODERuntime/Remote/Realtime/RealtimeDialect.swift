@@ -32,6 +32,9 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
     /// ``RealtimeDialect/thinkingLevel(for:)`` returns it; `nil` configures
     /// no thinking.
     package let thinkingLevel: String?
+    /// The silence after which the provider takes the user's sentence as
+    /// finished, or `nil` to send none. The xAI session never sends one.
+    package let silenceDurationMilliseconds: Int?
 
     package init(
         modelID: String,
@@ -41,7 +44,8 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
         inputTranscriptionModel: String? = nil,
         sampleRate: Int = 24_000,
         resumptionHandle: String? = nil,
-        thinkingLevel: String? = nil
+        thinkingLevel: String? = nil,
+        silenceDurationMilliseconds: Int? = nil
     ) {
         self.modelID = modelID
         self.instructions = instructions
@@ -51,6 +55,7 @@ package struct RealtimeSessionConfiguration: Sendable, Equatable {
         self.sampleRate = sampleRate
         self.resumptionHandle = resumptionHandle
         self.thinkingLevel = thinkingLevel
+        self.silenceDurationMilliseconds = silenceDurationMilliseconds
     }
 }
 

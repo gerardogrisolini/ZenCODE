@@ -174,7 +174,7 @@ extension ZenWindowSession {
             // The reader deduplicates, so a replay is never new.
             var kept: [AgentSharedChat.Message] = []
             updateSharedChat { kept = $0.append(messages) }
-            runtime?.live.notices.sharedChatDidGrow(kept, in: self)
+            guidedBy?.sharedChatDidGrow(kept, in: self)
         case .participantsChanged:
             guard !isClosed, sharedChatObservation.isCurrent(observation) else { return }
             await refreshSharedChatRoster()
@@ -326,6 +326,7 @@ extension ZenWindowSession {
                 prompt: trigger.prompt,
                 purpose: .normal,
                 typedByOperator: false,
+                isWorkOfGuide: guidedBy?.isWorkOfGuide(turnFor: trigger.messages, in: self) == true,
                 stop: stop,
                 controller: controller
             )
@@ -412,11 +413,20 @@ extension ZenWindowSession {
     /// runs now, as the operator, on the path every channel shares
     /// (``AgentCoreSessionRunner/deliverSharedChatMessage(_:to:rootSessionID:messageID:)``);
     /// the failure text when it was not published.
-    func deliver(_ text: String, to destination: AgentSharedChat.Destination) async -> String? {
+    func deliver(
+        _ text: String,
+        to destination: AgentSharedChat.Destination,
+        messageID: UUID = UUID()
+    ) async -> String? {
         guard let roomID = await ZenSharedChatSteps.currentRoomID(in: sessionHost, slotID: slotID) else {
             return SharedChatMentionParser.failureMessage(description: AgentSharedChat.Error.unavailable.localizedDescription)
         }
-        let delivery = await runner.deliverSharedChatMessage(text, to: destination, rootSessionID: roomID)
+        let delivery = await runner.deliverSharedChatMessage(
+            text,
+            to: destination,
+            rootSessionID: roomID,
+            messageID: messageID
+        )
         await refreshSharedChatRoster()
         return delivery.failureMessage
     }

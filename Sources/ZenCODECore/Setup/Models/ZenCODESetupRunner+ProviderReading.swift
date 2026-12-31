@@ -165,8 +165,7 @@ extension ZenCODESetupRunner {
                 chatEndpoint: chatEndpoint,
                 providerProfileID: providerProfileID,
                 protocolProfileID: protocolProfileID,
-                authPolicy: authPolicy,
-                ds4Runtime: existingProvider?.ds4Runtime
+                authPolicy: authPolicy
             )
         }
         // The live voice follows the final profiles: the live models are
@@ -183,7 +182,6 @@ extension ZenCODESetupRunner {
             providerProfileID: providerProfileID,
             protocolProfileID: protocolProfileID,
             authPolicy: authPolicy,
-            ds4Runtime: existingProvider?.ds4Runtime,
             apiKey: apiKey.nilIfBlank,
             models: configuredModels
         )

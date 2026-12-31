@@ -3,12 +3,14 @@
 ## Current protection
 
 ZenCODE persists provider API keys, subscription credentials, Telegram settings,
-and durable command approvals in its application support manifests. The storage
-boundary is centralized in
+and durable command approvals. API keys and sign-ins go to the secret store of
+the system (see [Secret store](#secret-store)). The rest is in its application
+support manifests. The storage boundary of the files is centralized in
 `Sources/ZenCODERuntime/Support/Storage/SensitiveFilePermissions.swift`.
 
 On macOS, Linux, and WSL, that boundary applies the following protections to
-`settings.json`, `permissions.json`, and `agents.json`:
+`settings.json`, `settings.json.secrets`, `permissions.json`, and
+`agents.json`:
 
 - creates or normalizes the containing application-support directory to Unix
   mode `0700`;
@@ -20,7 +22,9 @@ On macOS, Linux, and WSL, that boundary applies the following protections to
 - refuses symbolic links and unexpected filesystem node types for sensitive
   files or their containing directory, rather than following a link and
   changing an unrelated target's permissions;
-- preserves the existing JSON filenames, schema, and setup/provider flows.
+- preserves the existing JSON filenames and setup/provider flows.
+  `settings.json` stays at version 15, with the optional `secretsGeneration`
+  key.
 
 The shared HTTP transport keeps a small, bounded cache of TLS client contexts,
 keyed by the additional trust roots. An entry expires 10 minutes after its
@@ -39,11 +43,105 @@ still owned by that transaction. Delegation reads settings and
 profiles under the same lock, so it observes one recovered generation. The
 filesystem still supplies atomic rename per file rather than a native multi-file
 rename primitive; lock, compare-and-swap, and journal recovery provide the
-multi-file protocol.
+multi-file protocol. Where the system has a secret store, API keys and sign-ins
+go to the store before the files change, so neither the new `settings.json` nor
+the journal holds them, unless the store does not take secrets that were never
+moved (see [Secret store](#secret-store)). A reset of the configuration deletes
+them from the store as the last step of its transaction; when the store does not
+answer or refuses, the files come back and nothing is reset. A reset also deletes
+secrets that nobody can read or decrypt any more; when a later step fails, those
+do not come back.
 
 Failures to apply required POSIX permissions cause the corresponding sensitive
 manifest operation to fail rather than silently accepting a known weak mode.
 No credential values are logged by this layer.
+
+## Secret store
+
+These values are kept outside `settings.json`: the API keys of the providers,
+the ChatGPT and Claude sign-ins of every account, the Telegram bot token, and a
+password written in the base URL of a provider.
+
+| System | Where the secrets are |
+| --- | --- |
+| macOS | The login keychain: one generic password per support directory, named `ZenCODE` (service `com.zencode.settings-secrets`) |
+| Linux and WSL with systemd 256 or later running | `settings.json.secrets` in the support directory, encrypted with `systemd-creds --user` and bound to the user and the computer |
+| Other Linux and WSL: no systemd, systemd older than 256 (for example Ubuntu 24.04), or a systemd that cannot encrypt for your user | In plain text in `settings.json`, as before. `zen --doctor` says why |
+
+- **Linux test.** While there is no `settings.json.secrets`, `zen` asks systemd
+  to encrypt and decrypt a test value. Without the credential socket or without
+  permission, the system has no store. In the first 3 minutes after the computer
+  starts it counts as not ready instead. Any other failure of the test is
+  temporary and not remembered. A support directory that already has
+  `settings.json.secrets` is never treated as a system without a store.
+- **Migration.** Secrets still in `settings.json` move to the store at the first
+  start of this version. When the store says that it holds nothing for the
+  directory but does not take them, `zen` warns and goes on with the file: saves,
+  setup, and the renewal of sign-ins write them there in plain text, and every
+  start and save tries to move them again.
+- **No way back.** Once the secrets have moved, they never go to the file again:
+  when the store does not answer, refuses the program, or does not take a write,
+  the operation fails.
+- **Read back.** A secret leaves the file only after the store has accepted it
+  and returned it. The order of the writes is in
+  [architecture.md](architecture.md#settings-and-secret-storage).
+- **Local tools.** No local tool can read, search, or change `settings.json`,
+  `settings.json.secrets`, or `permissions.json`, nor the copies and temporary
+  files of them.
+
+### The program that may read them (macOS)
+
+The Keychain gives the item to the program that created it and asks you before
+it gives it to another one. `Scripts/install.sh` signs `zen` with a certificate
+created on your Mac and the hardened runtime, so that the Keychain recognizes the
+next version as the same program, and no other program can inject code into it
+with `DYLD_INSERT_LIBRARIES`. Library validation, part of the hardened runtime,
+stays on: `zen` has no Team ID, so it loads only libraries signed by Apple. See
+[Code Signing on macOS](zen.md#code-signing-on-macos).
+
+## Secrets in tool results
+
+A shell command, a feature, or an MCP server runs as you and can obtain a secret,
+for example from a project file or, on Linux, from the store. ZenCODE replaces
+the secrets it knows with `[redacted by ZenCODE]` in the result of every tool
+call, before the result is cut and before it reaches the model, the transcript,
+and the saved sessions. The polls of a background job (`exec.job`) are filtered
+too, and so is the output of the terminals that an ACP client shows.
+
+The known values are the secrets of the saved settings listed above, the keys
+and tokens that ZenCODE takes from the environment, and up to 256 earlier values
+that were replaced while the process ran, for example by the renewal of a token.
+The environment variables are:
+
+- `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_ACCESS_TOKEN`,
+  `ANTHROPIC_OAUTH_REFRESH_TOKEN`, and `ANTHROPIC_REFRESH_TOKEN`;
+- `CHATGPT_ACCESS_TOKEN` and `CHATGPT_REFRESH_TOKEN`;
+- `ZENCODE_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `ZENCODE_GITLAB_TOKEN`,
+  `GITLAB_TOKEN`, and `ZENCODE_JIRA_API_TOKEN`.
+
+The commands and features that ZenCODE starts still get these variables; only
+what comes back is filtered. The values are found as they are, inside a JSON
+string, percent-encoded, and in Base64, also inside the Base64 of a longer text
+such as a whole file.
+
+The filter is not a boundary. It does not find:
+
+- a secret that a command changes in another way, for example writes in
+  hexadecimal, reverses, splits, encrypts, or prints only in part: a command
+  written for this purpose gets around it;
+- values shorter than 12 bytes, such as the placeholder keys of local servers;
+- the first bytes of a secret, fewer than 8, where an output is cut or a process
+  is still writing it;
+- the tokens that features keep for themselves (for example Jira, GitHub,
+  GitLab, or Figma) and other environment variables, unless the same value is
+  also in the settings or in one of the variables above;
+- images and other attachments of a result;
+- what is not a tool result: your prompts and attachments, prompt files, the
+  files added to the context, and the text of the model.
+
+A project file that holds the same value as a setting is filtered too. The model
+sees the placeholder, and a write that copies that result back writes the
+placeholder instead of the value.
 
 ## Tool call history
 
@@ -114,11 +212,27 @@ and the key of a local server). Neither holds provider credentials. ZenCODE no
 longer reads, writes, or deletes `embeddings/`, but still leaves it out of the
 export. Versions of `zen` that predate 10.1.0 do not leave it out, so their
 archives include its gigabytes and the key of the local server when the folder
-exists. That archive is subject to the same plaintext limitation
-described above: it contains provider API keys, tokens, and permissions
-exactly as stored on disk, and gzip compression is not encryption. Export and
-import prompts state this explicitly and print every path involved. Imported
-payload files are recreated at mode `0600`, symlink entries are rejected, and
+exists.
+
+**The archive is not encrypted and holds your tokens in plain text.** Its
+`settings.json` has every API key and sign-in, also the ones kept in the secret
+store, because a store cannot be copied to another computer. It also has your
+permissions and the other files as they are. gzip compression is not encryption.
+Keep the archive where only you can read it, move it over a secure channel, and
+delete it when you no longer need it. Export and import prompts state this and
+print every path involved. The encrypted `settings.json.secrets` of Linux is left
+out.
+
+Export writes the complete `settings.json` to a temporary directory inside the
+support directory and removes it; one left by an interrupted export is removed at
+the next start of `zen`. When the secrets cannot be read, the export fails. After
+an import, the secrets of the archive replace the ones of this computer, never
+mixed with them, and move to the store. An archive written by an earlier version
+of `zen` after the move holds no API keys or sign-ins that another computer can
+use.
+
+Imported payload files are recreated at mode `0600`, symlink entries are
+rejected, and
 the import validates every entry's size and SHA-256 checksum before the
 support directory is atomically replaced, with automatic restoration of the
 previous directory on any failure. The export refuses to archive a support
@@ -131,18 +245,42 @@ a `UInt64` total to slip under the size limit.
 
 ## Scope and limits
 
-This is filesystem hardening, not encryption and not an operating-system
-credential vault. Manifest payloads—and, while a coordinated update is pending,
-the restrictive recovery journal—remain plaintext for the owning user and for
-any principal that can act as that user (or as an administrator/root).
-Filesystem ACLs, backups, synchronized folders, and an unencrypted host volume
-can impose additional exposure outside these mode bits.
+The file permissions are hardening, not encryption. The manifests—and, while a
+coordinated update is pending, the restrictive recovery journal—remain plaintext
+for the owning user and for any principal that can act as that user (or as an
+administrator/root). On a system without a secret store this includes the API
+keys and sign-ins, and so it does while a store does not take secrets that were
+never moved. Filesystem ACLs, backups, synchronized folders, and an
+unencrypted host volume can impose additional exposure outside these mode bits.
+`settings.json.invalid`, the copy setup keeps of a file it could not read, can
+hold secrets in plain text; `zen --doctor` reports it.
 
-ZenCODE deliberately does not simulate a secret store. Using Keychain,
-libsecret, or a platform credential manager directly would introduce
-platform-specific behavior or dependencies that are not currently available to
-the shared macOS/Linux/WSL runtime. The centralized filesystem boundary is the
-migration seam for a future real vault: a platform adapter can store credential
-material there while manifests retain compatible non-secret references. Until
-that exists, restrictive filesystem permissions are the concrete portable
-fallback.
+Limits of the secret store:
+
+- **Linux.** Another program that runs as your user, a command of the model
+  included, can ask systemd to decrypt the file. The encryption keeps out other
+  users and makes a copy of the file useless elsewhere.
+- **Linux keys.** The file needs the key of the system,
+  `/var/lib/systemd/credential.secret`. With a TPM2 chip it is also bound to the
+  chip, and systemd 256 and 257 also bind it by default to the Secure Boot state.
+  When the key of the system is missing, or the chip refuses after a change of
+  Secure Boot, `zen` says that the secrets cannot be used and changes nothing.
+  First put the key back or undo the change. If you cannot, `zen --setup` lets
+  you import a backup or start over (default No). After the chip is cleared or
+  replaced, `zen` only says that the secrets cannot be read: delete
+  `settings.json.secrets`, then run `zen --setup` to start over.
+- **macOS signing key.** Whoever can use the private key of the local
+  certificate can sign a fake `zen`, which the Keychain trusts. Answer **Allow**,
+  never **Always Allow**, when macOS asks to sign.
+- **macOS installation.** A process of your user that is active while the
+  installer runs can change the sources or the build before `zen` is signed. The
+  signature then covers what it changed.
+- **macOS over SSH.** The login keychain is locked there. Unlock it with
+  `security unlock-keychain`; otherwise `zen` cannot read the secrets.
+- **macOS support directory.** The keychain item belongs to the real path of the
+  support directory. After you move or rename the directory, the secrets are not
+  found. Put it back where it was and they are there again. To move it for good,
+  export a backup first and import it afterwards.
+- **Earlier versions of `zen`.** They do not know the store. After the move they
+  find no API keys or sign-ins, and what they write is in plain text until this
+  version moves it again.

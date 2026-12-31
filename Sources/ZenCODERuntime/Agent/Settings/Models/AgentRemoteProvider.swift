@@ -21,7 +21,6 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
         case providerProfileID
         case protocolProfileID
         case authPolicy
-        case ds4Runtime
     }
 
     public static let defaultOpenRouterName = "OpenRouter"
@@ -46,8 +45,6 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
     /// Stable provider key of the Qwen Token Plan, which shares the `qwen`
     /// provider profile with the standard Qwen API.
     public static let qwenTokenPlanProviderID = "qwen-token-plan"
-    /// Stable provider key of the local DS4 runtime.
-    public static let ds4ProviderID = AgentProviderProfileID.ds4.rawValue
 
     /// Every stable provider key. A provider is identified by exactly one of
     /// these lowercase keys, so a provider cannot be configured twice.
@@ -118,11 +115,10 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
     }
 
     /// Provider keys whose model ids keep a dedicated format and resolution:
-    /// the subscriptions (`chatgpt:`, `claude:`) and the local DS4 runtime.
+    /// the subscriptions (`chatgpt:`, `claude:`).
     public static let nonRemoteAPIProviderIDs: Set<String> = [
         chatGPTSubscriptionProviderID,
-        anthropicSubscriptionProviderID,
-        ds4ProviderID
+        anthropicSubscriptionProviderID
     ]
 
     /// Like ``providerScopedModelID(_:)`` but only for remote API provider keys
@@ -139,17 +135,14 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
     }
 
     /// Stable lowercase provider key (see ``providerKey(providerProfileID:protocolProfileID:)``).
-    public private(set) var id: String
-    public private(set) var name: String
-    public private(set) var baseURL: String
-    public private(set) var modelID: String
-    public private(set) var chatEndpoint: AgentRemoteChatEndpoint
-    public private(set) var providerProfileID: AgentProviderProfileID
-    public private(set) var protocolProfileID: AgentProtocolProfileID
-    public private(set) var authPolicy: AgentProviderAuthPolicy
-    /// Optional persisted metadata for a local DS4 runtime. The provider's
-    /// OpenAI-compatible base URL remains unchanged and is still persisted.
-    public private(set) var ds4Runtime: AgentDS4RuntimeConfiguration?
+    public let id: String
+    public let name: String
+    public let baseURL: String
+    public let modelID: String
+    public let chatEndpoint: AgentRemoteChatEndpoint
+    public let providerProfileID: AgentProviderProfileID
+    public let protocolProfileID: AgentProtocolProfileID
+    public let authPolicy: AgentProviderAuthPolicy
 
     /// Creates a provider. When `id` is nil or blank the provider receives the
     /// stable key derived from its resolved profiles; an id is never generated.
@@ -161,27 +154,19 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
         chatEndpoint: AgentRemoteChatEndpoint = .chatCompletions,
         providerProfileID: AgentProviderProfileID? = nil,
         protocolProfileID: AgentProtocolProfileID? = nil,
-        authPolicy: AgentProviderAuthPolicy? = nil,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        authPolicy: AgentProviderAuthPolicy? = nil
     ) {
         let normalizedID = Self.normalizedProviderID(id)
         self.name = Self.normalizedName(name)
         self.baseURL = Self.normalizedBaseURL(baseURL)
         self.modelID = Self.normalizedModelID(modelID)
         let legacyProfiles = Self.legacyProfiles(id: normalizedID, baseURL: baseURL, chatEndpoint: chatEndpoint)
-        // A DS4 runtime (or the `ds4` key) identifies the local DS4 provider,
-        // which would otherwise be inferred as a custom OpenAI-compatible one.
-        let inferredProviderProfileID: AgentProviderProfileID =
-            legacyProfiles.provider == .custom && (ds4Runtime != nil || normalizedID == Self.ds4ProviderID)
-                ? .ds4
-                : legacyProfiles.provider
-        let resolvedProviderProfileID = providerProfileID ?? inferredProviderProfileID
+        let resolvedProviderProfileID = providerProfileID ?? legacyProfiles.provider
         self.providerProfileID = resolvedProviderProfileID
         let resolvedProtocolProfileID = protocolProfileID ?? legacyProfiles.protocolProfile
         self.protocolProfileID = resolvedProtocolProfileID
         self.authPolicy = authPolicy ?? legacyProfiles.auth
         self.chatEndpoint = resolvedProtocolProfileID.chatEndpoint ?? chatEndpoint
-        self.ds4Runtime = ds4Runtime
         self.id = normalizedID ?? Self.providerKey(
             providerProfileID: resolvedProviderProfileID,
             protocolProfileID: resolvedProtocolProfileID
@@ -198,11 +183,7 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
             chatEndpoint: try container.decode(AgentRemoteChatEndpoint.self, forKey: .chatEndpoint),
             providerProfileID: try container.decodeIfPresent(AgentProviderProfileID.self, forKey: .providerProfileID),
             protocolProfileID: try container.decodeIfPresent(AgentProtocolProfileID.self, forKey: .protocolProfileID),
-            authPolicy: try container.decodeIfPresent(AgentProviderAuthPolicy.self, forKey: .authPolicy),
-            ds4Runtime: try container.decodeIfPresent(
-                AgentDS4RuntimeConfiguration.self,
-                forKey: .ds4Runtime
-            )
+            authPolicy: try container.decodeIfPresent(AgentProviderAuthPolicy.self, forKey: .authPolicy)
         )
         guard hasCompatibleProfiles else {
             throw DecodingError.dataCorruptedError(
@@ -223,37 +204,21 @@ public struct AgentRemoteProvider: Codable, Hashable, Sendable {
         try container.encode(providerProfileID, forKey: .providerProfileID)
         try container.encode(protocolProfileID, forKey: .protocolProfileID)
         try container.encode(authPolicy, forKey: .authPolicy)
-        try container.encodeIfPresent(ds4Runtime, forKey: .ds4Runtime)
     }
 
-    /// Rebuilds the provider with a different model while retaining all
-    /// protocol, authentication and DS4 metadata.
+    /// Rebuilds the provider with a different model while retaining its
+    /// protocol and authentication, through the initializer so that every value
+    /// keeps its normalization and profile resolution.
     public func withModelID(_ modelID: String) -> AgentRemoteProvider {
-        renormalized { $0.modelID = modelID }
-    }
-
-    public func withDS4Runtime(
-        _ ds4Runtime: AgentDS4RuntimeConfiguration?
-    ) -> AgentRemoteProvider {
-        renormalized { $0.ds4Runtime = ds4Runtime }
-    }
-
-    /// A copy with `change` applied, passed again through the initializer so
-    /// every value keeps the initializer's normalization and profile
-    /// resolution.
-    private func renormalized(_ change: (inout AgentRemoteProvider) -> Void) -> AgentRemoteProvider {
-        var copy = self
-        change(&copy)
-        return AgentRemoteProvider(
-            id: copy.id,
-            name: copy.name,
-            baseURL: copy.baseURL,
-            modelID: copy.modelID,
-            chatEndpoint: copy.chatEndpoint,
-            providerProfileID: copy.providerProfileID,
-            protocolProfileID: copy.protocolProfileID,
-            authPolicy: copy.authPolicy,
-            ds4Runtime: copy.ds4Runtime
+        AgentRemoteProvider(
+            id: id,
+            name: name,
+            baseURL: baseURL,
+            modelID: modelID,
+            chatEndpoint: chatEndpoint,
+            providerProfileID: providerProfileID,
+            protocolProfileID: protocolProfileID,
+            authPolicy: authPolicy
         )
     }
 

@@ -76,16 +76,28 @@ struct TerminalChatGenerationRunError: Error, Sendable {
     let fileChangeSummary: TurnFileChangeSummary?
 }
 
-/// Where a prompt the terminal runs came from. The terminal runs only its
-/// own prompts: a prompt from Telegram runs through the session host, by the
-/// slot's Telegram channel, never through the terminal's loop.
+/// Where a prompt the terminal runs came from. A prompt from Telegram is not
+/// one of them: it runs through the session host, by the slot's Telegram
+/// channel, never through the terminal's loop.
 enum TerminalPromptOrigin: Sendable, Equatable {
     case local
+    /// The session that opened this one (``TerminalSessionLink``).
+    case link
+    /// The terminal itself, for what happened in the sessions this one opened
+    /// (``TerminalSessionTools``). The prompt is hidden.
+    case notice
 }
 
 enum TerminalChatGenerationResult: Sendable {
     case success(TerminalChatGenerationSuccess)
     case failure(TerminalChatGenerationFailure)
+
+    var origin: TerminalPromptOrigin {
+        switch self {
+        case let .success(success): success.origin
+        case let .failure(failure): failure.origin
+        }
+    }
 }
 
 enum TerminalChatRuntimeEvent: Sendable {
@@ -109,6 +121,15 @@ enum TerminalChatRuntimeEvent: Sendable {
     case sharedChatReaderCollapsed(observationID: UUID?)
     /// The Core coordinator authorised exactly one synthetic coordinator turn.
     case sharedChatAutoTrigger(AgentSharedChatAutoTrigger)
+    /// Notices of the sessions this one opened are ready to be told
+    /// (``TerminalSessionTools``): it only wakes the loop, which looks for them
+    /// after every event.
+    case sessionNoticesReady
+    /// Messages of the shared chats of the sessions this one guides wait for
+    /// the reader (``TerminalSessionTools``): it only wakes the loop, which
+    /// takes them all. It belongs to no room of this session, so a new or
+    /// loaded one keeps the later ones coming.
+    case guidedSharedChatReady
 
     /// `nil` for ordinary terminal work. Shared-chat events must be compared
     /// against the currently observed room before rendering or starting work:
@@ -126,7 +147,9 @@ enum TerminalChatRuntimeEvent: Sendable {
              .generationCompleted,
              .startNextQueuedPrompt,
              .voiceSpeakingChanged,
-             .sharedChatReaderCollapsed:
+             .sharedChatReaderCollapsed,
+             .sessionNoticesReady,
+             .guidedSharedChatReady:
             nil
         }
     }

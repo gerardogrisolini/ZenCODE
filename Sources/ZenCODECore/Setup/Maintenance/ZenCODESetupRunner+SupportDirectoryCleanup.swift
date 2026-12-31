@@ -8,8 +8,8 @@
 //  support directory by deleting only data that is regenerated when needed
 //  (what the features declare for their directories, the dependency downloads
 //  and intermediate build files of the installed features, and the build
-//  directories of the macOS app and of ZenCRON), after an explicit
-//  confirmation.
+//  directory of the macOS app) or that nothing uses any more (ZenCRON), after
+//  an explicit confirmation.
 //
 
 #if canImport(Darwin)
@@ -39,14 +39,14 @@ extension ZenCODESetupRunner {
         case featureDependencies
         case featureIntermediates
         case appBuild
-        case zencronBuild
+        case retiredZenCRON
 
         /// Every group in menu order: the declared ones, then those of the
         /// application.
         static func all(declaredIn directories: [DeclaredSupportDirectory]) -> [SupportCleanupGroup] {
             directories.flatMap { directory in
                 directory.cleanupGroups.map { SupportCleanupGroup.declared($0, in: directory) }
-            } + [.featureDependencies, .featureIntermediates, .appBuild, .zencronBuild]
+            } + [.featureDependencies, .featureIntermediates, .appBuild, .retiredZenCRON]
         }
 
         var title: String {
@@ -55,7 +55,7 @@ extension ZenCODESetupRunner {
             case .featureDependencies: "Feature dependency downloads"
             case .featureIntermediates: "Feature intermediate build files"
             case .appBuild: "App build directory"
-            case .zencronBuild: "ZenCRON build directory"
+            case .retiredZenCRON: "ZenCRON"
             }
         }
 
@@ -69,8 +69,8 @@ extension ZenCODESetupRunner {
                 "intermediate build files of the installed features; the built executables are kept"
             case .appBuild:
                 "app/build, the macOS app build cache; the installed app (app/current) is kept"
-            case .zencronBuild:
-                "zencron/package/.build; the installed bin/ZenCRON is kept"
+            case .retiredZenCRON:
+                "bin/ZenCRON and zencron, which scheduled prompts do not use any more"
             }
         }
     }
@@ -135,11 +135,12 @@ extension ZenCODESetupRunner {
     ///
     /// `supportDirectories` are the directories the features declare, whether
     /// or not those are installed: their data outlives them. An invalid
-    /// declaration is ignored.
+    /// declaration is ignored. `crontab` tells whether ZenCRON is still used.
     static func supportCleanupInventory(
         supportDirectoryURL: URL,
         supportDirectories: [SwiftFeatureHostDeclaration.SupportDirectory] =
-            SwiftBundledFeatureCatalog.supportDirectories
+            SwiftBundledFeatureCatalog.supportDirectories,
+        crontab: any CrontabClient
     ) -> [SupportCleanupGroupInventory] {
         let rootURL = supportDirectoryURL.standardizedFileURL
         let declaredDirectories = DeclaredSupportDirectory.validated(supportDirectories)
@@ -163,7 +164,7 @@ extension ZenCODESetupRunner {
             return SupportCleanupGroupInventory(
                 group: group,
                 items: items,
-                skipReason: supportCleanupInUseReason(group, supportDirectoryURL: rootURL)
+                skipReason: supportCleanupInUseReason(group, supportDirectoryURL: rootURL, crontab: crontab)
             )
         }
     }
@@ -216,11 +217,8 @@ extension ZenCODESetupRunner {
             #else
             return []
             #endif
-        case .zencronBuild:
-            return [
-                ZenCRONInstallation.workingCopyURL(supportDirectory: rootURL)
-                    .appendingPathComponent(".build", isDirectory: true)
-            ]
+        case .retiredZenCRON:
+            return RetiredZenCRON.files(supportDirectory: rootURL)
         }
     }
 
@@ -353,11 +351,15 @@ extension ZenCODESetupRunner {
     }
 
     /// Why `group` cannot be deleted now: the live process that holds the lock
-    /// of its declared directory, or `nil`.
+    /// of its declared directory, the line of the crontab that needs it, or `nil`.
     private static func supportCleanupInUseReason(
         _ group: SupportCleanupGroup,
-        supportDirectoryURL: URL
+        supportDirectoryURL: URL,
+        crontab: any CrontabClient
     ) -> String? {
+        if group == .retiredZenCRON {
+            return RetiredZenCRON.reasonToKeepFiles(crontab: crontab)
+        }
         guard case let .declared(_, directory) = group, let lock = directory.processLock else {
             return nil
         }
@@ -406,18 +408,21 @@ extension ZenCODESetupRunner {
     // MARK: - Apply
 
     /// Deletes the paths of `groups`. A declared group is skipped when a live
-    /// process holds the lock of its directory now, and the app build
-    /// directory while a `zen --ui` holds its install lock (held here for
-    /// the whole deletion). A path that is gone is ignored; one that became
+    /// process holds the lock of its directory now, ZenCRON when `crontab` still
+    /// needs it, and the app build directory while a `zen --ui` holds its
+    /// install lock (held here for the whole deletion). A path that is gone is ignored; one that became
     /// unsafe or cannot be removed is reported without stopping the others.
     static func applySupportDirectoryCleanup(
         _ groups: [SupportCleanupGroupInventory],
-        supportDirectoryURL: URL
+        supportDirectoryURL: URL,
+        crontab: any CrontabClient
     ) -> SupportCleanupResult {
         let rootURL = supportDirectoryURL.standardizedFileURL
         var result = SupportCleanupResult()
         for inventory in groups {
-            if let reason = supportCleanupInUseReason(inventory.group, supportDirectoryURL: rootURL) {
+            if let reason = supportCleanupInUseReason(
+                inventory.group, supportDirectoryURL: rootURL, crontab: crontab
+            ) {
                 result.skipped.append(.init(group: inventory.group, reason: reason))
                 continue
             }

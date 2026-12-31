@@ -5,8 +5,8 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  The text of the status metrics the terminal status bar and the macOS app
-//  show: token counts, the context window, speeds, subscription usage, and
-//  durations. Styling stays with each channel.
+//  show: token counts, the context window, subscription usage, and durations,
+//  plus the speed of the usage statistics. Styling stays with each channel.
 //
 
 import Foundation
@@ -58,7 +58,7 @@ public enum StatusMetricsFormatting {
         return "\(value)"
     }
 
-    /// One decimal (`%.1f`) for every speed, prefill and generation alike;
+    /// A speed in tokens per second, with one decimal (`%.1f`);
     /// `nil` for a value that is not a finite, non-negative speed.
     public static func throughputRateText(_ value: Double) -> String? {
         guard value.isFinite, value >= 0 else {

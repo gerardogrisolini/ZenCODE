@@ -36,8 +36,10 @@ extension ChatSessionController {
     }
 
     /// The tool groups the session can select: the feature tools of the
-    /// environment's feature runtime and the MCP tools known to the
-    /// management runtime, plus `additionalDescriptors`.
+    /// environment's feature runtime, the MCP tools known to the management
+    /// runtime, and its session tools
+    /// (``ChatSessionManagementRuntime/sessionToolDescriptors``), plus
+    /// `additionalDescriptors`.
     package func toolSelectionItems(
         additionalDescriptors: [DirectToolDescriptor] = []
     ) async -> [TerminalToolSelectionItem] {
@@ -54,17 +56,20 @@ extension ChatSessionController {
             featureStatuses: featureStatuses,
             additionalDescriptors: DirectToolExecutor.canonicalized(
                 knownMCPDescriptors + additionalDescriptors
-            )
+            ),
+            sessionToolDescriptors: managementRuntime?.sessionToolDescriptors ?? []
         )
     }
 
     nonisolated static func toolSelectionItems(
         featureStatuses: [SwiftFeatureStatus],
-        additionalDescriptors: [DirectToolDescriptor] = []
+        additionalDescriptors: [DirectToolDescriptor] = [],
+        sessionToolDescriptors: [DirectToolDescriptor] = []
     ) -> [TerminalToolSelectionItem] {
         TerminalToolSelectionCatalog.items(
             featureStatuses: featureStatuses,
-            additionalDescriptors: additionalDescriptors
+            additionalDescriptors: additionalDescriptors,
+            sessionToolDescriptors: sessionToolDescriptors
         )
     }
 

@@ -463,12 +463,11 @@ extension ZenCODEACPBridge {
     }
 
     /// `session/delete` of `sessionID`: deletes, in every project, the saved
-    /// sessions of that id that ACP saved by itself, each with its DS4
-    /// checkpoint and its entry in the saved-session index, then tells the
-    /// host which projects changed. The saved sessions of that id that the
-    /// user saved with `/sessions` stay. Nothing to delete is not an error; a
-    /// file that cannot be removed ends the deletion with its error, after
-    /// the files already removed.
+    /// sessions of that id that ACP saved by itself, each with its entry in
+    /// the saved-session index, then tells the host which projects changed.
+    /// The saved sessions of that id that the user saved with `/sessions`
+    /// stay. Nothing to delete is not an error; a file that cannot be removed
+    /// ends the deletion with its error, after the files already removed.
     func deleteAutosavedSessions(sessionID: String) async throws {
         let files = TerminalSessionStore.autosavedSessionFiles(
             sessionID: sessionID,

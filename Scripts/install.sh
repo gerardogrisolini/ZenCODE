@@ -10,6 +10,14 @@ set -euo pipefail
 # with curl | bash, the installer keeps a source copy for those later feature
 # builds before removing its temporary checkout.
 #
+# zen is signed with a certificate that the installer creates in the login
+# keychain, so that the Keychain and the macOS privacy permissions recognize
+# every update. It is used again only when it signed the installed zen and your
+# user cannot change that zen; otherwise a new one is created. macOS asks to
+# confirm each signature: choose "Allow", not "Always Allow". Where macOS cannot
+# ask (SSH, CI), nobody answers, or your user owns or can write INSTALL_DIR or a
+# directory above it, zen is signed ad hoc and the installation goes on.
+#
 # Environment overrides:
 #   INSTALL_DIR    Directory for the ZenCODE binary (default: /usr/local/bin)
 #   FEATURES_DIR   Legacy directory of bundled feature executables to clean
@@ -20,6 +28,9 @@ set -euo pipefail
 #                  (default: $HOME/.zencode)
 #   ZENCODE_INSTALLER_REF
 #                  Git ref used by the URL installer (default: main)
+#   ZENCODE_SIGNING_KEYCHAIN
+#                  Existing keychain for the signing identity of zen (default:
+#                  the login keychain). 'zen --ui' reads it too.
 #
 # Flags:
 #   --debug          Build with the debug configuration
@@ -58,6 +69,14 @@ source on demand. When launched outside a repository checkout, for example with
 curl | bash, the installer keeps a source copy for those later feature builds
 before removing its temporary checkout.
 
+zen is signed with a certificate that the installer creates in the login
+keychain, so that the Keychain and the macOS privacy permissions recognize every
+update. It is used again only when it signed the installed zen and your user
+cannot change that zen; otherwise a new one is created. macOS asks to confirm
+each signature: choose "Allow", not "Always Allow". Where macOS cannot ask (SSH,
+CI), nobody answers, or your user owns or can write INSTALL_DIR or a directory
+above it, zen is signed ad hoc and the installation goes on.
+
 Environment overrides:
   INSTALL_DIR    Directory for the ZenCODE binary (default: /usr/local/bin)
   FEATURES_DIR   Legacy directory of bundled feature executables to clean
@@ -68,6 +87,9 @@ Environment overrides:
                  (default: $HOME/.zencode)
   ZENCODE_INSTALLER_REF
                  Git ref used by the URL installer (default: main)
+  ZENCODE_SIGNING_KEYCHAIN
+                 Existing keychain for the signing identity of zen (default:
+                 the login keychain). 'zen --ui' reads it too.
 Flags:
   --debug          Build with the debug configuration
   --prefix DIR     Install the binary into DIR (sets INSTALL_DIR)
@@ -305,9 +327,11 @@ if [ "${ZENCODE_INSTALLER_TEMP_CHECKOUT:-0}" = "1" ]; then
 fi
 SCRIPT_DIR="${PACKAGE_DIR}/Scripts"
 source "${SCRIPT_DIR}/install-support.sh"
+source "${SCRIPT_DIR}/signing-support.sh"
 
 backup_existing_config_files
-trap restore_config_files EXIT
+trap 'zencode_signing_cleanup; restore_config_files' EXIT
+ZENCODE_SIGNING_WORK_DIR="$(mktemp -d "${INSTALLER_TMPDIR%/}/zencode-signing.XXXXXX")"
 
 cd "$PACKAGE_DIR"
 
@@ -324,9 +348,24 @@ fi
 echo ""
 
 echo "Building ZenCODE (${BUILD_CONFIG})..."
-swift build -c "$BUILD_CONFIG" --product zen
+# macOS reads the Info.plist of a bare executable from a section of the program:
+# without it, it refuses the privacy permissions of a zen that launchd starts.
+# The linker does not track the file, so its name changes with its content.
+swiftc Sources/ZenPackageMetadata/ZenPackageMetadata.swift \
+    Sources/ZenCODERuntime/Support/App/ZenCodeSigning.swift \
+    Scripts/GenerateZenSigningFiles.swift \
+    -o "${ZENCODE_SIGNING_WORK_DIR}/generate-signing-files"
+"${ZENCODE_SIGNING_WORK_DIR}/generate-signing-files" "$ZENCODE_SIGNING_WORK_DIR"
+INFO_PLIST_HASH="$(shasum -a 256 "${ZENCODE_SIGNING_WORK_DIR}/Info.plist" | cut -c 1-16)"
+INFO_PLIST="${PACKAGE_DIR}/.build/zen-info/${INFO_PLIST_HASH}.plist"
+mkdir -p "${PACKAGE_DIR}/.build/zen-info"
+cp "${ZENCODE_SIGNING_WORK_DIR}/Info.plist" "$INFO_PLIST"
+ZEN_LINKER_FLAGS=(
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$INFO_PLIST"
+)
+swift build -c "$BUILD_CONFIG" --product zen "${ZEN_LINKER_FLAGS[@]}"
 
-BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path)"
+BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path "${ZEN_LINKER_FLAGS[@]}")"
 if [ ! -x "${BIN_PATH}/zen" ]; then
     echo "Error: build did not produce ${BIN_PATH}/zen." >&2
     exit 1
@@ -340,6 +379,11 @@ if [ "$BUILD_CONFIG" = "release" ]; then
     echo "Stripping local symbols from the release binary..."
     strip -u -r "${BIN_PATH}/zen"
 fi
+
+echo "Signing zen..."
+SIGNED_ZEN="${ZENCODE_SIGNING_WORK_DIR}/zen"
+zencode_make_signed_zen "${BIN_PATH}/zen" "$SIGNED_ZEN" \
+    "${ZENCODE_SIGNING_WORK_DIR}/zen.entitlements" "${INSTALL_DIR}/zen"
 
 SUDO=""
 if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
@@ -365,7 +409,7 @@ $SUDO mkdir -p "$INSTALL_DIR"
 
 zencode_remove_legacy_feature_directory "$FEATURES_DIR" "$INSTALL_DIR"
 
-zencode_install_executable_atomically "${BIN_PATH}/zen" "${INSTALL_DIR}/zen"
+zencode_install_executable_atomically "$SIGNED_ZEN" "${INSTALL_DIR}/zen"
 
 echo ""
 echo "✓ ZenCODE installed successfully!"

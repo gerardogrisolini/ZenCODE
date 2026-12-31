@@ -237,20 +237,24 @@ struct DirectExecJobRegistryTests {
     @Test
     func theOutputIsReadByOffset() {
         let transcript = DirectExecJobTranscript(maxRetainedBytes: 6)
+        let none = ToolOutputSecretMatcher(secrets: [])
+        func bytes(from offset: Int, maximumBytes: Int) -> DirectExecJobTranscript.Slice {
+            transcript.bytes(from: offset, maximumBytes: maximumBytes, hiding: none, isComplete: false)
+        }
         transcript.append(Data("abcd".utf8))
-        #expect(transcript.bytes(from: 1, maximumBytes: 2).data == Data("bc".utf8))
-        #expect(transcript.bytes(from: 4, maximumBytes: 2).data.isEmpty)
+        #expect(bytes(from: 1, maximumBytes: 2).data == Data("bc".utf8))
+        #expect(bytes(from: 4, maximumBytes: 2).data.isEmpty)
         transcript.append(Data("efgh".utf8))
         // "ab" was dropped.
-        let slice = transcript.bytes(from: 1, maximumBytes: 3)
+        let slice = bytes(from: 1, maximumBytes: 3)
         #expect(slice.offset == 2)
         #expect(slice.data == Data("cde".utf8))
         #expect(slice.nextOffset == 5)
-        let tail = transcript.tail(maximumBytes: 3)
+        let tail = transcript.tail(maximumBytes: 3, hiding: none, isComplete: false)
         #expect(tail.offset == 5)
         #expect(tail.data == Data("fgh".utf8))
-        #expect(transcript.tail(maximumBytes: 100).offset == 2)
-        #expect(transcript.bytes(from: 100, maximumBytes: 1).offset == 8)
+        #expect(transcript.tail(maximumBytes: 100, hiding: none, isComplete: false).offset == 2)
+        #expect(bytes(from: 100, maximumBytes: 1).offset == 8)
     }
 }
 

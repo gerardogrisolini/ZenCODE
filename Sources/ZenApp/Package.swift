@@ -3,9 +3,9 @@
 import PackageDescription
 
 // ZenApp is the SwiftUI macOS app of ZenCODE. It is a standalone package
-// outside the root graph (like ZenCRON and the standalone features): it
-// consumes ZenCODECore, ToolCore and FeatureKit through a path dependency on
-// the root package and adds its own presentation modules on top.
+// outside the root graph (like the standalone features): it
+// consumes ZenCODECore and ToolCore through a path dependency on the root
+// package and adds its own presentation modules on top.
 
 /// Every target enables `MemberImportVisibility`, as the root package does.
 let memberImportVisibilitySettings: [SwiftSetting] = [
@@ -14,8 +14,6 @@ let memberImportVisibilitySettings: [SwiftSetting] = [
 
 let zenCODECore: Target.Dependency = .product(name: "ZenCODECore", package: "ZenCODE")
 let toolCore: Target.Dependency = .product(name: "ToolCore", package: "ZenCODE")
-/// The protocol of the features: the app serves the tools of a Live session.
-let featureKit: Target.Dependency = .product(name: "FeatureKit", package: "ZenCODE")
 let markdown: Target.Dependency = .product(name: "Markdown", package: "swift-markdown")
 
 let package = Package(
@@ -52,7 +50,7 @@ let package = Package(
         ),
         .target(
             name: "ZenAppSession",
-            dependencies: [zenCODECore, toolCore, featureKit],
+            dependencies: [zenCODECore, toolCore],
             swiftSettings: memberImportVisibilitySettings
         ),
         .target(

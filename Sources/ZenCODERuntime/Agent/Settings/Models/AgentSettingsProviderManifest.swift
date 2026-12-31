@@ -17,7 +17,6 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
         case providerProfileID
         case protocolProfileID
         case authPolicy
-        case ds4Runtime
     }
 
     /// Stable lowercase provider key (see
@@ -29,7 +28,6 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
     public let providerProfileID: AgentProviderProfileID
     public let protocolProfileID: AgentProtocolProfileID
     public let authPolicy: AgentProviderAuthPolicy
-    public let ds4Runtime: AgentDS4RuntimeConfiguration?
 
     /// Creates a provider manifest. When `id` is nil or blank the provider
     /// receives the stable key derived from its resolved profiles.
@@ -40,8 +38,7 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
         chatEndpoint: AgentRemoteChatEndpoint,
         providerProfileID: AgentProviderProfileID? = nil,
         protocolProfileID: AgentProtocolProfileID? = nil,
-        authPolicy: AgentProviderAuthPolicy? = nil,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        authPolicy: AgentProviderAuthPolicy? = nil
     ) {
         // The provider value owns the key derivation and profile inference.
         let provider = AgentRemoteProvider(
@@ -51,8 +48,7 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
             chatEndpoint: chatEndpoint,
             providerProfileID: providerProfileID,
             protocolProfileID: protocolProfileID,
-            authPolicy: authPolicy,
-            ds4Runtime: ds4Runtime
+            authPolicy: authPolicy
         )
         self.id = provider.id
         self.name = provider.name
@@ -61,7 +57,6 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
         self.protocolProfileID = provider.protocolProfileID
         self.authPolicy = provider.authPolicy
         self.chatEndpoint = provider.chatEndpoint
-        self.ds4Runtime = ds4Runtime
     }
 
     public init(provider: AgentRemoteProvider) {
@@ -72,8 +67,7 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
             chatEndpoint: provider.chatEndpoint,
             providerProfileID: provider.providerProfileID,
             protocolProfileID: provider.protocolProfileID,
-            authPolicy: provider.authPolicy,
-            ds4Runtime: provider.ds4Runtime
+            authPolicy: provider.authPolicy
         )
     }
 
@@ -91,11 +85,7 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
             ) ?? .chatCompletions,
             providerProfileID: try container.decodeIfPresent(AgentProviderProfileID.self, forKey: .providerProfileID),
             protocolProfileID: try container.decodeIfPresent(AgentProtocolProfileID.self, forKey: .protocolProfileID),
-            authPolicy: try container.decodeIfPresent(AgentProviderAuthPolicy.self, forKey: .authPolicy),
-            ds4Runtime: try container.decodeIfPresent(
-                AgentDS4RuntimeConfiguration.self,
-                forKey: .ds4Runtime
-            )
+            authPolicy: try container.decodeIfPresent(AgentProviderAuthPolicy.self, forKey: .authPolicy)
         )
         guard remoteProvider(modelID: "validation").hasCompatibleProfiles else {
             throw DecodingError.dataCorruptedError(
@@ -115,26 +105,10 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
         try container.encode(providerProfileID, forKey: .providerProfileID)
         try container.encode(protocolProfileID, forKey: .protocolProfileID)
         try container.encode(authPolicy, forKey: .authPolicy)
-        try container.encodeIfPresent(ds4Runtime, forKey: .ds4Runtime)
     }
 
     public var displayTitle: String {
         AgentRemoteProvider.normalizedName(name)
-    }
-
-    public func withDS4Runtime(
-        _ ds4Runtime: AgentDS4RuntimeConfiguration?
-    ) -> AgentSettingsProviderManifest {
-        AgentSettingsProviderManifest(
-            id: id,
-            name: name,
-            baseURL: baseURL,
-            chatEndpoint: chatEndpoint,
-            providerProfileID: providerProfileID,
-            protocolProfileID: protocolProfileID,
-            authPolicy: authPolicy,
-            ds4Runtime: ds4Runtime
-        )
     }
 
     public func remoteProvider(modelID: String) -> AgentRemoteProvider {
@@ -146,8 +120,7 @@ public struct AgentSettingsProviderManifest: Codable, Hashable, Sendable {
             chatEndpoint: chatEndpoint,
             providerProfileID: providerProfileID,
             protocolProfileID: protocolProfileID,
-            authPolicy: authPolicy,
-            ds4Runtime: ds4Runtime
+            authPolicy: authPolicy
         )
     }
 }

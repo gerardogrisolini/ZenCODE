@@ -29,6 +29,7 @@ struct MacOSMailTool: FeatureTool {
             "subject": { "type": "string", "description": "Subject for send." },
             "body": { "type": "string", "description": "Plain-text body for send and reply." },
             "from": { "type": "string", "description": "Sender for send, e.g. 'Name <user@example.com>'; must belong to a configured account (default: the account's primary address)." },
+            "from_name": { "type": "string", "description": "send: display name of the sender, without an address; the address stays that of from, or else of the default account. Ignored if Mail does not accept it." },
             "attachments": { "type": "array", "items": { "type": "string" }, "description": "File paths to attach with send or reply." },
             "reply_all": { "type": "boolean", "description": "reply: reply to every recipient." },
             "read": { "type": "boolean", "description": "mark: mark as read (true) or unread (false)." },

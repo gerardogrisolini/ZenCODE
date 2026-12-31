@@ -80,7 +80,6 @@ let targets: [Target] = [
             "LocalToolsSupport",
             "ZenPackageMetadata"
         ],
-        exclude: ["Resources/DS4Engine"],
         swiftSettings: memberImportVisibilitySettings
     ),
     // Terminal UI, interactive setup, ACP, and the CLI launcher composed over

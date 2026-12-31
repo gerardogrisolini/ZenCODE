@@ -442,8 +442,7 @@ struct ZenJumpToLatestButton: View {
 }
 
 /// The welcome view of an empty session, until a block streams. Its own
-/// view, so only it reads the live block id and the startup summary. Live has
-/// no folder to name.
+/// view, so only it reads the live block id and the startup summary.
 struct ZenWelcomeSlot: View {
     let session: ZenWindowSession
 
@@ -452,7 +451,7 @@ struct ZenWelcomeSlot: View {
             let summary = session.startupSummary
             // At the top left, where the rows start, as the terminal's banner.
             ZenWelcomeView(
-                workspace: session.isLive ? nil : session.workspace,
+                workspace: session.workspace,
                 agentName: summary?.agentName,
                 activeTools: summary?.activeTools,
                 activeSkills: summary?.activeSkills,

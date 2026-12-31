@@ -14,9 +14,8 @@ import ToolCore
 /// only by its id (an ACP client) finds and lists them here. These reads
 /// decode only the header of every file (``TerminalSavedSessionHeader``),
 /// rename, migrate, and harden nothing, and skip the files a listing would not
-/// read as sessions (hidden and temporary files, DS4 checkpoints and their
-/// temporary files, directories) and every file that cannot be read as a
-/// session of the current version, without failing.
+/// read as sessions (hidden and temporary files, directories) and every file
+/// that cannot be read as a session of the current version, without failing.
 extension TerminalSessionStore {
     /// The saved session files of `directoryURL`, one project's directory,
     /// with their headers, in no particular order; empty when the directory
@@ -30,7 +29,7 @@ extension TerminalSessionStore {
         }
         let decoder = PropertyListDecoder()
         return fileURLs.compactMap { url in
-            guard !isEngineCheckpointArtifact(url), !isHiddenOrTemporaryFile(url) else {
+            guard !isHiddenOrTemporaryFile(url) else {
                 return nil
             }
             var isDirectory: ObjCBool = false
@@ -174,13 +173,12 @@ extension TerminalSessionStore {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// Deletes the saved session `file` with its engine checkpoint, as
+    /// Deletes the saved session `file`, as
     /// ``delete(name:workingDirectory:fileManager:supportDirectoryURL:)``
-    /// does: the checkpoint first, best effort, then the session file, whose
-    /// removal throws. Returns whether the session file was there.
+    /// does: a removal that fails throws. Returns whether the session file was
+    /// there.
     @discardableResult
     package static func deleteSavedSessionFile(_ file: TerminalSavedSessionFile) throws -> Bool {
-        removeEngineCheckpoint(at: engineCheckpointURL(of: file), fileManager: FileManager.default)
         guard FileManager.default.fileExists(atPath: file.url.path) else {
             return false
         }
@@ -189,9 +187,9 @@ extension TerminalSessionStore {
     }
 
     /// Saves the session of `file` under `name`, as a session `autosaveChannel`
-    /// saved by itself, and with everything else as it was. The old file goes,
-    /// and its engine checkpoint takes the new name, when that channel had saved
-    /// it: a session the user saved stays as it is. Returns whether it went.
+    /// saved by itself, and with everything else as it was. The old file goes
+    /// when that channel had saved it: a session the user saved stays as it
+    /// is. Returns whether it went.
     ///
     /// `name` must be free for the session: a file of that name is replaced. The
     /// new file is written first, so a failure never loses the session, and an
@@ -213,27 +211,6 @@ extension TerminalSessionStore {
             try? FileManager.default.removeItem(at: newURL)
             throw error
         }
-        let checkpointURL = engineCheckpointURL(of: file)
-        if FileManager.default.fileExists(atPath: checkpointURL.path) {
-            let newCheckpointURL = newURL.deletingPathExtension()
-                .appendingPathExtension(engineCheckpointFileExtension)
-            removeEngineCheckpoint(at: newCheckpointURL, fileManager: FileManager.default)
-            do {
-                try FileManager.default.moveItem(at: checkpointURL, to: newCheckpointURL)
-            } catch {
-                // It only spares the engine some work, and belongs to no session now.
-                removeEngineCheckpoint(at: checkpointURL, fileManager: FileManager.default)
-            }
-        }
         return true
-    }
-
-    /// Where the engine checkpoint of `file` is, if it has one.
-    private static func engineCheckpointURL(of file: TerminalSavedSessionFile) -> URL {
-        file.url
-            .deletingLastPathComponent()
-            .appendingPathComponent(filename(for: file.header.name))
-            .deletingPathExtension()
-            .appendingPathExtension(engineCheckpointFileExtension)
     }
 }

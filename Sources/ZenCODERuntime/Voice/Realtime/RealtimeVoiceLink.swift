@@ -72,6 +72,10 @@ public final class RealtimeVoiceLink: Sendable {
     public let id: UUID
     public let providerDisplayName: String
     public let modelDisplayName: String
+    /// How long live voice may stay quiet before it pauses itself; `nil`
+    /// never pauses it.
+    package let idlePause: Duration?
+    package static let defaultIdlePause: Duration = .seconds(300)
     /// The event stream, retaining the newest 512 events when backlogged.
     public let events: AsyncStream<RealtimeVoiceEvent>
     /// The ordered conversation stream. Unlike audio, its events are not dropped.
@@ -103,11 +107,13 @@ public final class RealtimeVoiceLink: Sendable {
         modelDisplayName: String,
         sendAudio: @escaping @Sendable (Data) -> Void,
         endAudioStream: @escaping @Sendable () -> Void,
-        playbackCut: @escaping @Sendable (RealtimeVoicePlaybackCut) -> Void = { _ in }
+        playbackCut: @escaping @Sendable (RealtimeVoicePlaybackCut) -> Void = { _ in },
+        idlePause: Duration? = RealtimeVoiceLink.defaultIdlePause
     ) {
         self.id = id
         self.providerDisplayName = providerDisplayName
         self.modelDisplayName = modelDisplayName
+        self.idlePause = idlePause
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(512))
         (conversation, conversationContinuation) = AsyncStream.makeStream()
         audioHandler = sendAudio

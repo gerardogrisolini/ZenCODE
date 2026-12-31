@@ -118,7 +118,7 @@ extension ZenCODESetupRunner {
         try promptYesNo(
             "Delete these files?",
             defaultValue: false,
-            help: "No copy is kept. Everything listed is regenerated: downloads and caches come back when they are needed again, and the features, the app and ZenCRON rebuild from scratch on their next update."
+            help: "No copy is kept. Everything listed is regenerated: downloads and caches come back when they are needed again, and the features and the app rebuild from scratch on their next update. ZenCRON is not used any more."
         )
     }
 
@@ -132,7 +132,8 @@ extension ZenCODESetupRunner {
     /// ``SupportCleanupStepOutcome/applied(_:)``. No copy is kept.
     static func runSupportDirectoryCleanupStep(supportDirectoryURL: URL) throws -> SupportCleanupStepOutcome {
         AgentOutput.standardError.writeString("Measuring the regenerable data under \(supportDirectoryURL.path)…\n")
-        let inventory = supportCleanupInventory(supportDirectoryURL: supportDirectoryURL)
+        let crontab = SystemCrontabClient()
+        let inventory = supportCleanupInventory(supportDirectoryURL: supportDirectoryURL, crontab: crontab)
         if let skipped = renderSupportCleanupSkippedGroups(inventory) {
             AgentOutput.standardError.writeString(skipped + "\n")
         }
@@ -168,7 +169,8 @@ extension ZenCODESetupRunner {
 
         let result = applySupportDirectoryCleanup(
             selectedGroups,
-            supportDirectoryURL: supportDirectoryURL
+            supportDirectoryURL: supportDirectoryURL,
+            crontab: crontab
         )
         AgentOutput.standardError.writeString(renderSupportCleanupSummary(result) + "\n\n")
         return .applied(result)

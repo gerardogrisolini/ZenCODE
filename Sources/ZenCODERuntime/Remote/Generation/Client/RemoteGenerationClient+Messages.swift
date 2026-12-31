@@ -401,11 +401,9 @@ extension RemoteGenerationClient {
             // `tool_result` block. OpenAI-compatible tool messages do not admit
             // it at the message level.
             message.removeValue(forKey: "is_error")
-            // Private replay data of the in-process DS4 path never reaches a wire payload.
-            message = DS4MessageKeys.removingPrivateKeys(from: message)
-            // Neither does a recorded turn addition: the outgoing copy has
-            // already merged it into the content. The one of a tool result
-            // becomes a user message, and loses its key, in
+            // A recorded turn addition never reaches a wire payload: the
+            // outgoing copy has already merged it into the content. The one of
+            // a tool result becomes a user message, and loses its key, in
             // `chatCompletionsMessagesExpandingToolImages(from:)`.
             if !isToolMessage(message) {
                 message.removeValue(forKey: turnAdditionKey)

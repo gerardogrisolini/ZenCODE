@@ -56,6 +56,27 @@ public enum AgentRuntimeLauncher {
         try await terminal.run()
     }
 
+    /// ``runTerminalChat(configuration:stdinIsTerminal:sessionRunner:sessionHost:permissionAuthorizer:)``
+    /// for the terminal chat of `zen`. `sessionTools`, if any, is the host of the
+    /// `sessions.*` tools that the runner of `sessionHost` was built with.
+    @ChatSessionActor
+    static func runTerminalChat(
+        configuration: AgentConfiguration,
+        stdinIsTerminal: Bool,
+        sessionHost: ChatSessionHost,
+        permissionAuthorizer: LocalExecPermissionAuthorizer,
+        sessionTools: TerminalSessionTools?
+    ) async throws {
+        let terminal = TerminalChat(
+            configuration: configuration,
+            stdinIsTerminal: stdinIsTerminal,
+            sessionHost: sessionHost,
+            permissionAuthorizer: permissionAuthorizer,
+            sessionTools: sessionTools
+        )
+        try await terminal.run()
+    }
+
     /// Runs the session of `zen --telegram` in this process: no TUI, the slot
     /// driven only by the linked Telegram chat, a timestamped log on the
     /// preserved standard error, and nothing on standard output, until
@@ -85,9 +106,9 @@ public enum AgentRuntimeLauncher {
         // same disposition, but only once one of them starts.
         SystemCrontabClient.suppressSIGPIPE(on: AgentOutput.standardOutput)
         // stdout belongs to the ACP stream: the handle below keeps it, and the
-        // inherited descriptor is redirected so a feature process, an
-        // in-process engine, or any future spawn cannot write into the
-        // JSON-RPC messages the client parses.
+        // inherited descriptor is redirected so a feature process, a stray
+        // `print`, or any future spawn cannot write into the JSON-RPC messages
+        // the client parses.
         AgentOutput.silenceInheritedStandardOutput()
         let writer = ACPWriter()
         let bridge = ZenCODEACPBridge(

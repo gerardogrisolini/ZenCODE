@@ -50,13 +50,28 @@ extension TerminalChat {
 
         switch await sessionRunner.parseSharedChatMention(prompt, rootSessionID: sessionID) {
         case let .route(sharedChatRoute):
-            await sendSharedChatMention(sharedChatRoute)
+            if origin == .link {
+                sessionLink?.news?.lineDidMention(failure: await deliverSharedChatMentionFromLink(sharedChatRoute))
+            } else {
+                await sendSharedChatMention(sharedChatRoute)
+            }
             return .continueChat
         case .missingText:
             await writeFailureMessage(SharedChatMentionParser.missingTextMessage + "\n")
+            sessionLink?.news?.lineDidMention(failure: SharedChatMentionParser.missingTextMessage)
             return .continueChat
         case .none:
             break
+        }
+
+        // A question that the user's own work asked is theirs to answer: a
+        // plain prompt of another session does not run then.
+        if origin == .link, Self.commandToken(from: prompt) == nil,
+           sessionLink?.news?.isTurnOfController != true,
+           await chatSession.awaitsReply() {
+            await writeFailureMessage(SessionToolReply.waitsForUserReplyText + "\n")
+            sessionLink?.news?.lineDidNotRun(SessionToolReply.waitsForUserReplyText)
+            return .continueChat
         }
 
         // A plain message answers the conversation that explicitly waits for
@@ -140,7 +155,8 @@ extension TerminalChat {
     ) -> TerminalPromptAttempt {
         TerminalPromptAttempt(
             prompt: prompt,
-            attachments: isUserVisible ? consumePendingAttachmentsForPrompt() : [],
+            // The staged attachments wait for a prompt of the user.
+            attachments: isUserVisible && origin == .local ? consumePendingAttachmentsForPrompt() : [],
             origin: origin,
             locksResponseLanguage: isUserVisible,
             purpose: purpose

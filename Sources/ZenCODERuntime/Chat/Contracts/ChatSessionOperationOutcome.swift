@@ -21,10 +21,9 @@ public struct ChatRestoredSession: Sendable, Equatable {
 
 /// The result of a session operation (`/sessions` and its subcommands).
 ///
-/// Notices raised while the operation runs (a saved session, a loaded
-/// session, the engine-checkpoint progress) reach the channel through
-/// ``ChatSessionPresenter/presentSessionNotice(_:)`` as they happen; the
-/// outcome carries only the closing ones.
+/// Notices raised while the operation runs (a saved session, a loaded one)
+/// reach the channel through ``ChatSessionPresenter/presentSessionNotice(_:)``
+/// as they happen; the outcome carries only the closing ones.
 public struct ChatSessionOperationOutcome: Sendable, Equatable {
     /// The saved session that replaced the active one; `nil` when none did
     /// (a save, a deletion, a cancelled menu, a refusal).

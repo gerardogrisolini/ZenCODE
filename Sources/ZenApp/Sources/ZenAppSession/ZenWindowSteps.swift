@@ -18,8 +18,9 @@ import ZenCODECore
 struct ZenTurnStart: Sendable {
     let prompt: String
     let purpose: ChatTurnPurpose
-    /// The operator typed the prompt, or Live sent it: it locks the response
-    /// language and shows. A prompt a command built does neither.
+    /// The operator typed the prompt, or the session that guides this one sent
+    /// it: it locks the response language and shows. A prompt a command built
+    /// does neither.
     let typedByOperator: Bool
     /// The operator typed the prompt: it takes the attachments they staged.
     let takesAttachments: Bool
@@ -93,6 +94,27 @@ enum ZenWindowSteps {
             epoch: snapshot.epoch,
             sequence: ZenLocalTranscriptItem.anchorSequence(in: snapshot)
         )
+    }
+
+    /// The state of the session the slot runs now: a snapshot that already
+    /// reached the window may be older.
+    static func snapshot(in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> ChatSessionSnapshot? {
+        sessionHost.reducer(in: slotID)?.snapshot
+    }
+
+    /// Whether the model of the session the slot runs now can call the
+    /// `sessions.*` tools; `nil` when it runs none.
+    static func offersSessionTools(in sessionHost: ChatSessionHost, slotID: ChatSlotID) -> Bool? {
+        sessionHost.incarnation(in: slotID)?.controller.offersSessionTools
+    }
+
+    /// Whether a turn that the operator did not ask for can start: no turn
+    /// runs, and no question of the Goal or of the Planner waits for the
+    /// operator's next line.
+    static func admitsNoticeTurn(in sessionHost: ChatSessionHost, slotID: ChatSlotID) async -> Bool {
+        guard let incarnation = sessionHost.incarnation(in: slotID),
+              incarnation.reducer?.snapshot.turn.isGenerating != true else { return false }
+        return await !incarnation.controller.awaitsReply()
     }
 
     /// Publishes the sub-agent overview of the incarnation `epoch` of

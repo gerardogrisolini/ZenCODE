@@ -106,6 +106,9 @@ public actor DirectExecJobRuntime {
     private let terminationGracePeriod: Duration
     /// Where the jobs that have an owner are followed from.
     private let registry: DirectExecJobRegistry?
+    /// Takes the secrets of ZenCODE out of each poll, which sees only a part of
+    /// the output: the executor's own pass comes when the rest is missing.
+    let secretFilter: ToolOutputSecretFilter
 
     public init(
         maxRunningJobs: Int = DirectExecJobRuntime.defaultMaxRunningJobs,
@@ -117,9 +120,11 @@ public actor DirectExecJobRuntime {
     init(
         registry: DirectExecJobRegistry?,
         maxRunningJobs: Int = DirectExecJobRuntime.defaultMaxRunningJobs,
-        terminationGracePeriod: Duration = DirectExecJobRuntime.defaultTerminationGracePeriod
+        terminationGracePeriod: Duration = DirectExecJobRuntime.defaultTerminationGracePeriod,
+        secretFilter: ToolOutputSecretFilter = .live
     ) {
         self.registry = registry
+        self.secretFilter = secretFilter
         self.maxRunningJobs = max(maxRunningJobs, 1)
         self.terminationGracePeriod = terminationGracePeriod
     }

@@ -44,8 +44,7 @@ extension ZenCODESetupRunner {
                 chatEndpoint: input.chatEndpoint,
                 providerProfileID: input.providerProfileID,
                 protocolProfileID: input.protocolProfileID,
-                authPolicy: input.authPolicy,
-                ds4Runtime: input.ds4Runtime
+                authPolicy: input.authPolicy
             )
         }
         let models = providerInputs.flatMap(\.models)
@@ -204,19 +203,7 @@ extension ZenCODESetupRunner {
         for index in selectedProviderIndexes.sorted() where providerInputs.indices.contains(index) {
             let providerInput = providerInputs[index]
             let provider = providerManifest(from: providerInput)
-            if provider.ds4Runtime != nil {
-                // DS4 is never running during setup: models come from the
-                // GGUF files in the DS4 folder, never from `/models`.
-                let reservedModelIDs = Set(
-                    providerInputs.enumerated()
-                        .filter { $0.offset != index }
-                        .flatMap { $0.element.models.map(\.id) }
-                )
-                providerInputs[index] = await reconfigureDS4ProviderInput(
-                    providerInput,
-                    reservedModelIDs: reservedModelIDs
-                )
-            } else if isChatGPTSubscriptionProvider(provider) {
+            if isChatGPTSubscriptionProvider(provider) {
                 providerInputs[index] = try await readChatGPTSubscriptionProvider(
                     existingModels: providerInput.models,
                     existingAccounts: manifest.subscriptionAccounts?.chatGPT ?? AgentSubscriptionAccounts(),
@@ -330,7 +317,6 @@ extension ZenCODESetupRunner {
             providerProfileID: provider.providerProfileID,
             protocolProfileID: provider.protocolProfileID,
             authPolicy: provider.authPolicy,
-            ds4Runtime: provider.ds4Runtime,
             apiKey: apiKey,
             models: models,
             chatGPTSubscriptionCredentials: chatGPTSubscriptionCredentials,
@@ -346,8 +332,7 @@ extension ZenCODESetupRunner {
             chatEndpoint: input.chatEndpoint,
             providerProfileID: input.providerProfileID,
             protocolProfileID: input.protocolProfileID,
-            authPolicy: input.authPolicy,
-            ds4Runtime: input.ds4Runtime
+            authPolicy: input.authPolicy
         )
     }
 }

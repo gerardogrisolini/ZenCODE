@@ -4,9 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The load of a saved session in place of the active one, with its engine
-//  checkpoint, agent, and workflow, and the restore from an entry of the
-//  checkpoint tree.
+//  The load of a saved session in place of the active one, with its agent and
+//  workflow, and the restore from an entry of the checkpoint tree.
 //
 
 import Foundation
@@ -22,12 +21,11 @@ extension ChatSessionController {
     /// The sequence discards the active session (planning discussion,
     /// workflow, runtime session, artifacts), installs the saved
     /// conversation, prompt, plan, checkpoint tree, model, thinking level,
-    /// agent, tools, and skills, loads the model, restores the runtime
-    /// session with its prompt skills and task graph, and finally restores
-    /// the DS4 KV checkpoint. The channel's own steps run through
-    /// ``ChatSessionChannelHooks/incarnationDidChange(reason:)`` with the
-    /// `savedSession…` steps of ``ChatIncarnationChange``, and the restored
-    /// transcript is handed to
+    /// agent, tools, and skills, loads the model, and restores the runtime
+    /// session with its prompt skills and task graph. The channel's own steps
+    /// run through ``ChatSessionChannelHooks/incarnationDidChange(reason:)``
+    /// with the `savedSession…` steps of ``ChatIncarnationChange``, and the
+    /// restored transcript is handed to
     /// ``ChatIncarnationChange/savedSessionDidRestore(transcript:contextWindow:)``
     /// to present.
     ///
@@ -37,9 +35,8 @@ extension ChatSessionController {
     /// order (``ChatSessionHost/loadSavedSession(in:name:checkpointEntryID:)``);
     /// this controller is fenced from the switch on.
     ///
-    /// The loaded notice and the checkpoint progress are presented as they
-    /// happen; the outcome carries the restored session (the same transcript,
-    /// for channels without hooks) and the checkpoint outcome.
+    /// The loaded notice is presented as it happens; the outcome carries the
+    /// restored session (the same transcript, for channels without hooks).
     public func loadSavedSession(
         _ savedSession: TerminalSavedSession,
         checkpointEntryID: String? = nil
@@ -180,55 +177,7 @@ extension ChatSessionController {
             await effectivePresenter(for: nil).presentSessionNotice(notice)
         }
 
-        // The only place that reads a DS4 KV checkpoint: loading a saved session.
-        let checkpointNotice = await restoreEngineCheckpoint(forSavedSession: savedSession)
-        return ChatSessionOperationOutcome(
-            restoredSession: restoredSession,
-            notices: checkpointNotice.map { [.engineCheckpoint($0)] } ?? []
-        )
-    }
-
-    /// Loads the engine KV checkpoint of a restored session, when the current
-    /// model is DS4 and the file exists. Reached only from
-    /// ``loadSavedSession(_:checkpointEntryID:)``, after the runtime session
-    /// is restored. Never blocks loading the session: progress is presented
-    /// as it happens and the outcome returned; `nil` when no checkpoint
-    /// applies.
-    private func restoreEngineCheckpoint(
-        forSavedSession savedSession: TerminalSavedSession
-    ) async -> ChatEngineCheckpointNotice? {
-        let checkpointURL = TerminalSessionStore.engineCheckpointURL(
-            name: savedSession.name,
-            workingDirectory: workingDirectory
-        )
-        guard FileManager.default.fileExists(atPath: checkpointURL.path),
-              let managementRuntime else {
-            return nil
-        }
-        let presenter = effectivePresenter(for: nil)
-        let outcome = await managementRuntime.restoreEngineCheckpoint(
-            sessionID: sessionID,
-            from: checkpointURL
-        ) { event in
-            switch event {
-            case let .status(message):
-                await presenter.presentSessionNotice(.engineCheckpoint(.status(message)))
-            case let .engineStarting(command):
-                await presenter.presentSessionNotice(.engineStarting(command: command))
-            default:
-                break
-            }
-        }
-        switch outcome {
-        case .restored:
-            return .restored
-        case .incompatible:
-            return .incompatible
-        case .notApplicable:
-            return nil
-        case let .failed(reason):
-            return .restoreFailed(reason: reason)
-        }
+        return ChatSessionOperationOutcome(restoredSession: restoredSession)
     }
 
     /// The agent a saved session was saved with, found by ID and then by

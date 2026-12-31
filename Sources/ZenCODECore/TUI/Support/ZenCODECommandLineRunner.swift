@@ -140,13 +140,21 @@ public enum ZenCODECommandLineRunner {
             case .tui:
                 AgentOutput.silenceInheritedProcessOutput()
                 let permissionAuthorizer = LocalExecPermissionAuthorizer()
+                // Only the interactive chat opens other sessions, and not one
+                // that another session opened.
+                let canOpenSessions = interactiveInputAvailable && AgentOutput.standardErrorIsTerminal
+                    && configuration.sessionLinkPath == nil
+                let sessionTools = canOpenSessions
+                    ? TerminalSessionTools(workingDirectory: configuration.workingDirectory)
+                    : nil
                 // The terminal's runner is the one that records the tool calls
                 // `/tools logs` shows.
                 let sessionRunner = ChatSessionRuntimeFactory.makeTerminalSessionRunner(
                     toolAuthorizationHandler: { request in
                         await permissionAuthorizer.authorize(request)
                     },
-                    backendFactory: backendFactory ?? ChatSessionRuntimeFactory.productionBackendFactory
+                    backendFactory: backendFactory ?? ChatSessionRuntimeFactory.productionBackendFactory,
+                    sessionToolHost: sessionTools?.host
                 )
                 // The container of the chat's session, over the one runner.
                 // The chat runs one lifecycle, then the host shuts down with
@@ -160,7 +168,8 @@ public enum ZenCODECommandLineRunner {
                         configuration: configuration,
                         stdinIsTerminal: interactiveInputAvailable,
                         sessionHost: host,
-                        permissionAuthorizer: permissionAuthorizer
+                        permissionAuthorizer: permissionAuthorizer,
+                        sessionTools: sessionTools
                     )
                 } catch {
                     await host.shutdown()

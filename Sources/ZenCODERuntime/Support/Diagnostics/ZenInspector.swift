@@ -79,6 +79,8 @@ public enum ZenInspector {
                 _ = try AgentSettingsManifestStore.loadRequired(
                     from: supportFiles.settingsFileURL
                 )
+            } catch let error as AgentSettingsSecretsError {
+                return .unavailable(message: error.localizedDescription)
             } catch {
                 return .invalidSettings(
                     settingsFileURL: supportFiles.settingsFileURL,

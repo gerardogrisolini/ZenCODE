@@ -26,11 +26,7 @@ extension RemoteGenerationClient {
         }
 
         // The turn's memory block and instruction are recorded on the prompt,
-        // so every later request sends it again as it was first sent. The
-        // in-process DS4 path records them as well, for a history that is the
-        // same under every provider; it renders from its own frozen content
-        // (`DS4MessageKeys.userContent`) and freezes it again from this
-        // record in a session created from its history.
+        // so every later request sends it again as it was first sent.
         session.messages.append(
             Self.recordingTurnAddition(
                 on: Self.remoteMessage(
@@ -83,11 +79,10 @@ extension RemoteGenerationClient {
             let streamResult: RemoteStreamResult
             while true {
                 try Task.checkCancellation()
-                if ds4Generation == nil,
-                   let result = try compactSessionBeforeRequest(
-                       lease: lease,
-                       attempts: &preflightCompactionAttempts
-                   ) {
+                if let result = try compactSessionBeforeRequest(
+                    lease: lease,
+                    attempts: &preflightCompactionAttempts
+                ) {
                     expectsPromptCache = false
                     await onEvent(SubscriptionCompactionSupport.compactionEvent(from: result))
                 }
@@ -96,31 +91,16 @@ extension RemoteGenerationClient {
                 // `nil` without an active share leaves the request unchanged.
                 // After a frame-changing call it may first wait briefly for a newer
                 // frame, so the session is read after it.
-                // The DS4 path renders its own prompt and takes none.
-                let screenAttachment: RemoteScreenAttachment?
-                if ds4Generation == nil {
-                    screenAttachment = try await Self.settledScreenAttachment(
-                        toolExecutor: toolExecutor,
-                        sessionID: session.id
-                    )
-                } else {
-                    screenAttachment = nil
-                }
+                let screenAttachment = try await Self.settledScreenAttachment(
+                    toolExecutor: toolExecutor,
+                    sessionID: session.id
+                )
                 guard let activeSession = currentSession(for: lease) else {
                     throw RemoteGenerationClientError.missingSession
                 }
                 let outgoingMessages = Self.applyingCurrentTurnMemory(to: activeSession.messages)
                 do {
-                    if let ds4Generation {
-                        // The DS4 path renders its own prompt from the
-                        // session (it persists the current-turn memory and
-                        // may compact), so it takes the lease, not a copy.
-                        streamResult = try await streamDS4Engine(
-                            ds4Generation,
-                            lease: lease,
-                            onEvent: roundEvents
-                        )
-                    } else if provider.protocolProfileID == .anthropicMessages {
+                    if provider.protocolProfileID == .anthropicMessages {
                         streamResult = try await streamAnthropicMessages(
                             messages: outgoingMessages,
                             sessionID: session.id,
@@ -212,8 +192,7 @@ extension RemoteGenerationClient {
                         ))
                         continue
                     }
-                    if ds4Generation == nil,
-                       !didRetryAfterContextLimit,
+                    if !didRetryAfterContextLimit,
                        Self.isContextLimitRejection(error) {
                         // One retry per turn: the provider refused the prompt
                         // for its length, so a second refusal is surfaced.
@@ -263,20 +242,10 @@ extension RemoteGenerationClient {
             if let metrics = Self.generationMetrics(generationStats) {
                 await Self.publishGenerationMetrics(
                     metrics,
-                    maxTokens: streamResult.ds4Turn?.contextSize ?? configuration.configuredContextWindowLimit,
+                    maxTokens: configuration.configuredContextWindowLimit,
                     modelID: provider.modelID,
-                    isApproximate: streamResult.ds4Turn == nil,
                     onEvent: onEvent
                 )
-            }
-
-            if streamResult.toolCalls.isEmpty, streamResult.ds4Turn?.toolObservation != nil {
-                // Malformed DS4 tool call: the observation is already in the
-                // assistant message; the model retries in a new round.
-                if round == configuration.maxToolRounds - 1 {
-                    throw RemoteGenerationClientError.tooManyToolRounds(configuration.maxToolRounds)
-                }
-                continue
             }
 
             if streamResult.toolCalls.isEmpty {

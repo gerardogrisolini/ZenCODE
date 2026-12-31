@@ -150,11 +150,13 @@ extension TelegramChannel {
                 id: trigger.id, observation: observation, resolution: .started
             )
             guard claim == .acquired else { return }
-            guard let lease = takeSharedChatLease(for: trigger.messages) ?? activeRouteLease else {
-                // The route went away while the claim was resolved: the
-                // channel declares itself busy, then gives its claim back,
-                // which requeues the batch without offering it again until a
-                // route is back.
+            guard activeTurnTask == nil,
+                  let lease = takeSharedChatLease(for: trigger.messages) ?? activeRouteLease else {
+                // A task of the channel started, such as one that tells the
+                // notices of the guided sessions, or the route went away while
+                // the claim was resolved: the channel declares itself busy, then
+                // gives its claim back, which requeues the batch without
+                // offering it again until the task ends or a route is back.
                 await synchronizeSharedChatConsumerBusyState()
                 _ = await sessionRunner.resolveSharedChatAutoTrigger(
                     id: trigger.id, observation: observation, resolution: .declined

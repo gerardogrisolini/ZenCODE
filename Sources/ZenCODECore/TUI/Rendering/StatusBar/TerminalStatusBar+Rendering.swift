@@ -355,10 +355,19 @@ extension TerminalStatusBar {
             subscriptionUsage: state.latestSubscriptionUsage,
             gitStatus: state.latestGitStatusSummary
         )
-        return StatusLine.fragments(for: line)
-            .map { Self.statusFragmentText($0, spinnerIndex: spinnerIndex) }
-            .joined(separator: StatusLine.separator)
+        let fragments = StatusLine.fragments(for: line)
+        var texts = fragments.map { Self.statusFragmentText($0, spinnerIndex: spinnerIndex) }
+        if state.isGuided {
+            // After the full-access dot and the voice, which come first.
+            let index = fragments.prefix { $0.kind == .accessMode || $0.kind == .voice }.count
+            texts.insert(Self.guidedGlyph, at: index)
+        }
+        return texts.joined(separator: StatusLine.separator)
     }
+
+    /// The mark of a terminal that another session guides, the `link` symbol that
+    /// the app shows beside a guided session.
+    static let guidedGlyph = "🔗"
 
     /// The microphone with U+20E0 COMBINING ENCLOSING CIRCLE BACKSLASH: the
     /// terminal's barred microphone for a paused voice mode, the app's

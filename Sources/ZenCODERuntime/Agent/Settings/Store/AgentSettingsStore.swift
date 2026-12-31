@@ -172,16 +172,15 @@ public enum AgentSettingsStore {
                 configuredContextWindowLimit: model.configuredContextWindowLimit,
                 generationParameterOverrides: model.generationParameterOverrides,
                 thinkingOptions: model.thinkingOptions,
-                thinkingSelection: resolvedThinkingSelection,
-                ds4Runtime: model.ds4Runtime
+                thinkingSelection: resolvedThinkingSelection
             )
         }
     }
 
     /// Whether `llmID` names a remote API model by its provider-scoped id
-    /// (`<providerKey>:<modelID>`). Subscription (`chatgpt:`, `claude:`) and
-    /// DS4 (`ds4:`) ids keep their own resolution and are not matched. The
-    /// pre-v15 `remoteapi:` spellings are still recognised so an unresolved
+    /// (`<providerKey>:<modelID>`). Subscription (`chatgpt:`, `claude:`) ids
+    /// keep their own resolution and are not matched. The pre-v15
+    /// `remoteapi:` spellings are still recognised so an unresolved
     /// legacy reference fails closed instead of reaching a fallback provider.
     public static func isRemoteLLMIDSyntax(_ llmID: String) -> Bool {
         let trimmed = llmID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

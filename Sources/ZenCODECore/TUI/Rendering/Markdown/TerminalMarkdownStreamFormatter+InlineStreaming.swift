@@ -198,8 +198,9 @@ extension TerminalMarkdownStreamFormatter {
         // Structured surfaces (tables, thematic rules, code blocks) still need a
         // terminal width to preserve borders and padding; free conversational
         // prose is never reflowed here and relies on the terminal's own wrap.
-        // Leave one column for the chat inset plus any presentation-only prefix
-        // applied by the caller after Markdown has been laid out.
+        // Leave room for the chat inset (`reservedInsetWidth`) plus any
+        // presentation-only prefix applied by the caller after Markdown has
+        // been laid out.
         TerminalSwiftMarkdownRenderer(
             supportsHyperlinks: supportsHyperlinks,
             renderWidth: codeBlockWidth,
@@ -212,7 +213,7 @@ extension TerminalMarkdownStreamFormatter {
     /// and therefore reserves the same chat inset and presentation prefix as a
     /// complete Markdown renderer created above.
     var codeBlockWidth: Int {
-        renderWidth > 0 ? max(1, renderWidth - 1 - presentationPrefixWidth) : 0
+        renderWidth > 0 ? max(1, renderWidth - reservedInsetWidth - presentationPrefixWidth) : 0
     }
 
     func shouldFlushPendingLineForStreaming(_ line: String) -> Bool {

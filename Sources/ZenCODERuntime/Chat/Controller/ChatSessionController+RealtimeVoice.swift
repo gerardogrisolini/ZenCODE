@@ -100,6 +100,10 @@ extension ChatSessionController {
         return await managementRuntime.supportsRealtimeVoice(configuration: configuration)
     }
 
+    /// Whether a live voice turn is open: from its first conversation event to
+    /// its end, tool calls included.
+    package var isRealtimeVoiceTurnOpen: Bool { realtimeVoiceTurn != nil }
+
     /// Attaches a live voice link to the running session, or returns `nil` when
     /// the selected model is not live.
     ///

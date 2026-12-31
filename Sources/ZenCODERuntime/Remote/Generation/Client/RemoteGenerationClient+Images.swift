@@ -18,16 +18,10 @@ extension RemoteGenerationClient {
         + "sending it. Do not guess its contents; use text-based tools to inspect the screen or the file "
         + "instead.]"
 
-    /// Text that replaces every image of the conversation once one attached
-    /// image could not be read or encoded: they are all removed together.
-    public static let unreadableImageNotice =
-        "[Image omitted: an attached image could not be read or encoded, so ZenCODE removed the images "
-        + "from this conversation. Do not guess their contents.]"
-
     /// Returns a copy of `messages` in which every `image_url` content block is
-    /// replaced by a `text` block carrying `notice`, so the model learns that
-    /// an image was there and is gone instead of the block silently vanishing.
-    /// An empty `notice` drops the blocks without a replacement.
+    /// replaced by a `text` block carrying ``omittedImageNotice``, so the model
+    /// learns that an image was there and is gone instead of the block silently
+    /// vanishing.
     ///
     /// A message whose blocks are all text afterwards (the usual case) gets a
     /// plain string content, the texts joined by a blank line: many
@@ -37,16 +31,9 @@ extension RemoteGenerationClient {
     ///
     /// Messages without `image_url` blocks are returned untouched, so a second
     /// pass over the result is a no-op and adds no further notice. Every other
-    /// key of a stripped message survives, private DS4 keys included, with one
-    /// exception: the frozen user content (`DS4MessageKeys.userContent`) is
-    /// what the DS4 renderer sends instead of `content`, so it receives the
-    /// notice too (the model would not otherwise see it). The cached token ids
-    /// of the DS4 path (`rawTokens`) live on assistant messages and describe
-    /// text the model generated, not the content of a user or tool message, so
-    /// they stay valid.
+    /// key of a stripped message survives.
     public static func messagesStrippingImageContent(
-        from messages: [[String: Any]],
-        notice: String = omittedImageNotice
+        from messages: [[String: Any]]
     ) -> [[String: Any]] {
         messages.map { message in
             guard let items = message["content"] as? [[String: Any]],
@@ -54,17 +41,8 @@ extension RemoteGenerationClient {
                 return message
             }
             var stripped = message
-            var replaced: [[String: Any]] = []
-            var notices: [String] = []
-            for item in items {
-                guard isImageURLContentItem(item) else {
-                    replaced.append(item)
-                    continue
-                }
-                if !notice.isEmpty {
-                    replaced.append(["type": "text", "text": notice])
-                    notices.append(notice)
-                }
+            let replaced = items.map { item in
+                isImageURLContentItem(item) ? ["type": "text", "text": omittedImageNotice] : item
             }
 
             let onlyText = replaced.allSatisfy { stringValue($0["type"])?.lowercased() == "text" }
@@ -74,11 +52,6 @@ extension RemoteGenerationClient {
                     .joined(separator: "\n\n")
             } else {
                 stripped["content"] = replaced
-            }
-
-            if !notices.isEmpty, let frozen = message[DS4MessageKeys.userContent] as? String {
-                stripped[DS4MessageKeys.userContent] = ([frozen.nilIfEmpty].compactMap { $0 } + notices)
-                    .joined(separator: "\n\n")
             }
             return stripped
         }

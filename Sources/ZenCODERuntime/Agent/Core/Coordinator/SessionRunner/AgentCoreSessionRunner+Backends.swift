@@ -95,12 +95,12 @@ extension AgentCoreSessionRunner {
             // rebuilt later records in it too.
             .withToolCallHistory(toolCallHistoryStore)
             .withExecJobRegistry(execJobRegistry)
+            .withSessionToolHost(sessionToolHost)
         let backend = AgentCoreBackend(
             configuration: runtimeConfiguration,
             mcpRuntime: mcpRuntime,
             swiftFeatureRuntime: swiftFeatureRuntime,
-            backendFactory: backendFactory,
-            ds4EngineRegistry: ds4EngineRegistry
+            backendFactory: backendFactory
         )
         await backend.installTaskOrchestrator(taskOrchestrator)
         await backend.updateSubAgentToolEventHandler(

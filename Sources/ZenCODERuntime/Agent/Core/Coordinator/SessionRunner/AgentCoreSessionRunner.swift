@@ -116,17 +116,28 @@ public actor AgentCoreSessionRunner {
     /// rebuilt for a model, agent, or working-directory change keeps
     /// recording in it (``AgentRuntimeConfiguration/toolCallHistory``), and so
     /// do the executors of the delegated agents. Never persisted; a sibling
-    /// runner (``makeSiblingRunner()``) of a recording runner has its own.
+    /// runner (``makeSiblingRunner(sessionToolHost:)``) of a recording runner has its own.
     nonisolated let toolCallHistoryStore: ToolCallHistory?
     /// The background jobs (`local.exec` with `background: true`) of this
     /// runner's sessions, their delegated agents' included: one session's can
     /// be followed and stopped apart from the others', across every backend the
     /// runner builds.
     package nonisolated let execJobRegistry = DirectExecJobRegistry()
+    /// Who runs the `sessions.*` tools of this runner's sessions, `nil` when
+    /// nothing hosts them. It reaches every backend the runner builds
+    /// (``AgentRuntimeConfiguration/sessionToolHost``); a sibling runner
+    /// (``makeSiblingRunner(sessionToolHost:)``) has the same one unless it is
+    /// given its own.
+    nonisolated let sessionToolHost: SessionToolHost?
+    /// The descriptors of the tools of ``sessionToolHost``, empty without one.
+    public nonisolated var sessionToolDescriptors: [DirectToolDescriptor] {
+        sessionToolHost?.descriptors ?? []
+    }
+    /// The instructions of ``sessionToolHost``, `nil` without them.
+    public nonisolated var sessionToolInstructions: String? {
+        sessionToolHost?.instructions
+    }
     let backendFactory: AgentRuntimeBackendFactory?
-    /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
-    /// session is live. The public initializer always uses the shared registry.
-    let ds4EngineRegistry: DS4EngineRegistry
 
     public init(
         defaultToolAuthorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -157,8 +168,8 @@ public actor AgentCoreSessionRunner {
         taskGraphStore: SessionTaskGraphStore? = SessionTaskGraphStore(),
         sessionTurnLease: AgentSessionTurnLease,
         memoryGraphStoreRegistry: MemoryGraphStoreRegistry = .shared,
-        ds4EngineRegistry: DS4EngineRegistry = .shared,
-        toolCallHistory: ToolCallHistory? = nil
+        toolCallHistory: ToolCallHistory? = nil,
+        sessionToolHost: SessionToolHost? = nil
     ) {
         self.defaultToolAuthorizationHandler = defaultToolAuthorizationHandler
         self.mcpRuntime = mcpRuntime
@@ -168,8 +179,8 @@ public actor AgentCoreSessionRunner {
             ?? SessionTaskOrchestrator(store: taskGraphStore)
         self.sessionTurnLease = sessionTurnLease
         self.memoryGraphStoreRegistry = memoryGraphStoreRegistry
-        self.ds4EngineRegistry = ds4EngineRegistry
         self.toolCallHistoryStore = toolCallHistory
+        self.sessionToolHost = sessionToolHost
     }
 
     /// The runner's current access mode for gated tools.
@@ -208,17 +219,19 @@ public actor AgentCoreSessionRunner {
     /// A new runner that shares with this one what is process-wide: the
     /// default tool authorization handler, the MCP runtime with its connected
     /// external servers, the feature runtime, the backend factory, the
-    /// task-graph store, and the memory and DS4 registries. Everything else
-    /// is its own: backend, sessions, turn and mutation leases, the
+    /// task-graph store, and the memory registry. Everything else is its own:
+    /// backend, sessions, turn and mutation leases, the
     /// authorization router (starting in ``AgentLocalExecAccessMode/standard``),
     /// shared chat, tool-call history (its own, and only when this runner
     /// records one), and task orchestrator (with this one's limits). A model,
     /// agent, or working-directory change on one runner never resets the
     /// backend or the sessions of the other.
+    /// The `sessions.*` tools of its sessions are run by `sessionToolHost`, or
+    /// by the host of this runner's when `nil`.
     ///
     /// Shut a sibling down with ``shutdown(keepingExternalTools:)`` and
     /// `true`: its owner still runs on the shared MCP runtime.
-    nonisolated func makeSiblingRunner() -> AgentCoreSessionRunner {
+    nonisolated func makeSiblingRunner(sessionToolHost: SessionToolHost? = nil) -> AgentCoreSessionRunner {
         AgentCoreSessionRunner(
             defaultToolAuthorizationHandler: defaultToolAuthorizationHandler,
             mcpRuntime: mcpRuntime,
@@ -231,8 +244,8 @@ public actor AgentCoreSessionRunner {
             taskGraphStore: nil,
             sessionTurnLease: AgentSessionTurnLease(),
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
-            ds4EngineRegistry: ds4EngineRegistry,
-            toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory()
+            toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory(),
+            sessionToolHost: sessionToolHost ?? self.sessionToolHost
         )
     }
 

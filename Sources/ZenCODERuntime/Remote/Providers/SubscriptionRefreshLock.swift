@@ -15,7 +15,7 @@ import Glibc
 
 /// An exclusive lock between processes on `<support>/.subscription-refresh.lock`.
 ///
-/// The subscription tokens live in the `settings.json` every process shares, and
+/// The subscription tokens live in the settings every process shares, and
 /// the authorization server can rotate the refresh token on each use: when
 /// several processes refresh with the same one, only the first succeeds. Holding
 /// this lock from the re-read of the stored credentials to their save lets the

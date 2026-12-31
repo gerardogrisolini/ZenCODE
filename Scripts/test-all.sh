@@ -4,7 +4,7 @@
 # Usage:
 #   Scripts/test-all.sh [--jobs N|-j N] [--scratch-root DIR] [--serial]
 #                       [--only NAME[,NAME...]]... [--help]
-#   Scripts/test-all.sh --only zencron,git-tools --jobs 2
+#   Scripts/test-all.sh --only root,git-tools --jobs 2
 #   Scripts/test-all.sh --scratch-root /tmp/zencode-linux-build
 #
 # Two package jobs are used by default: each feature can also compile the root
@@ -24,8 +24,8 @@ Usage: Scripts/test-all.sh [options]
   -j, --jobs N        Maximum concurrent package jobs (default: 2)
   --scratch-root DIR  Separate SwiftPM scratch directory per package
   --serial            Disable parallel test-case execution (diagnostics)
-  --only NAME[,NAME]  Select packages; repeatable (root, zencron, zenapp,
-                      or feature IDs from feature-catalog.json)
+  --only NAME[,NAME]  Select packages; repeatable (root, zenapp, or
+                      feature IDs from feature-catalog.json)
   --help              Show this help
 EOF
 }
@@ -103,7 +103,7 @@ trap interrupt INT TERM
 
 catalog="$repo_dir/Sources/ZenPackageMetadata/feature-catalog.json"
 packages="$log_dir/packages.tsv"
-printf 'root\t.\ttrue\nzencron\tSources/ZenCRON\ttrue\nzenapp\tSources/ZenApp\tfalse\n' > "$packages"
+printf 'root\t.\ttrue\nzenapp\tSources/ZenApp\tfalse\n' > "$packages"
 if ! swift - "$catalog" >> "$packages" 2> "$log_dir/catalog.log" <<'SWIFT'
 import Foundation
 

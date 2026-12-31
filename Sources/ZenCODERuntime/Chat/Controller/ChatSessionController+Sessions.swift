@@ -21,8 +21,7 @@ import ToolCore
 ///
 /// Saved sessions live in ``TerminalSessionStore``, keyed by project; the
 /// per-project index in `sessions.json` (``SavedSessionsStore``) follows
-/// saves and deletions. The DS4 KV checkpoint of a saved session is written
-/// only by a save and read only by a load.
+/// saves and deletions.
 extension ChatSessionController {
     // MARK: - New session
 
@@ -151,13 +150,12 @@ extension ChatSessionController {
         return await saveSession(named: derivedName, contextWindow: contextWindow)
     }
 
-    /// `/sessions <name>`: saves (or overwrites) the session as `rawName`,
-    /// records it in the project's saved-session index, and writes the DS4
-    /// KV checkpoint next to it. `contextWindow` is the context window the
-    /// channel displays now.
+    /// `/sessions <name>`: saves (or overwrites) the session as `rawName` and
+    /// records it in the project's saved-session index. `contextWindow` is the
+    /// context window the channel displays now.
     ///
-    /// The saved notice is presented as soon as the session is on disk; the
-    /// checkpoint outcome is returned.
+    /// The saved notice is presented as soon as the session is on disk; only
+    /// a refused or failed save returns a closing notice.
     public func saveSession(
         named rawName: String,
         contextWindow: DirectAgentContextWindowStatus?
@@ -226,12 +224,7 @@ extension ChatSessionController {
         await effectivePresenter(for: nil).presentSessionNotice(
             .sessionSaved(name: savedSession.name, messageCount: savedSession.messageCount)
         )
-
-        // The only place that writes a DS4 KV checkpoint: an explicit save.
-        let checkpointNotice = await saveEngineCheckpoint(forSavedSession: savedSession)
-        return ChatSessionOperationOutcome(
-            notices: checkpointNotice.map { [.engineCheckpoint($0)] } ?? []
-        )
+        return ChatSessionOperationOutcome()
     }
 
     /// Records `savedSession` as the project's latest saved session in the
@@ -250,46 +243,6 @@ extension ChatSessionController {
                 "failed to update saved-session index for \(savedSession.name): \(error.localizedDescription)"
             )
         }
-    }
-
-    /// Writes the engine KV checkpoint (DS4) next to the `.session` file that
-    /// was just saved. Reached only through a save: ZenCODE never saves a
-    /// checkpoint after a generation, on session close or on shutdown.
-    /// Non-blocking: a failure is reported and the saved session stays valid.
-    /// Whenever no new checkpoint is written, a checkpoint left by an earlier
-    /// save of the same name is removed so it cannot outlive its session
-    /// state. Returns `nil` when the model has no engine checkpoint.
-    private func saveEngineCheckpoint(
-        forSavedSession savedSession: TerminalSavedSession
-    ) async -> ChatEngineCheckpointNotice? {
-        let checkpointURL = TerminalSessionStore.engineCheckpointURL(
-            name: savedSession.name,
-            workingDirectory: workingDirectory
-        )
-        var notice: ChatEngineCheckpointNotice?
-        do {
-            let outcome = try await managementRuntime?.saveEngineCheckpoint(
-                sessionID: sessionID,
-                to: checkpointURL
-            )
-            switch outcome {
-            case .saved:
-                return .saved
-            case .skippedImages:
-                notice = .skippedImages
-            case .skippedNoLiveState:
-                notice = .skippedNoLiveState
-            case .notApplicable, nil:
-                break
-            }
-        } catch {
-            notice = .saveFailed(description: error.localizedDescription)
-        }
-        TerminalSessionStore.deleteEngineCheckpoint(
-            name: savedSession.name,
-            workingDirectory: workingDirectory
-        )
-        return notice
     }
 
     // MARK: - Delete
@@ -324,8 +277,8 @@ extension ChatSessionController {
     }
 
     /// Deletes the saved sessions named `names`, in list order, with their
-    /// DS4 checkpoints and their entries in the saved-session index. Names
-    /// that match no saved session of the project are ignored.
+    /// entries in the saved-session index. Names that match no saved session
+    /// of the project are ignored.
     public func deleteSavedSessions(names: Set<String>) async throws -> ChatSessionOperationOutcome {
         let sessions = try savedSessions()
         return await deleteSavedSessions(sessions.filter { names.contains($0.name) })

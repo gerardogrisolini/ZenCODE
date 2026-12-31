@@ -32,7 +32,7 @@ enum TerminalTranscriptSurface: Sendable, Equatable {
 /// (``TerminalChat/renderSubAgentTranscriptRows(_:toolDurations:width:standardErrorIsTerminal:)``),
 /// so that the two cannot drift: how a block is marked and how its text is
 /// formatted is decided only here and in ``TerminalTranscriptTextBlock``. Tool
-/// calls share ``TerminalChat/toolPresentationRows(for:result:statusDetail:contentInsetWidth:columnWidth:includesSourceChanges:previewMerge:)``.
+/// calls share ``TerminalChat/toolPresentationRows(for:result:statusDetail:contentInsetWidth:columnWidth:)``.
 /// The surfaces differ only in what they do with the rendered text: the main
 /// chat streams it into the scrollback, the detail cuts it into rows of its
 /// width.

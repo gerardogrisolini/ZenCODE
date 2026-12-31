@@ -34,6 +34,8 @@ public struct ChatPromptQueue<Origin: Sendable>: Sendable {
 
     public var count: Int { storage.count }
     public var isEmpty: Bool { storage.isEmpty }
+    /// The texts of the queued prompts, the next one first.
+    package var texts: [String] { storage.map(\.text) }
 
     /// Returns `false` without mutating when the prompt backlog is full.
     @discardableResult

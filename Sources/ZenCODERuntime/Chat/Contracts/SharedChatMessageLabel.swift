@@ -15,10 +15,6 @@ import Foundation
 /// The label is presentation only. It never carries identity or routing:
 /// delivery, mentions and the participant map stay keyed on the stable
 /// participant identifiers, and a display name is looked up only to be shown.
-///
-/// The terminal chat keeps its historical name (`TerminalChat`'s
-/// `sharedChatIncomingCardRoute(for:participantMap:)`) as a forwarder to this
-/// type, so the terminal output stays byte-identical.
 public enum SharedChatMessageLabel {
     /// Formats the original send instant as a 24-hour `HH:mm:ss` clock in
     /// `timeZone`, independently of the user's 12/24-hour clock preference. A

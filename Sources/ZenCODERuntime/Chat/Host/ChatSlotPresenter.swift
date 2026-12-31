@@ -174,8 +174,8 @@ final class ChatSlotPresenter: ChatSessionPresenter {
     }
 
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
-        // The preview does not close the block: the `presentToolCallStarted`
-        // that follows does, so the live text is left as it is.
+        // The call has only begun: the `presentToolCallStarted` that follows
+        // closes the block, so the live text is left as it is.
         await releasedActivePresenter().presentToolCallPreview(preview)
     }
 

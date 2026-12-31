@@ -472,11 +472,22 @@ public actor ZenCODEACPBridge {
     func ensureConfigured() throws {
         try ensureNotShutDown()
         guard !setupRequired else {
-            throw ACPError.authRequired(Self.setupRequiredMessage)
+            throw ACPError.authRequired(setupRequiredMessage)
         }
         guard !didLogOut else {
             throw ACPError.authRequired(Self.loggedOutMessage)
         }
+    }
+
+    /// What the client is told while ``setupRequired``: the reason, when ZenCODE
+    /// is configured and only its secrets cannot be read.
+    private var setupRequiredMessage: String {
+        do {
+            _ = try AgentSettingsManifestStore.loadRequired()
+        } catch let error as AgentSettingsSecretsError {
+            return "Authentication required: \(error.localizedDescription)"
+        } catch {}
+        return Self.setupRequiredMessage
     }
 
     static let setupRequiredMessage =

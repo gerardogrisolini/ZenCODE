@@ -36,9 +36,9 @@ struct TerminalSharedChatReaderEntry: Sendable, Equatable {
     /// Whether this entry is eligible for the reader's unread boundary.
     let countsTowardUnread: Bool
 
-    init(message: AgentSharedChat.Message, participantMap: [String: AgentSharedChat.Participant]) {
+    init(message: AgentSharedChat.Message, route: String) {
         id = message.id
-        route = TerminalChat.sharedChatIncomingCardRoute(for: message, participantMap: participantMap)
+        self.route = route
         text = message.text
         countsTowardUnread = message.sender.kind != .operator
     }

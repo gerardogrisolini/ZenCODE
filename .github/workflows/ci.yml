@@ -79,8 +79,8 @@ jobs:
       - name: Check standalone feature
         run: Scripts/ci-standalone-feature.sh "${{ matrix.packagePath }}" "${{ matrix.product }}"
 
-  # The only macOS job of a CI run: it also checks ZenCRON, every standalone
-  # feature, and ZenApp. GitHub is short of arm64 macOS runners and cancels a job
+  # The only macOS job of a CI run: it also checks every standalone
+  # feature and ZenApp. GitHub is short of arm64 macOS runners and cancels a job
   # that does not get one within 15 minutes, whatever `timeout-minutes` says
   # (actions/runner-images#15291), so every macOS job is one more chance that a
   # run fails without having run. Do not split it: add a step instead.
@@ -183,34 +183,10 @@ jobs:
           compression-level: 0
           overwrite: true
 
-      # The ZenCRON, feature, and ZenApp checks of macOS run here and not in jobs
+      # The feature and ZenApp checks of macOS run here and not in jobs
       # of their own (see the comment on this job). `!cancelled()` runs them even
       # when a step above failed, so that the outcome of each package is still
       # reported, as it would be with separate jobs.
-      - name: Test ZenCRON package
-        if: ${{ !cancelled() }}
-        run: swift test --package-path Sources/ZenCRON
-
-      - name: Build ZenCRON
-        if: ${{ !cancelled() }}
-        run: swift build -c release --package-path Sources/ZenCRON --product ZenCRON
-
-      - name: Verify ZenCRON version output
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin_path="$(swift build -c release --package-path Sources/ZenCRON --show-bin-path)"
-          output="$("$bin_path/ZenCRON" --zencron-version)"
-          printf '%s\n' "$output"
-          # The pattern lives in a variable so that Bash treats it as a regex,
-          # and `^`/`$` anchor the whole string: more than one line fails.
-          pattern='^ZenCRON [0-9]+$'
-          if [[ ! "$output" =~ $pattern ]]; then
-            echo "::error::ZenCRON --zencron-version must print exactly one line matching $pattern."
-            exit 1
-          fi
-
       - name: Check standalone features one after the other
         if: ${{ !cancelled() }}
         shell: bash
@@ -378,41 +354,3 @@ jobs:
           retention-days: 30
           compression-level: 0
           overwrite: true
-
-  zencron-package:
-    name: ZenCRON package (Linux)
-    runs-on: ubuntu-24.04
-    container: swift:6.4-noble
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Show toolchain
-        run: swift --version
-
-      - name: Mark workspace as a safe Git directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      # ZenCRON is a standalone package without dependencies: there is no
-      # Package.resolved to restore or check, and nothing worth caching.
-      - name: Test ZenCRON package
-        run: swift test --package-path Sources/ZenCRON
-
-      - name: Build ZenCRON
-        run: swift build -c release --package-path Sources/ZenCRON --product ZenCRON
-
-      - name: Verify ZenCRON version output
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin_path="$(swift build -c release --package-path Sources/ZenCRON --show-bin-path)"
-          output="$("$bin_path/ZenCRON" --zencron-version)"
-          printf '%s\n' "$output"
-          # The pattern lives in a variable so that Bash treats it as a regex,
-          # and `^`/`$` anchor the whole string: more than one line fails.
-          pattern='^ZenCRON [0-9]+$'
-          if [[ ! "$output" =~ $pattern ]]; then
-            echo "::error::ZenCRON --zencron-version must print exactly one line matching $pattern."
-            exit 1
-          fi

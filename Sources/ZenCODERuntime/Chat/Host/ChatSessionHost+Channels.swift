@@ -115,6 +115,8 @@ extension ChatSessionHost {
         guard slot.activeChannel == .primary else {
             // A repeated `/telegram on`: the link restarted, the handover
             // stands.
+            channel.askGuidedRequests()
+            channel.startNoticeTurnIfFree()
             return
         }
         if var incarnation = slot.incarnation {

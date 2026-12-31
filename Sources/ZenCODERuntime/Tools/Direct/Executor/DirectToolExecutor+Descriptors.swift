@@ -28,6 +28,13 @@ extension DirectToolExecutor {
         toolExecutionContext.isSubAgent || borrowedSubAgentToolExecutor != nil
     }
 
+    /// The host of the `sessions.*` tools this executor offers and runs:
+    /// ``sessionToolHost`` for a root executor, `nil` for a delegated one
+    /// (``isDelegatedExecutor``), whatever its allowlist.
+    var offeredSessionToolHost: SessionToolHost? {
+        isDelegatedExecutor ? nil : sessionToolHost
+    }
+
     /// The canonical names of the tools this executor must neither offer nor
     /// run, whatever its allowlist (which may be `nil`, unrestricted): empty
     /// for a root executor; for a delegated one (``isDelegatedExecutor``) the
@@ -92,6 +99,10 @@ extension DirectToolExecutor {
     /// sub-agent that inherits its delegating session's exposures reads that
     /// session's instead.
     ///
+    /// The `sessions.*` tools of ``offeredSessionToolHost`` come first with
+    /// the core ones, so no provider, MCP server, or feature can take their
+    /// names.
+    ///
     /// A delegated executor (``isDelegatedExecutor``) never lists the
     /// root-only coordination tools (``delegatedSurfaceOwnerToolNames``), and
     /// lists the task-reporting tools only for a session bound to a task,
@@ -116,9 +127,11 @@ extension DirectToolExecutor {
         #else
         let processDescriptors: [DirectToolDescriptor] = []
         #endif
+        let sessionDescriptors = offeredSessionToolHost?.descriptors ?? []
         let protectedCoreDescriptors = Self.filtered(
             Self.canonicalized(
                 DirectToolCatalog.coreLocalFileAndTextDescriptors + processDescriptors
+                    + sessionDescriptors
             ),
             allowedToolNames: allowedToolNames
         )

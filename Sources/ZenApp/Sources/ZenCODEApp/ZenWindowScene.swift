@@ -82,12 +82,13 @@ struct ZenLaunchFailureView: View {
 
     /// The hint under the message of `failure`, if any: only a failed start
     /// has one. The message of ``ZenAppLaunchFailure/notConfigured(_:)``
-    /// already asks to run `zen --setup`, and a wrong argument is shown alone.
+    /// already asks to run `zen --setup`, the one of the keychain says what to
+    /// do, and a wrong argument is shown alone.
     nonisolated static func hint(for failure: ZenAppLaunchFailure) -> String? {
         switch failure {
         case .startFailed:
             startFailedHint
-        case .notConfigured, .invalidArguments:
+        case .notConfigured, .secretsUnavailable, .invalidArguments:
             nil
         }
     }

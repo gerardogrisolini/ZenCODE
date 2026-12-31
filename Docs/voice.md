@@ -45,7 +45,7 @@ of these rules:
 | Google Gemini (`generativelanguage.googleapis.com`) | IDs with the word `live` or the consecutive words `native-audio`, for example `gemini-live-2.5-flash-preview` or `gemini-2.5-flash-native-audio-preview-09-2025` | Gemini Live API (BidiGenerateContent) | Charon by default; any of 30 preset voices, chosen in setup |
 | OpenAI (`api.openai.com`, not the ChatGPT subscription) | IDs with the word `realtime`, for example `gpt-realtime` or `gpt-4o-mini-realtime-preview` | OpenAI Realtime | marin by default; any of 10 voices, chosen in setup. Transcription with `gpt-4o-mini-transcribe` |
 | xAI | IDs starting with `grok-voice`, for example `grok-voice-latest` | Grok Voice Agent API (OpenAI Realtime compatible) | eve by default; any of 28 voices, chosen in setup |
-| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM; not DS4) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice by default; a voice ID and a transcription model can be set in setup |
+| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice by default; a voice ID and a transcription model can be set in setup |
 
 The ID rules ignore case; words are runs of letters and digits. Audio is PCM16
 mono at 24 kHz. The API key goes in the headers, never in the URL.
@@ -72,10 +72,10 @@ These models are not supported as live models:
 
 `/voice` works with every agent profile and is available while a prompt is
 running. It exists only in the interactive terminal and in the macOS app, where
-one live voice follows the session on screen (see [app.md](app.md#voice)). While
-[Live](app.md#live) runs, the voice stays on it, and the other sessions refuse
-`/voice`. It is not a Telegram command, and `zen -p`, `--jsonl` and ACP do not
-have it. Outside the interactive terminal, `/voice on` says
+one live voice follows the session on screen, or stays on a
+[session that guides others](app.md#sessions-that-guide-others) (see
+[app.md](app.md#voice)). It is not a Telegram command, and `zen -p`, `--jsonl`
+and ACP do not have it. Outside the interactive terminal, `/voice on` says
 `ZenCODE: /voice is available only in the interactive terminal.` `Esc` stops the
 spoken answer.
 
@@ -96,22 +96,27 @@ again from its new messages, without replaying earlier ones.
 ### Starting and stopping
 
 Live voice starts automatically when the session model is live: at startup,
-after `/models`, a change of agent or `/tools`, and after `/sessions new` or
-loading a saved session. Switching to a non-live model stops it with
+after `/models` or a change of agent, and after `/sessions new` or loading a
+saved session. A change of tools, as with `/tools`, does not stop it: the live
+session takes the new tools, and only its connection to the provider opens
+again, with the conversation so far as a summary. Switching to a non-live model
+stops live voice with
 `Voice: live voice stopped; the selected model is not a live model.`
 `/voice on`, `/voice off`, `/voice pause` and `/voice resume` work as described
 in [Commands](#commands); in the pause the microphone is closed.
 
 After 5 minutes without speech, answers or tools, live voice pauses itself with
 `Voice: live voice paused after 5 minutes without speech. Running tools and agents are not interrupted. /voice resume resumes it.`
-Only the audio is suspended, as with `/voice pause`: the microphone is released,
-the status shows the paused state, and live voice stays on. The connection
-with the provider stays open, so the tools the live model started and the
-agents they run keep working and their results still reach the conversation;
+The 5 minutes are the default: the model's settings can choose other minutes,
+which the message then names, or 0, which never pauses.
+The pause suspends only the audio, as `/voice pause` does: the microphone is
+released, the status shows the paused state, and live voice stays on. The
+connection with the provider stays open, so the tools the live model started and
+the agents they run keep working and their results still reach the conversation;
 what the model says meanwhile is not played. `/voice resume` (or a bare
-`/voice`) listens again, and the 5 minutes start over. The voice is a setting of
-the model (see [Voice and settings](#voice-and-settings)); the audio devices are
-not a choice.
+`/voice`) listens again, and the wait starts over. The voice and these timings
+are settings of the model (see [Voice and settings](#voice-and-settings)); the
+audio devices are not a choice.
 
 `/voice off` is kept. Live voice that you switch off with `/voice off` (also when
 it is already off), and live voice that stops by itself because of an error,
@@ -119,22 +124,15 @@ does not start again by itself: not after `/sessions new` or
 loading a saved session, `/tools`, a change of agent or a model preload, nor, in
 the app, when a window becomes active on the same model. It starts again with
 `/voice on`, or when you select another live model; a text model selected in
-between does not cancel the choice, even if you enable text-to-speech. In the
-app, starting [Live](app.md#live) turns voice on too, until Live stops: then a
-`/voice off` given before still holds, and one given in Live, like an error of
-its voice, holds for the live session the voice goes back to or, on a text
-model, for the model Live ran on. A live voice that paused itself is not
-stopped: it is still on and `/voice resume` is enough. In
-the app, a voice paused before Live, or in Live, also comes back paused when
-Live stops, unless the session on screen uses a text model (see
-[Live and the voice](app.md#live-and-the-voice)).
+between does not cancel the choice, even if you enable text-to-speech. A live
+voice that paused itself is not stopped: it is still on and `/voice resume` is
+enough.
 
 Live voice belongs to the current terminal session; in the app, one live voice
-serves the whole app (see [app.md](app.md#voice)), and while
-[Live](app.md#live) runs it stays on Live. It does not depend on the active
-agent and stays on across `/agents` and `/sessions` switches while the model is
-live. It ends with `/voice off` or `/exit`. It is never saved, so every new
-`zen` starts live voice again by itself when its model is live, and a
+serves the whole app (see [app.md](app.md#voice)). It does not depend on the
+active agent and stays on across `/agents` and `/sessions` switches while the
+model is live. It ends with `/voice off` or `/exit`. It is never saved, so every
+new `zen` starts live voice again by itself when its model is live, and a
 `/voice off` is forgotten.
 
 ### What the interface shows
@@ -153,9 +151,10 @@ while it is paused, and `waveform` while an answer plays.
 ### Voice and settings
 
 `zen --setup` > Providers and models > **Configure live voice for \<provider\>**
-asks for the voice of the live models of a provider. It is a checkbox menu of
-those models: the ones without a live setting start checked, Enter with nothing
-checked changes nothing and Esc cancels. For each model you check:
+asks for the voice and the timings of the live models of a provider. It is a
+checkbox menu of those models: the ones without a live setting start checked,
+Enter with nothing checked changes nothing and Esc cancels. For each model you
+check:
 
 - Gemini (30 preset voices), OpenAI (10) and xAI (28): a menu of the known
   voices, with the description the provider publishes and the provider's
@@ -171,17 +170,29 @@ checked changes nothing and Esc cancels. For each model you check:
   the voice ID your server expects, and the input transcription model, for
   example `whisper-1`. Only these endpoints ask for the transcription model;
   the other providers choose their own.
+- **Seconds of silence before the answer** (Gemini, OpenAI and custom
+  endpoints): how long you stay silent before the provider takes your sentence
+  as finished and answers, from 0.2 to 10. The default is 1 s for Gemini and
+  0.7 s for OpenAI and custom endpoints. A high value makes the answers slower;
+  a low one can interrupt you when you pause. xAI documents no such setting, so
+  it is neither asked nor sent.
+- **Minutes without speech before live voice pauses** (every live provider): 5
+  by default, 0 never pauses, at most 1440. Without the pause the microphone
+  stays open and its audio keeps going to the provider, which may cost money.
 - `-` (or an empty field, when no value is shown) goes back to the default: the
-  voice of the provider or of the server, and no transcription model, so the
-  server decides.
+  voice of the provider or of the server, no transcription model, so the server
+  decides, and the default timings. The seconds take a point or a comma as the
+  decimal separator; a value that is not a number in range is asked again.
 
 The audio format is fixed (PCM16 mono at 24 kHz), so there is no sample rate
 option. The choices are stored in the model's entry in `settings.json`, as
-`generation.overrides.realtimeVoice` and
-`generation.overrides.realtimeInputTranscriptionModel`, next to its other
-generation parameters; a file without them keeps the defaults of the table
-above. They apply the next time the live session connects: a conversation that
-is already running keeps the voice it started with.
+`generation.overrides.realtimeVoice`,
+`generation.overrides.realtimeInputTranscriptionModel`,
+`generation.overrides.realtimeResponseDelaySeconds` and
+`generation.overrides.realtimeIdlePauseMinutes`, next to its other generation
+parameters; a file without them keeps the defaults. They apply the next time the
+live session connects: a conversation that is already running keeps the voice
+and the timings it started with.
 
 ### Thinking (Gemini)
 
@@ -251,8 +262,8 @@ OpenAI, xAI and custom endpoints cut the answer where the playback stopped
 sent.
 
 If the connection drops and reconnects in the middle of an answer, the audio
-already queued finishes playing, the microphone listens again, and the 5-minute
-idle timeout counts again. What was already said stays in the conversation.
+already queued finishes playing, the microphone listens again, and the
+inactivity pause counts again. What was already said stays in the conversation.
 
 ### Screen sharing
 
@@ -392,8 +403,7 @@ also when it is JSON.
 
 A voice turn is a chat turn in everything else too:
 
-- It is kept in the session history and saved with the session (the
-  [Live](app.md#live) session of the macOS app is never saved). A saved session
+- It is kept in the session history and saved with the session. A saved session
   that you load shows the voice turns like the typed ones (the phrase you said,
   the answer, the tool calls with their result), and they enter the checkpoint
   tree. A known limit: a voice turn without a phrase of yours, because the model
@@ -419,8 +429,6 @@ Sub-agents cannot use a live model: `Live models run only the main conversation.
 When the session can delegate (`agent.create` is among its active tools), the
 live model's instructions add that every agent it creates needs a profile with a
 text-model binding (see [Sub-Agents](agents.md#sub-agents)).
-[Live](app.md#live) in the macOS app has no sub-agents: it delegates to the
-sessions of the app.
 Attachments are rejected with `Live models do not accept attachments.`
 
 
@@ -592,11 +600,11 @@ normally absent).
 - Live voice never writes microphone audio or the provider's spoken answers to
   disk.
 - Transcribed prompts and live voice turns are part of the conversation, like
-  typed prompts, and are saved with the session, except in
-  [Live](app.md#live), which is never saved.
-- [Live](app.md#live), in the macOS app, also sends the provider of its model
-  what it reads in your other sessions, even when they use another provider
-  (see [What Live sends to the provider](app.md#what-live-sends-to-the-provider)).
+  typed prompts, and are saved with the session.
+- With the **Sessions** tools, what the agent reads in the other sessions also
+  goes to the provider of its model, even when they use another provider (see
+  [app.md](app.md#what-goes-to-the-provider) and
+  [zen.md](zen.md#what-goes-to-the-provider)).
 - A Telegram voice note is downloaded to a private temporary file (mode `0600`)
   that is deleted after transcription. On Linux it is decoded into a private
   temporary directory (mode `0700`), deleted when the transcription ends,

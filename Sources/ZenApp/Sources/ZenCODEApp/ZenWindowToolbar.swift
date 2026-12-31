@@ -20,8 +20,7 @@
 //  buttons whose command the window would refuse then, and the Changes menu
 //  when it would refuse all its items, show disabled
 //  (`ZenWindowSession.refusesNow(_:)`); Chat, Tasks, Memory, and Artifacts,
-//  which act during a line, stay enabled. Live leaves out the agent, the
-//  model, the tools, and the tasks.
+//  which act during a line, stay enabled.
 //
 
 import AppKit
@@ -62,38 +61,29 @@ enum ZenSessionCommand {
 /// window would refuse their command; the Changes menu does while it would
 /// refuse all its items (``ZenToolbarChangesAvailability``). Modifiers of
 /// their own read that state, not the toolbar's body.
-///
-/// The Live session has no button of what it chooses or runs elsewhere: the
-/// agent is always the Assistant, with tools of its own, the model is chosen
-/// in the sidebar (``ZenLiveSidebarRow``), and the tasks are those of the
-/// sessions it guides.
 struct ZenWindowToolbar: ToolbarContent {
     let session: ZenWindowSession
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if !session.isLive {
-                ZenToolbarCommandButton(session: session, command: ZenSessionCommand.agents) {
-                    ZenAgentToolbarLabel(session: session)
-                }
-                .help("Choose the agent (/agents)")
-
-                ZenToolbarCommandButton(session: session, command: ZenSessionCommand.models) {
-                    ZenModelToolbarLabel(session: session)
-                }
-                .help("Choose the model (/models)")
+            ZenToolbarCommandButton(session: session, command: ZenSessionCommand.agents) {
+                ZenAgentToolbarLabel(session: session)
             }
+            .help("Choose the agent (/agents)")
+
+            ZenToolbarCommandButton(session: session, command: ZenSessionCommand.models) {
+                ZenModelToolbarLabel(session: session)
+            }
+            .help("Choose the model (/models)")
 
             ZenToolbarCommandButton(session: session, command: ZenSessionCommand.thinking) {
                 ZenThinkingToolbarLabel(session: session)
             }
 
-            if !session.isLive {
-                ZenToolbarCommandButton(session: session, command: ZenSessionCommand.tools) {
-                    Label("Tools", systemImage: "wrench.and.screwdriver")
-                }
-                .help("Tools (/tools)")
+            ZenToolbarCommandButton(session: session, command: ZenSessionCommand.tools) {
+                Label("Tools", systemImage: "wrench.and.screwdriver")
             }
+            .help("Tools (/tools)")
 
             ZenToolbarCommandButton(session: session, command: ZenSessionCommand.skills) {
                 Label("Skills", systemImage: "sparkles")
@@ -114,9 +104,7 @@ struct ZenWindowToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             ZenChatToolbarButton(session: session)
 
-            if !session.isLive {
-                ZenTasksToolbarButton(session: session)
-            }
+            ZenTasksToolbarButton(session: session)
 
             ZenMemoryToolbarButton(session: session)
 

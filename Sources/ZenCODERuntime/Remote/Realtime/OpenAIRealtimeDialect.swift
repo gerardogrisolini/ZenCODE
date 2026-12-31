@@ -45,13 +45,13 @@ package struct OpenAIRealtimeDialect: RealtimeDialect {
 
     /// The GA session of OpenAI and of the compatible custom endpoints.
     private func openAISession(_ configuration: RealtimeSessionConfiguration) -> [String: Any] {
+        var turnDetection: [String: Any] = ["type": "server_vad", "prefix_padding_ms": 300]
+        if let silence = configuration.silenceDurationMilliseconds {
+            turnDetection["silence_duration_ms"] = silence
+        }
         var input: [String: Any] = [
             "format": Self.audioFormat(sampleRate: configuration.sampleRate),
-            "turn_detection": [
-                "type": "server_vad",
-                "prefix_padding_ms": 300,
-                "silence_duration_ms": 700
-            ] as [String: Any]
+            "turn_detection": turnDetection
         ]
         if let transcriptionModel = configuration.inputTranscriptionModel?.nilIfBlank {
             input["transcription"] = ["model": transcriptionModel]

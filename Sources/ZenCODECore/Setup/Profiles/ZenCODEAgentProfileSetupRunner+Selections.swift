@@ -39,7 +39,10 @@ extension ZenCODEAgentProfileSetupRunner {
         existingTools: [String]
     ) -> [TerminalToolSelectionItem] {
         return TerminalToolSelectionCatalog.items(
-            featureStatuses: SwiftFeatureRuntime.defaultFeatureStatuses()
+            featureStatuses: SwiftFeatureRuntime.defaultFeatureStatuses(),
+            // "Sessions" is listed so that a profile can have it, and saving
+            // one keeps it. Without a host of sessions the group does nothing.
+            sessionToolDescriptors: SessionToolHost.descriptors(for: .terminal)
         )
     }
 

@@ -254,26 +254,31 @@ package enum MemorySemanticFallbackDiagnostics {
     private static let visibleErrorSinks = Mutex<[SinkRegistration]>([])
 
     /// The visible line, with a trailing newline for the raw descriptor.
-    static func visibleLine(message: String, level: ZenLogLevel = .error) -> String {
-        ZenLogger.formattedMessage(level: level, category: .memory, message: message) + "\n"
+    static func visibleLine(
+        message: String,
+        level: ZenLogLevel = .error,
+        category: ZenLogCategory = .memory
+    ) -> String {
+        ZenLogger.formattedMessage(level: level, category: category, message: message) + "\n"
     }
 
-    static func emitVisibleError(message: String) {
-        emitVisible(level: .error, message: message)
+    static func emitVisibleError(message: String, category: ZenLogCategory = .memory) {
+        emitVisible(level: .error, message: message, category: category)
     }
 
     /// Same channels as ``emitVisibleError(message:)`` at warning
     /// level: for degradations that keep working — recall paused, a semantic
     /// bound missed — which the operator should still see once.
-    static func emitVisibleWarning(message: String) {
-        emitVisible(level: .warning, message: message)
+    static func emitVisibleWarning(message: String, category: ZenLogCategory = .memory) {
+        emitVisible(level: .warning, message: message, category: category)
     }
 
     private static func emitVisible(
         level: ZenLogLevel,
-        message: String
+        message: String,
+        category: ZenLogCategory = .memory
     ) {
-        let line = visibleLine(message: message, level: level)
+        let line = visibleLine(message: message, level: level, category: category)
         if let sink = visibleErrorSinks.withLock({ $0.last?.sink }) {
             sink(line)
         } else if !AppStorageDirectory.isRunningUnderTestHarness {
@@ -284,9 +289,9 @@ package enum MemorySemanticFallbackDiagnostics {
         }
         // Opt-in system-log copy, separate from the always-written visible line.
         if level == .warning {
-            ZenLogger.warning(.memory, message)
+            ZenLogger.warning(category, message)
         } else {
-            ZenLogger.error(.memory, message)
+            ZenLogger.error(category, message)
         }
     }
 
