@@ -228,7 +228,7 @@ struct ZenArtifactTurnHeader: View {
                 .foregroundStyle(palette.textMuted)
             Spacer(minLength: 0)
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.transcript)
         .contentShape(Rectangle())
     }
 

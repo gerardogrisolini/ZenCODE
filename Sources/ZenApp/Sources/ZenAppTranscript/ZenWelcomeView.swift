@@ -125,7 +125,7 @@ public struct ZenWelcomeView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("ZenCODE")
-                .font(.system(size: 55, weight: .bold, design: .rounded))
+                .font(ZenFonts.welcome)
                 .foregroundStyle(palette.startupLogo)
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 6) {
@@ -138,7 +138,7 @@ public struct ZenWelcomeView: View {
                         .padding(.top, 12)
                 }
             }
-            .font(ZenFonts.mono)
+            .font(ZenFonts.transcript)
             .textSelection(.enabled)
         }
         .multilineTextAlignment(.leading)

@@ -158,9 +158,11 @@ struct ZenDiffRowsView: View {
         return String(widest).count
     }
 
+    /// The marker of a row; a context line has a figure space (U+2007), as
+    /// wide as `+` and `−` in Nunito, so every line starts in one column.
     private func marker(_ kind: ZenTranscriptDiffRow.Kind) -> String {
         switch kind {
-        case .context: " "
+        case .context: "\u{2007}"
         case .addition: "+"
         case .deletion: "−"
         }

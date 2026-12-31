@@ -275,13 +275,19 @@ public struct ZenChoicePopover: View {
                 .foregroundStyle(palette.textMuted)
                 .lineLimit(2)
             Spacer(minLength: 8)
-            Button("Cancel", role: .cancel) {
+            Button(role: .cancel) {
                 answer(nil)
+            } label: {
+                Text("Cancel")
+                    .font(ZenFonts.button)
             }
             .buttonStyle(.glass)
             .keyboardShortcut(.cancelAction)
-            Button(confirmTitle) {
+            Button {
                 confirm()
+            } label: {
+                Text(confirmTitle)
+                    .font(ZenFonts.button)
             }
             .buttonStyle(.glassProminent)
             .tint(palette.accent)

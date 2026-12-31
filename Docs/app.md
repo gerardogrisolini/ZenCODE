@@ -291,6 +291,12 @@ launch and is not listed in the Window menu.
 
 ## Conversation
 
+The app is all in Nunito: code, diffs, tool output, the composer, and the status
+bar too. The faces are in the app, with their license (SIL Open Font License
+1.1, in `OFL.txt` beside them). Nothing is monospaced, so code and output in
+columns, such as an ASCII table in a code block, do not line up as in a terminal.
+When the faces cannot be used the app has the system font, in the same sizes.
+
 The conversation has one text size, 12 points, the default of Terminal, for
 everything: prompts, answers,
 Markdown headings, code, tool calls, cards, labels, counters, the
@@ -298,25 +304,27 @@ chat reader, and the composer. Only the text of the model's reasoning, the
 target of a tool call (its command or file), and its details are one size
 smaller. Bold and color tell a heading or a label apart, as in the terminal;
 only the title of the welcome view is larger.
-The transcript is all in one monospaced font (`ZenFonts.mono`), as in the
-terminal, with characters exactly 7.5 points wide, so on a Retina display every
-letter falls on the pixels in the same way; text aligned with spaces, such as an
-ASCII table in a code block, lines up. So are the transcript of a sub-agent, the
-cards of the tasks and artifacts sidebars, the turn headers of the latter, and
-the composer with its queued prompts and the names it suggests.
-The text of the reasoning and the target and details of a tool call have
-characters exactly 7 points wide (`ZenFonts.detail`, about 11 points), beside and
-under a `Thinking` title and a tool name that are bold and in the size of the
-rest, so the closed lines of the two look alike.
+The transcript has one font (`ZenFonts.transcript`), and so have the transcript
+of a sub-agent, the cards of the tasks and artifacts sidebars, the turn headers
+of the latter, and the composer with its queued prompts and the names it
+suggests.
+The text of the reasoning and the target and details of a tool call are at 11
+points (`ZenFonts.detail`), beside and under a `Thinking` title and a tool name
+that are bold and in the size of the rest, so the closed lines of the two look
+alike. The line numbers and the markers of a diff are as wide as each other, so
+its code starts in one column.
 On a dark background the primary text is a light gray, as in a terminal profile,
 not pure white. The [status bar](#status-bar) and the composer's key hint above
-it are monospaced too, at 10 points (`ZenFonts.status`). The chat reader, the
-rest of the sidebars, the choice popovers, and the dialogs are in the system
-font in the same size (`ZenFonts.text`), with 11 points for the secondary lines
-outside the conversation (`ZenFonts.small`) and larger titles. The only smaller
-characters are the reasoning, the target and details of a tool call, the status
-bar, the key hint, the number on a toolbar badge, and the glyphs of the small
-controls. The fonts are in `ZenFonts` alone.
+it are at 10 points (`ZenFonts.status`). The chat reader, the rest of the
+sidebars, the choice popovers, and the dialogs have the same size
+(`ZenFonts.text`), with 11 points for the secondary lines outside the
+conversation (`ZenFonts.small`), 13 for the text of their glass buttons
+(`ZenFonts.button`), and larger titles. The only smaller characters are the
+reasoning, the target and details of a tool call, the status bar, the key hint,
+the number on a toolbar badge, and the glyphs of the small controls. The fonts
+are in `ZenFonts` alone. What macOS draws has its own font: the menu bar,
+context menus, the title of the window, tooltips, and alerts and confirmation
+dialogs.
 
 The transcript shows what the terminal shows:
 

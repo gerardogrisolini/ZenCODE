@@ -34,7 +34,7 @@ public struct ZenTaskGraphCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("🫧 Tasks")
-                    .font(ZenFonts.mono.bold())
+                    .font(ZenFonts.transcript.bold())
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
                 if let percent = TaskPresentation.overallPercent(of: tasks) {
@@ -45,18 +45,18 @@ public struct ZenTaskGraphCard: View {
                 }
             }
             Text(AttributedString.zen(zenSummaryRuns(ZenTranscriptStatus.taskSummarySegments(tasks), palette: palette)))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.transcript)
             Text(AttributedString.zen([
                 ZenTextRun(text: "graph ", color: palette.textMuted),
                 ZenTextRun(text: ZenTranscriptText.inline(graph.id, limit: 120) ?? graph.id, color: palette.inlineCodeForeground),
                 ZenTextRun(text: "  ·  revision ", color: palette.textMuted),
                 ZenTextRun(text: "\(graph.revision)", color: palette.inlineCodeForeground)
             ]))
-            .font(ZenFonts.mono)
+            .font(ZenFonts.transcript)
 
             if tasks.isEmpty {
                 Text("No tasks.")
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .foregroundStyle(palette.textMuted)
             } else {
                 ZenSeparator()
@@ -85,7 +85,7 @@ struct ZenTaskRow: View {
         let color = ZenTranscriptStatus.role(for: task.status).color(in: palette)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(ZenTranscriptStatus.glyph(for: task.status))
-                .font(ZenFonts.mono.weight(.bold))
+                .font(ZenFonts.transcript.weight(.bold))
                 .foregroundStyle(color)
                 .frame(width: 14)
                 .help(task.status.rawValue)
@@ -96,17 +96,17 @@ struct ZenTaskRow: View {
                     ZenTextRun(text: "  ", color: palette.textPrimary),
                     ZenTextRun(text: ZenTranscriptText.inline(task.title) ?? "", color: palette.textPrimary)
                 ]))
-                .font(ZenFonts.mono)
+                .font(ZenFonts.transcript)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !metadata.isEmpty {
                     Text(AttributedString.zen(metadata))
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .lineLimit(3)
                 }
                 // On its own, so that the line limit above never hides it.
                 if case let .reason(reason) = TaskPresentation.blockage(of: view) {
                     Text(ZenTranscriptText.inline(reason) ?? reason)
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .foregroundStyle(palette.textMuted)
                 }
             }
@@ -154,7 +154,7 @@ struct ZenStateBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(ZenFonts.mono.weight(.semibold))
+            .font(ZenFonts.transcript.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

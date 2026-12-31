@@ -41,6 +41,9 @@ let package = Package(
         .target(
             name: "ZenAppTheme",
             dependencies: [zenCODECore],
+            // Nunito, the font of the app, with its license (SIL OFL 1.1,
+            // `OFL.txt`). `.copy` keeps the folder as is.
+            resources: [.copy("Resources/Fonts")],
             swiftSettings: memberImportVisibilitySettings
         ),
         .target(

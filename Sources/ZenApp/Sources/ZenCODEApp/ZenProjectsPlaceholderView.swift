@@ -30,8 +30,11 @@ struct ZenProjectsPlaceholderView: View {
                 .font(ZenFonts.text)
                 .foregroundStyle(palette.textMuted)
                 .multilineTextAlignment(.center)
-            Button("Add Project…") {
+            Button {
                 ZenFolderPanel.addProject(to: window)
+            } label: {
+                Text("Add Project…")
+                    .font(ZenFonts.button)
             }
             .buttonStyle(.glassProminent)
             .tint(palette.accent)

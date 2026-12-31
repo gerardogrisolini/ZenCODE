@@ -65,10 +65,16 @@ struct ZenDeleteSelectedButton: View {
     /// Why deletion is blocked (``ZenSidebarProject/deletionBlock``).
     let block: String?
     @Binding var pendingDeletion: ZenSavedSessionSelection?
+    /// The font of the title in a glass button, which ignores the one of its
+    /// environment; none in the context menu, which macOS draws in its own.
+    var font: Font?
 
     var body: some View {
-        Button("Delete (\(selection.names.count))…", role: .destructive) {
+        Button(role: .destructive) {
             pendingDeletion = selection
+        } label: {
+            Text("Delete (\(selection.names.count))…")
+                .font(font)
         }
         .disabled(selection.names.isEmpty || block != nil)
         .help(block ?? "")

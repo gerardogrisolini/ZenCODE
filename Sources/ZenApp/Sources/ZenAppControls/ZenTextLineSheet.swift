@@ -52,13 +52,19 @@ public struct ZenTextLineSheet: View {
                 .onSubmit { answer(text) }
             HStack(spacing: 10) {
                 Spacer()
-                Button("Cancel", role: .cancel) {
+                Button(role: .cancel) {
                     answer(nil)
+                } label: {
+                    Text("Cancel")
+                        .font(ZenFonts.button)
                 }
                 .buttonStyle(.glass)
                 .keyboardShortcut(.cancelAction)
-                Button("OK") {
+                Button {
                     answer(text)
+                } label: {
+                    Text("OK")
+                        .font(ZenFonts.button)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(palette.accent)

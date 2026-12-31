@@ -81,14 +81,14 @@ public struct ZenToolCallView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 ZenDisclosureChevron(isExpanded: isExpanded)
                 Text(AttributedString.zen(runs))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .lineLimit(isExpanded ? 6 : 2)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let detail = ToolRenderingPolicy.completionDetail(for: call, result: result, elapsed: duration) {
                 Text(detail)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .monospacedDigit()
                     .foregroundStyle(palette.toolDuration)
                     .fixedSize()

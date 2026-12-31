@@ -78,7 +78,7 @@ public struct ZenWorkflowNoticeView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.transcript)
     }
 
     private func runs(for text: String) -> [ZenTextRun] {

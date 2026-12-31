@@ -36,7 +36,7 @@ public struct ZenCommandLineView: View {
         return Text(AttributedString.zen(runs))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .font(ZenFonts.mono)
+            .font(ZenFonts.transcript)
     }
 }
 

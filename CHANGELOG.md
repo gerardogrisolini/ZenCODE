@@ -10,6 +10,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- **macOS app:** the app is all in Nunito instead of the system fonts: the
+  conversation with its code, diffs, and tool output, the composer, the status
+  bar, the sidebars, the popovers, and the dialogs. The fonts are included in the
+  app, with their license (SIL Open Font License 1.1).
+  Nothing is monospaced any more, so code and output in columns no longer line up
+  as in a terminal; the line numbers and the markers of a diff still do. What
+  macOS draws, such as the menus and the alerts, keeps its own font.
+
 ## [13.0.0] - 2026-12-31
 
 ### Breaking

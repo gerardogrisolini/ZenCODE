@@ -194,6 +194,7 @@ struct ZenWorktreeClosureView: View {
                     decide(.keep)
                 } label: {
                     Text("Keep worktree")
+                        .font(ZenFonts.button)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
@@ -203,6 +204,7 @@ struct ZenWorktreeClosureView: View {
                     decide(.merge)
                 } label: {
                     Text(verbatim: Self.mergeTitle(into: Self.targetBranch(of: inspection)))
+                        .font(ZenFonts.button)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
@@ -211,6 +213,7 @@ struct ZenWorktreeClosureView: View {
                     isConfirmingRemoval = true
                 } label: {
                     Text("Remove without merging")
+                        .font(ZenFonts.button)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
@@ -246,8 +249,11 @@ struct ZenWorktreeClosureView: View {
             }
             .frame(maxHeight: 240)
             .fixedSize(horizontal: false, vertical: true)
-            Button(isLaunchClosure ? "Quit ZenCODE" : "Done") {
+            Button {
                 if isLaunchClosure { quit() } else { dismissWindow(id: ZenWorktreeClosureWindow.id) }
+            } label: {
+                Text(isLaunchClosure ? "Quit ZenCODE" : "Done")
+                    .font(ZenFonts.button)
             }
             .buttonStyle(.glassProminent)
             .tint(palette.accent)

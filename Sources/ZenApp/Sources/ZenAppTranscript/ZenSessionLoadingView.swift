@@ -37,11 +37,11 @@ public struct ZenSessionLoadingView: View {
                 .frame(width: ZenLoadingRing.diameter, height: ZenLoadingRing.diameter)
             VStack(spacing: 4) {
                 Text(title)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .foregroundStyle(palette.textSecondary)
                 if let step {
                     Text(step)
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .foregroundStyle(palette.textSubtle)
                 }
             }

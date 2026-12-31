@@ -45,13 +45,13 @@ public struct ZenSubAgentsCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("👥 Sub-Agents")
-                        .font(ZenFonts.mono.bold())
+                        .font(ZenFonts.transcript.bold())
                         .foregroundStyle(palette.accent)
                     Text(AttributedString.zen(zenSummaryRuns(
                         Self.summarySegments(snapshots),
                         palette: palette
                     )))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                 }
                 .textSelection(.enabled)
                 ZenSeparator()
@@ -191,13 +191,13 @@ struct ZenSubAgentRow: View {
         let color = ZenTranscriptStatus.role(for: snapshot).color(in: palette)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("●")
-                .font(ZenFonts.mono)
+                .font(ZenFonts.transcript)
                 .foregroundStyle(color)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name)
-                        .font(ZenFonts.mono.weight(.semibold))
+                        .font(ZenFonts.transcript.weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
                     ZenStateBadge(text: ZenTranscriptStatus.displayStatus(for: snapshot), color: color)
                     Spacer(minLength: 8)
@@ -205,7 +205,7 @@ struct ZenSubAgentRow: View {
                 }
                 ForEach(Array(Self.metadataLines(for: snapshot, palette: palette).enumerated()), id: \.offset) { _, line in
                     Text(AttributedString.zen(line))
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .lineLimit(2)
                 }
                 if showsActivity {
@@ -213,7 +213,7 @@ struct ZenSubAgentRow: View {
                 }
                 if let latestError {
                     Text(SubAgentPresentation.errorPrefix + latestError)
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .foregroundStyle(palette.failureMessage)
                         .lineLimit(3)
                 }
@@ -232,7 +232,7 @@ struct ZenSubAgentRow: View {
                 Text(ZenTranscriptStatus.elapsedText(snapshot.updatedAt.timeIntervalSince(snapshot.createdAt)))
             }
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.transcript)
         .foregroundStyle(palette.toolDuration)
     }
 
@@ -325,7 +325,7 @@ struct ZenSubAgentRow: View {
                 thinkingRow(paragraph)
             case .message(let text):
                 Text(SubAgentPresentation.messagePrefix + text)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(3)
             case .none:
@@ -333,7 +333,7 @@ struct ZenSubAgentRow: View {
             }
             if let toolName = current.toolName {
                 Text(AttributedString.zen(toolRuns(toolName)))
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .lineLimit(2)
                     .truncationMode(.tail)
             }
@@ -366,7 +366,7 @@ struct ZenSubAgentRow: View {
                     .lineLimit(3)
             }
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.transcript)
         .foregroundStyle(palette.thinking)
     }
 }

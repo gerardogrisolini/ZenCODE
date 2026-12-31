@@ -77,7 +77,7 @@ struct ZenStreamingIndicator: View {
 
     var body: some View {
         Image(systemName: "ellipsis")
-            .font(ZenFonts.mono.weight(.semibold))
+            .font(ZenFonts.transcript.weight(.semibold))
             .foregroundStyle(color ?? palette.accent)
             .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
             .accessibilityLabel("Streaming")
@@ -99,7 +99,7 @@ struct ZenToolStatusGlyph: View {
                     .symbolEffect(.pulse, options: .repeat(.continuous))
             } else {
                 Text(status.glyph)
-                    .font(ZenFonts.mono)
+                    .font(ZenFonts.transcript)
                     .fontWeight(.bold)
             }
         }
@@ -222,7 +222,7 @@ extension View {
     }
 }
 
-/// The monospaced surface of code, diff, patch, and output blocks.
+/// The surface of code, diff, patch, and output blocks.
 struct ZenCodeSurface: ViewModifier {
     @Environment(\.zenPalette) private var palette
     @Environment(\.zenTranscriptFont) private var font
@@ -244,10 +244,11 @@ extension View {
     }
 }
 
-/// A line number right-aligned to `width` digits.
+/// A line number right-aligned to `width` digits, padded with figure spaces
+/// (U+2007): in Nunito they are as wide as a digit, and a space is narrower.
 func zenGutter(_ number: Int?, width: Int) -> String {
     let text = number.map(String.init) ?? ""
-    return String(repeating: " ", count: max(0, width - text.count)) + text
+    return String(repeating: "\u{2007}", count: max(0, width - text.count)) + text
 }
 
 /// Source lines with `codeGutter` line numbers on the code background,

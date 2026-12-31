@@ -88,17 +88,16 @@ public struct ZenThoughtView: View {
             if isStreaming {
                 ZenStreamingIndicator(color: palette.thinking)
             }
+            // The spacing of the stack is about the two spaces of
+            // `ZenFonts.detail` between the name of a tool and its target.
             if let preview {
                 Text(preview)
                     .font(ZenFonts.detail)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    // With the spacing of the stack, the two characters of
-                    // `ZenFonts.detail` between the name of a tool and its target.
-                    .padding(.leading, 8)
             }
         }
-        .font(ZenFonts.mono)
+        .font(ZenFonts.transcript)
         .foregroundStyle(palette.thinking)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

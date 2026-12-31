@@ -93,6 +93,20 @@ struct ZenLaunchFailureView: View {
         }
     }
 
+    /// `hint` with its Markdown parsed and its commands in bold instead of
+    /// `code`: SwiftUI would draw them in a monospaced font, not in the one of
+    /// the app.
+    nonisolated static func styledHint(_ hint: String) -> AttributedString {
+        var text = (try? AttributedString(markdown: hint)) ?? AttributedString(hint)
+        let commands = text.runs
+            .filter { $0.inlinePresentationIntent?.contains(.code) == true }
+            .map(\.range)
+        for range in commands {
+            text[range].inlinePresentationIntent = .stronglyEmphasized
+        }
+        return text
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -105,13 +119,16 @@ struct ZenLaunchFailureView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: 560)
             if let hint = Self.hint(for: failure) {
-                Text(LocalizedStringKey(hint))
+                Text(Self.styledHint(hint))
                     .font(ZenFonts.small)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(.center)
             }
-            Button("Quit ZenCODE") {
+            Button {
                 NSApp.terminate(nil)
+            } label: {
+                Text("Quit ZenCODE")
+                    .font(ZenFonts.button)
             }
             .buttonStyle(.glassProminent)
             .tint(palette.accent)

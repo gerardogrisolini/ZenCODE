@@ -206,16 +206,25 @@ struct ZenSessionSidebar: View {
         visible: Set<String>
     ) -> some View {
         let allSelected = selection.names == visible
-        let cancel = Button("Cancel") { self.selection = nil }
-            .fixedSize()
-        let selectAll = Button(allSelected ? "Deselect All" : "Select All") {
+        let cancel = Button {
+            self.selection = nil
+        } label: {
+            Text("Cancel")
+                .font(ZenFonts.button)
+        }
+        .fixedSize()
+        let selectAll = Button {
             self.selection?.names = allSelected ? [] : visible
+        } label: {
+            Text(allSelected ? "Deselect All" : "Select All")
+                .font(ZenFonts.button)
         }
         .fixedSize()
         let delete = ZenDeleteSelectedButton(
             selection: selection,
             block: project.deletionBlock,
-            pendingDeletion: $pendingDeletion
+            pendingDeletion: $pendingDeletion,
+            font: ZenFonts.button
         )
         .fixedSize()
         return ViewThatFits(in: .horizontal) {

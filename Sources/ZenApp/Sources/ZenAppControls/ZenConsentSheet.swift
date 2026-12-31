@@ -327,7 +327,9 @@ public struct ZenConsentSheet: View {
 
     @ViewBuilder
     private func choiceButton(_ choice: ZenConsentChoice) -> some View {
-        let label = Text(choice.title).fontWeight(choice == focusedChoice ? .semibold : .regular)
+        let label = Text(choice.title)
+            .font(ZenFonts.button)
+            .fontWeight(choice == focusedChoice ? .semibold : .regular)
         if choice == focusedChoice {
             // Disabled-looking (and deaf to clicks) during the grace period.
             Button { decide(choice.decision, trigger: .click) } label: { label }

@@ -239,8 +239,11 @@ private struct ZenMemoryListFooter: View {
                 Text(ZenTranscriptText.inline(error) ?? "The next entries could not be read.")
                     .font(ZenFonts.small)
                     .foregroundStyle(palette.failureMessage)
-                Button("Retry") {
+                Button {
                     model.retryNextPage()
+                } label: {
+                    Text("Retry")
+                        .font(ZenFonts.button)
                 }
                 .buttonStyle(.zenGlass)
             }
@@ -385,20 +388,29 @@ private struct ZenMemoryEntryDetails: View {
         if canArchive || canRestore || canDelete {
             HStack(spacing: 8) {
                 if canArchive {
-                    Button("Archive") {
+                    Button {
                         model.archive(entry.id)
+                    } label: {
+                        Text("Archive")
+                            .font(ZenFonts.button)
                     }
                     .help("Archive the entry: it is no longer recalled")
                 }
                 if canRestore {
-                    Button("Restore") {
+                    Button {
                         model.restore(entry.id)
+                    } label: {
+                        Text("Restore")
+                            .font(ZenFonts.button)
                     }
                     .help("Restore the entry: it is recalled again")
                 }
                 if canDelete {
-                    Button("Delete", role: .destructive) {
+                    Button(role: .destructive) {
                         confirmDelete()
+                    } label: {
+                        Text("Delete")
+                            .font(ZenFonts.button)
                     }
                     .help("Delete the entry from the project memory")
                 }

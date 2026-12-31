@@ -50,15 +50,25 @@ struct ZenWorktreeSessionSheet: View {
             HStack {
                 if isSubmitting { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { window.worktreeRequest = nil }
-                    .buttonStyle(.glass)
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(isSubmitting)
-                Button("Create Session") { confirm() }
-                    .buttonStyle(.glassProminent)
-                    .tint(palette.accent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isSubmitting || isNameBlank)
+                Button {
+                    window.worktreeRequest = nil
+                } label: {
+                    Text("Cancel")
+                        .font(ZenFonts.button)
+                }
+                .buttonStyle(.glass)
+                .keyboardShortcut(.cancelAction)
+                .disabled(isSubmitting)
+                Button {
+                    confirm()
+                } label: {
+                    Text("Create Session")
+                        .font(ZenFonts.button)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(palette.accent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(isSubmitting || isNameBlank)
             }
         }
         .padding(24)

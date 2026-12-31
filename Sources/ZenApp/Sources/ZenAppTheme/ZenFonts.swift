@@ -13,52 +13,66 @@ import SwiftUI
 /// The fonts of the app: every view takes its font from here, so a size
 /// changes in one place.
 ///
-/// The transcript has one font, ``mono``, for everything it shows, as in the
-/// terminal: prompts, answers with their headings, code, tool calls, cards, and
-/// labels. Only the text of the reasoning and the target and the details of a
-/// tool call are smaller, with ``detail``. The composer and the turns of the artifacts sidebar
-/// have ``mono`` too. The rest of the app has the system font in the same size,
-/// ``text``; only the status bar and the composer's key hint above it differ,
+/// The app is all in Nunito (``ZenNunito``), code, diffs, tool output, and the
+/// composer included: nothing is monospaced, so text in columns does not line
+/// up as in a terminal. Without Nunito every font is the system one, in the
+/// same size and weight.
+///
+/// The transcript has one font, ``transcript``, for everything it shows:
+/// prompts, answers with their headings, code, tool calls, cards, and labels.
+/// Only the text of the reasoning and the target and the details of a tool call
+/// are smaller, with ``detail``. The composer and the turns of the artifacts
+/// sidebar have ``transcript`` too. The rest of the app has ``text``, in the
+/// same size; only the status bar and the composer's key hint above it differ,
 /// with ``status``. ``small`` is for the secondary lines of the sidebars, the
 /// popovers, and the dialogs, never for the conversation.
+///
+/// A glass button, and a glass menu, ignore the font of their environment: a
+/// text in their label sets ``button`` itself.
 public enum ZenFonts {
     /// The size of the text, in points.
     public static let size: CGFloat = 12
     /// The size of ``small``, in points.
     public static let smallSize: CGFloat = 11
-    /// The height of a line of ``text`` and of ``mono``, in points.
-    public static let lineHeight: CGFloat = 15
-    /// The size of ``mono``, in points: ``size``, plus the 0.13 points that make
-    /// a character (0.6181640625 of the size) exactly 7.5 points wide, 15 pixels
-    /// of a Retina display. At 12 points it is 7.418, so the characters drift
-    /// off the pixels and the same letter is drawn in more than one way along a
-    /// line.
-    static let monoSize: CGFloat = 7.5 / 0.6181640625
-    /// The size of ``detail``, in points: the one that makes a character
-    /// exactly 7 points wide, one Retina pixel less than ``mono``.
-    static let detailSize: CGFloat = 7 / 0.6181640625
+    /// The height of a line of ``text`` and of ``transcript``, in points, as
+    /// SwiftUI lays it out: 16 in Nunito, 15 in the system font.
+    public static let lineHeight: CGFloat = ZenNunito.isAvailable ? 16 : 15
 
     /// The text outside the transcript and the composer.
-    public static let text: Font = .system(size: size)
+    public static let text: Font = font(.regular, size: size)
     /// The transcript, with its code, diffs, and tool output, and the composer.
-    public static let mono: Font = .system(size: monoSize, design: .monospaced)
+    public static let transcript: Font = font(.regular, size: size)
     /// The text of the reasoning and the target and the details of a tool call,
-    /// one size under ``mono``; the `Thinking` title and the name of the tool
-    /// keep ``mono``, in bold.
-    public static let detail: Font = .system(size: detailSize, design: .monospaced)
-    /// The status bar and the composer's key hint: smaller and monospaced.
-    public static let status: Font = .system(size: 10, design: .monospaced)
+    /// one point under ``transcript``; the `Thinking` title and the name of the
+    /// tool keep ``transcript``, in bold.
+    public static let detail: Font = font(.regular, size: 11)
+    /// The status bar and the composer's key hint: smaller.
+    public static let status: Font = font(.regular, size: 10)
     /// Secondary lines outside the conversation.
-    public static let small: Font = .system(size: smallSize)
+    public static let small: Font = font(.regular, size: smallSize)
     /// The title of a dialog or a popover.
-    public static let title: Font = .system(size: 15, weight: .semibold)
+    public static let title: Font = font(.semibold, size: 15)
     /// The small glyphs of the controls: chevrons, close marks, check marks.
-    public static let glyph: Font = .system(size: 10, weight: .bold)
+    public static let glyph: Font = font(.bold, size: 10)
+    /// The label of a glass button of the regular or large control size, in the
+    /// size macOS gives it.
+    public static let button: Font = font(.regular, size: 13)
+    /// The name of the app in the welcome view.
+    public static let welcome: Font = font(.bold, size: 55)
+
+    /// Nunito in `face`, or without it the system font of the same size and
+    /// weight.
+    private static func font(_ face: ZenNunito, size: CGFloat) -> Font {
+        guard ZenNunito.isAvailable else {
+            return .system(size: size, weight: face.weight)
+        }
+        return .custom(face.rawValue, fixedSize: size)
+    }
 }
 
 extension EnvironmentValues {
     /// The font of the Markdown text and of the code, diff, and output blocks,
-    /// ``ZenFonts/mono`` by default. A reasoning block and the details of a tool
-    /// call set ``ZenFonts/detail`` for what they contain.
-    @Entry public var zenTranscriptFont: Font = ZenFonts.mono
+    /// ``ZenFonts/transcript`` by default. A reasoning block and the details of
+    /// a tool call set ``ZenFonts/detail`` for what they contain.
+    @Entry public var zenTranscriptFont: Font = ZenFonts.transcript
 }

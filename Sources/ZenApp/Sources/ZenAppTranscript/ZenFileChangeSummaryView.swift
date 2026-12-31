@@ -43,7 +43,7 @@ public struct ZenFileChangeSummaryView: View {
                 ZenTextRun(text: "  +\(summary.totalAdditions)", color: palette.fileAddition),
                 ZenTextRun(text: " −\(summary.totalDeletions)", color: palette.fileDeletion)
             ]))
-            .font(ZenFonts.mono)
+            .font(ZenFonts.transcript)
 
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(summary.entries) { entry in
@@ -71,7 +71,7 @@ public struct ZenFileChangeSummaryView: View {
         }
         runs.append(ZenTextRun(text: String(remaining), color: palette.fileHint))
         return Text(AttributedString.zen(runs))
-            .font(ZenFonts.mono)
+            .font(ZenFonts.transcript)
     }
 }
 
@@ -102,7 +102,7 @@ struct ZenFileChangeEntryRow: View {
                         Color.clear.frame(width: 12, height: 1)
                     }
                     Text(AttributedString.zen(runs))
-                        .font(ZenFonts.mono)
+                        .font(ZenFonts.transcript)
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
