@@ -12,6 +12,10 @@ import NIOCore
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
+// MemberImportVisibility credits the C struct `stat` to CoreFoundation or to
+// CDispatch depending on the build configuration: import both.
+import CoreFoundation
+import CDispatch
 import Glibc
 #endif
 

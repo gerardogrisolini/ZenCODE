@@ -6,6 +6,10 @@
 //
 
 #if canImport(Glibc)
+// MemberImportVisibility credits the C struct `timespec` to CoreFoundation or
+// to CDispatch depending on the build configuration: import both.
+import CoreFoundation
+import CDispatch
 import Foundation
 import Glibc
 import Synchronization
