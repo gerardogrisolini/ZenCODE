@@ -71,7 +71,7 @@ struct SupportDirectoryArchiveDeclarationTests {
 
     @Test(arguments: [
         "features", "sessions", "source", "app", "memory", "usage", "projects",
-        "task-graphs", "worktrees", "skills", "ds4", "voice", "bin", "zencron", "embeddings"
+        "task-graphs", "worktrees", "skills", "voice", "bin", "zencron", "embeddings"
     ])
     func aDirectoryOfTheApplicationCannotBeDeclared(name: String) {
         for path in [name, "\(name)/sample", name.uppercased(), name.capitalized] {

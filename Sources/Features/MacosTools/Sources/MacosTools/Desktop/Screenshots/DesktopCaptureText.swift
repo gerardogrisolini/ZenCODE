@@ -54,7 +54,7 @@ enum DesktopCaptureText {
         return base + " " + frontmost
     }
 
-    static let attachmentSentence = "The PNG is attached to the model's multimodal tool context and is retained as a private desktop feature artifact. Models that cannot view images do not see it, and when ZenCODE has to remove it (a DS4 model without a vision encoder, or a provider that rejects images) it is replaced by a text notice. Without images, use list_windows, list_elements, and read_text."
+    static let attachmentSentence = "The PNG is attached to the model's multimodal tool context and is retained as a private desktop feature artifact. Models that cannot view images do not see it, and when ZenCODE has to remove it (for example, when the provider rejects images) it is replaced by a text notice. Without images, use list_windows, list_elements, and read_text."
 
     static func note(mapped: Bool, clipped: Bool, elementClipped: Bool = false) -> String {
         guard mapped else { return attachmentSentence }

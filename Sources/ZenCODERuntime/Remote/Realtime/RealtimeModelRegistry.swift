@@ -371,8 +371,7 @@ package enum RealtimeModelRegistry {
                 providerDisplayName: xAI.displayName
             )
         case .custom:
-            guard provider.ds4Runtime == nil,
-                  words(of: lowercasedID).contains("realtime"),
+            guard words(of: lowercasedID).contains("realtime"),
                   let endpoint = openAICompatibleEndpoint(baseURL: provider.baseURL, modelID: resolvedID) else {
                 return nil
             }
@@ -383,7 +382,7 @@ package enum RealtimeModelRegistry {
                 headers: bearerHeaders(credential),
                 providerDisplayName: provider.displayTitle
             )
-        case .anthropic, .openRouter, .zAI, .deepSeek, .moonshot, .qwen, .nvidia, .modal, .ds4:
+        case .anthropic, .openRouter, .zAI, .deepSeek, .moonshot, .qwen, .nvidia, .modal:
             return nil
         }
     }

@@ -45,7 +45,7 @@ of these rules:
 | Google Gemini (`generativelanguage.googleapis.com`) | IDs with the word `live` or the consecutive words `native-audio`, for example `gemini-live-2.5-flash-preview` or `gemini-2.5-flash-native-audio-preview-09-2025` | Gemini Live API (BidiGenerateContent) | Charon by default; any of 30 preset voices, chosen in setup |
 | OpenAI (`api.openai.com`, not the ChatGPT subscription) | IDs with the word `realtime`, for example `gpt-realtime` or `gpt-4o-mini-realtime-preview` | OpenAI Realtime | marin by default; any of 10 voices, chosen in setup. Transcription with `gpt-4o-mini-transcribe` |
 | xAI | IDs starting with `grok-voice`, for example `grok-voice-latest` | Grok Voice Agent API (OpenAI Realtime compatible) | eve by default; any of 28 voices, chosen in setup |
-| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM; not DS4) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice by default; a voice ID and a transcription model can be set in setup |
+| Custom (OpenAI Realtime-compatible endpoint, for example LiteLLM) | IDs with the word `realtime` | OpenAI Realtime at `ws(s)://<base URL>/realtime` | The server's voice by default; a voice ID and a transcription model can be set in setup |
 
 The ID rules ignore case; words are runs of letters and digits. Audio is PCM16
 mono at 24 kHz. The API key goes in the headers, never in the URL.

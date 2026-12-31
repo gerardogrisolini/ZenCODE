@@ -5,8 +5,7 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 //  Requests that resolve or forward to the active runtime backend: prompts,
-//  model preload, sub-agents, shared chat, background jobs, and engine
-//  checkpoints.
+//  model preload, sub-agents, shared chat, and background jobs.
 //
 
 import Foundation
@@ -66,26 +65,6 @@ extension AgentCoreBackend {
     public func interruptBackgroundJobs() async -> Int {
         guard let activeBackend else { return 0 }
         return await activeBackend.interruptBackgroundJobs()
-    }
-
-    /// Forwards to the active backend; `.notApplicable` while none is resolved
-    /// (saving never builds a backend nor opens a model).
-    public func saveEngineCheckpoint(
-        sessionID: String,
-        to url: URL
-    ) async throws -> AgentEngineCheckpointSaveOutcome {
-        guard let activeBackend else { return .notApplicable }
-        return try await activeBackend.saveEngineCheckpoint(sessionID: sessionID, to: url)
-    }
-
-    /// Forwards to the active backend; `.notApplicable` while none is resolved.
-    public func restoreEngineCheckpoint(
-        sessionID: String,
-        from url: URL,
-        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async -> AgentEngineCheckpointRestoreOutcome {
-        guard let activeBackend else { return .notApplicable }
-        return await activeBackend.restoreEngineCheckpoint(sessionID: sessionID, from: url, onEvent: onEvent)
     }
 
     public func subAgentSnapshots() async -> [DirectSubAgentRuntime.AgentSnapshot] {

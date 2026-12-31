@@ -79,11 +79,7 @@ extension TerminalChatRenderCoordinator {
                 maximumInPlaceRows: maximumInPlaceRows
             )
             if deferred.preparesOutput {
-                if previewAlreadyShowedHeader(for: deferred.toolCall) {
-                    flushChatOutput()
-                } else {
-                    prepareForToolOutput()
-                }
+                prepareForToolOutput()
             }
             if !deferred.lifecycle.isCompletion {
                 toolState.activeBlockIsSubAgentTool = deferred.isSubAgentTool

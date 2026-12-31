@@ -28,9 +28,9 @@ public protocol ChatSessionPresenter: Sendable {
     /// ``ChatTurnEntry/Kind/contextCompaction(_:)`` entry.
     func presentContextCompaction(_ compaction: DirectAgentContextCompaction) async
     func presentSubscriptionUsage(_ status: DirectAgentSubscriptionUsageStatus) async
-    /// A fragment of a tool call the model is still writing, before its
-    /// ``presentToolCallStarted(_:)``. Live presentation only: a channel that
-    /// does not draw it ignores it.
+    /// The model started writing a tool call, before its
+    /// ``presentToolCallStarted(_:)``. Live presentation only: a channel with
+    /// nothing to show for it ignores it.
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async
     func presentToolCallCompleted(_ toolCall: DirectAgentToolCall, result: DirectAgentToolResult) async

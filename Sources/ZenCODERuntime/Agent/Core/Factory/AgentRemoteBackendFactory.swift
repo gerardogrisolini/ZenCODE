@@ -39,8 +39,7 @@ public enum AgentRemoteBackendFactory {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
-        inheritedSubscriptionAccountIDs: [String: UUID] = [:],
-        ds4Environment: DS4LocalGeneration.Environment = .production
+        inheritedSubscriptionAccountIDs: [String: UUID] = [:]
     ) throws -> any AgentRuntimeBackend {
         let selection = resolvedModelSelection ?? AgentSettingsStore.defaultSelection(
             explicitModelID: configuration.modelID
@@ -97,35 +96,20 @@ public enum AgentRemoteBackendFactory {
                 )
         }
 
-        let resolvedDS4Runtime = selection?.ds4Runtime ?? provider.ds4Runtime
-        let ds4WireModelID: String?
-        if resolvedDS4Runtime != nil {
-            let candidateModelID = resolvedConfiguration.modelID?.nilIfBlank ?? provider.modelID
-            ds4WireModelID = DS4ModelCatalog.canonicalAPIModelID(forCatalogID: candidateModelID)
-        } else {
-            ds4WireModelID = nil
-        }
-        let effectiveConfiguration = Self.ds4AlignedConfiguration(
-            ds4WireModelID.map { resolvedConfiguration.withModelID($0) } ?? resolvedConfiguration,
-            runtime: resolvedDS4Runtime
-        )
-        let effectiveProvider = ds4WireModelID.map {
-            provider.withModelID($0)
-        } ?? provider
-        if provider.requiresAPIKey, apiKey?.nilIfBlank == nil, resolvedDS4Runtime == nil {
+        if provider.requiresAPIKey, apiKey?.nilIfBlank == nil {
             throw AgentCoreBackendError.missingRemoteAPIKey(provider.displayTitle)
         }
 
         if let match = RealtimeModelRegistry.match(
-            provider: effectiveProvider,
-            modelID: effectiveProvider.modelID,
+            provider: provider,
+            modelID: provider.modelID,
             apiKey: apiKey
-        )?.applying(effectiveConfiguration.generationParameterOverrides) {
+        )?.applying(resolvedConfiguration.generationParameterOverrides) {
             guard sharedChatSenderID == nil else {
                 throw AgentCoreBackendError.realtimeDelegationUnsupported
             }
             return RealtimeGenerationClient(
-                configuration: effectiveConfiguration,
+                configuration: resolvedConfiguration,
                 match: match,
                 mcpRuntime: mcpRuntime,
                 swiftFeatureRuntime: swiftFeatureRuntime,
@@ -133,14 +117,13 @@ public enum AgentRemoteBackendFactory {
                 sharedChatSenderID: sharedChatSenderID,
                 sharedChatRootSessionID: sharedChatRootSessionID,
                 subAgentContextualBackendFactory: remoteSubAgentContextualBackendFactory(
-                    configuration: effectiveConfiguration,
+                    configuration: resolvedConfiguration,
                     mcpRuntime: mcpRuntime,
-                    fallbackProvider: effectiveProvider,
+                    fallbackProvider: provider,
                     fallbackAPIKey: apiKey,
                     fallbackThinkingOptions: thinkingOptions,
                     subscriptionAccountIDs: subscriptionAccountIDs,
-                    swiftFeatureRuntime: swiftFeatureRuntime,
-                    ds4Environment: ds4Environment
+                    swiftFeatureRuntime: swiftFeatureRuntime
                 )
             )
         }
@@ -165,8 +148,7 @@ public enum AgentRemoteBackendFactory {
                     ),
                     fallbackThinkingOptions: thinkingOptions,
                     subscriptionAccountIDs: subscriptionAccountIDs,
-                    swiftFeatureRuntime: swiftFeatureRuntime,
-                    ds4Environment: ds4Environment
+                    swiftFeatureRuntime: swiftFeatureRuntime
                 ),
                 subscriptionAccountID: subscriptionAccountIDs["chatgpt"]
             )
@@ -188,8 +170,7 @@ public enum AgentRemoteBackendFactory {
                     fallbackProvider: provider,
                     fallbackThinkingOptions: thinkingOptions,
                     subscriptionAccountIDs: subscriptionAccountIDs,
-                    swiftFeatureRuntime: swiftFeatureRuntime,
-                    ds4Environment: ds4Environment
+                    swiftFeatureRuntime: swiftFeatureRuntime
                 ),
                 subscriptionAccountID: subscriptionAccountIDs["claude"]
             )
@@ -206,43 +187,24 @@ public enum AgentRemoteBackendFactory {
         }
 
         return RemoteGenerationClient(
-            configuration: effectiveConfiguration,
-            provider: effectiveProvider,
+            configuration: resolvedConfiguration,
+            provider: provider,
             apiKey: apiKey,
             thinkingOptions: thinkingOptions,
-            ds4Generation: resolvedDS4Runtime.map { DS4LocalGeneration(manifest: $0, environment: ds4Environment) },
             mcpRuntime: mcpRuntime,
             swiftFeatureRuntime: swiftFeatureRuntime,
             sharedChat: sharedChat,
             sharedChatSenderID: sharedChatSenderID,
             sharedChatRootSessionID: sharedChatRootSessionID,
             subAgentContextualBackendFactory: remoteSubAgentContextualBackendFactory(
-                configuration: effectiveConfiguration,
+                configuration: resolvedConfiguration,
                 mcpRuntime: mcpRuntime,
-                fallbackProvider: effectiveProvider,
+                fallbackProvider: provider,
                 fallbackAPIKey: apiKey,
                 fallbackThinkingOptions: thinkingOptions,
-                fallbackDS4Runtime: resolvedDS4Runtime,
                 subscriptionAccountIDs: subscriptionAccountIDs,
-                swiftFeatureRuntime: swiftFeatureRuntime,
-                ds4Environment: ds4Environment
+                swiftFeatureRuntime: swiftFeatureRuntime
             )
-        )
-    }
-
-    /// A DS4 model's context window is the manifest's `contextWindow` (the
-    /// engine session size): the generic compaction budget and the context
-    /// status use it even when the model settings carry another limit.
-    static func ds4AlignedConfiguration(
-        _ configuration: AgentRuntimeConfiguration,
-        runtime: AgentDS4RuntimeConfiguration?
-    ) -> AgentRuntimeConfiguration {
-        guard let runtime, configuration.configuredContextWindowLimit != runtime.contextWindow else {
-            return configuration
-        }
-        return configuration.withModelSettings(
-            configuredContextWindowLimit: runtime.contextWindow,
-            generationParameterOverrides: configuration.generationParameterOverrides
         )
     }
 
@@ -252,10 +214,8 @@ public enum AgentRemoteBackendFactory {
         fallbackProvider: AgentRemoteProvider,
         fallbackAPIKey: String? = nil,
         fallbackThinkingOptions: [AgentThinkingSelection]? = nil,
-        fallbackDS4Runtime: AgentDS4RuntimeConfiguration? = nil,
         subscriptionAccountIDs: [String: UUID],
-        swiftFeatureRuntime: SwiftFeatureRuntime? = nil,
-        ds4Environment: DS4LocalGeneration.Environment = .production
+        swiftFeatureRuntime: SwiftFeatureRuntime? = nil
     ) -> DirectSubAgentContextualBackendFactory {
         { context in
             let appliedConfiguration = configuration.applyingSubAgentBackendContext(context)
@@ -270,17 +230,12 @@ public enum AgentRemoteBackendFactory {
                 configuredContextWindowLimit: configuration.configuredContextWindowLimit,
                 generationParameterOverrides: configuration.generationParameterOverrides,
                 thinkingOptions: fallbackThinkingOptions,
-                thinkingSelection: context.thinkingSelection,
-                ds4Runtime: fallbackDS4Runtime ?? fallbackProvider.ds4Runtime
+                thinkingSelection: context.thinkingSelection
             )
             let modelSelection = configuration.locksModelToSession
                 ? inheritedSelection
                 : (context.modelSelection ?? inheritedSelection)
 
-            // A child on a DS4 selection (the inherited model or another DS4
-            // model) gets the same DS4 environment, hence the same engine
-            // registry and FIFO lock; any other provider stays an ordinary
-            // remote client.
             return try makeRemoteBackend(
                 configuration: appliedConfiguration,
                 mcpRuntime: mcpRuntime,
@@ -292,8 +247,7 @@ public enum AgentRemoteBackendFactory {
                 sharedChat: context.sharedChat,
                 sharedChatSenderID: context.sharedChatSenderID,
                 sharedChatRootSessionID: context.sharedChatRoomID,
-                inheritedSubscriptionAccountIDs: subscriptionAccountIDs,
-                ds4Environment: ds4Environment
+                inheritedSubscriptionAccountIDs: subscriptionAccountIDs
             )
         }
     }

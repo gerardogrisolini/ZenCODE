@@ -12,16 +12,11 @@ extension RemoteGenerationClient {
     // MARK: - Configuration helpers
 
     public func validateConfiguration() throws {
-        // The in-process DS4 engine sends no HTTP request and needs no API
-        // key; its own configuration is validated when the engine opens.
-        if ds4Generation != nil {
-            return
-        }
         let baseURL = streamEndpointBaseURLOverride?.absoluteString ?? provider.baseURL
         guard URL(string: baseURL) != nil else {
             throw RemoteGenerationClientError.invalidBaseURL(baseURL)
         }
-        if provider.requiresAPIKey, apiKey == nil, provider.ds4Runtime == nil {
+        if provider.requiresAPIKey, apiKey == nil {
             throw RemoteGenerationClientError.missingAPIKey(provider.displayTitle)
         }
     }
@@ -63,10 +58,9 @@ extension RemoteGenerationClient {
         case .openRouterReasoning:
             var payload = thinkingSelection.openRouterReasoningPayload
             /* The Responses API only streams reasoning summaries when the
-             client opts in via `reasoning.summary`. Without it, providers
-             such as ds4-server generate reasoning but suppress it from the
-             stream, so no thinking is visible in chat. "auto" matches the
-             spec's default verbosity. */
+             client opts in via `reasoning.summary`. Without it, some providers
+             generate reasoning but suppress it from the stream, so no thinking
+             is visible in chat. "auto" matches the spec's default verbosity. */
             if endpoint == .responses && thinkingSelection.isEnabled {
                 payload["summary"] = "auto"
             }

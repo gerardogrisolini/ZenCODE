@@ -381,8 +381,7 @@ extension ZenCODESetupRunner {
             generationParameterOverrides: overrides,
             apiKey: model.apiKey,
             thinkingOptions: model.thinkingOptions,
-            defaultThinkingSelection: model.defaultThinkingSelection,
-            ds4Runtime: model.ds4Runtime
+            defaultThinkingSelection: model.defaultThinkingSelection
         )
     }
 }

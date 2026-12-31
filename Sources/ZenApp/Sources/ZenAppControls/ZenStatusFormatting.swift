@@ -84,8 +84,8 @@ public enum ZenStatusFormatting {
     /// The fragments of the status line in the terminal UI's order
     /// (`StatusLine.fragments(for:)`): the full-access dot, the app's voice
     /// indicator, spinner, agent name and model, context window, elapsed time
-    /// or last response duration, token counts, throughput, subscription
-    /// usage, git summary.
+    /// or last response duration, token counts, subscription usage, git
+    /// summary.
     ///
     /// - Parameter now: The instant the live elapsed time is measured at.
     public static func fragments(

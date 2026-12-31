@@ -114,15 +114,7 @@ final class TerminalChatSessionPresenter: ChatSlotChannelPresenter {
     }
 
     func presentToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
-        guard let chat else { return }
-        // The header of a drawn call is where its commentary ends: the block
-        // closes first, as ``presentToolCallStarted(_:)`` does, which then
-        // finds it closed.
-        if case let .toolStarted(name) = preview,
-           TerminalToolCallPreviewFormatter.drawsTool(named: name) {
-            await closeAssistantBlock(of: chat)
-        }
-        await chat.writeToolCallPreview(preview)
+        await chat?.writeToolCallPreview(preview)
     }
 
     func presentToolCallStarted(_ toolCall: DirectAgentToolCall) async {

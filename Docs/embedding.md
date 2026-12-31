@@ -202,7 +202,7 @@ other slots work sets `ChatSlotDescriptor.usesDedicatedRunner` to `true`
 then creates a runner of its own for the slot, a sibling of the host's. The
 sibling shares the tool authorization handler, the MCP runtime with its
 connected servers, the feature runtime, the backend factory, the task-graph
-store, and the memory and DS4 registries, and has its own backend, sessions,
+store, and the memory registry, and has its own backend, sessions,
 authorization router, shared chat, and task orchestrator. `runner(in:)` returns
 the runner a slot runs on (`nil` for a slot that is not open): use it instead
 of `runner` for the runner-level calls of the slot's sessions, such as
@@ -210,8 +210,7 @@ of `runner` for the runner-level calls of the slot's sessions, such as
 standard access mode, so an app with an app-wide mode sets it on each runner
 with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the dedicated runner
 down without disconnecting the shared MCP servers, and `shutdown()` shuts every
-dedicated runner down before the host's. The local DS4 engine stays one per
-process (see [Process boundary](architecture.md#process-boundary)).
+dedicated runner down before the host's.
 
 With the user's configured models, `/models` and `/think` save the choice as
 the default of the settings. A host whose sessions keep their own choices side

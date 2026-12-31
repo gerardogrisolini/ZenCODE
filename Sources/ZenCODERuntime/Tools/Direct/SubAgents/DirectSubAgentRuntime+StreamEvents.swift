@@ -92,7 +92,7 @@ extension DirectSubAgentRuntime.AgentRecord {
             streamEvent(.contextWindow(status))
         case let .contextCompacted(compaction):
             streamEvent(.contextCompacted(compaction))
-        case .status, .engineStarting, .diagnostic, .modelLoaded, .metrics,
+        case .status, .diagnostic, .modelLoaded, .metrics,
              .subscriptionUsage, .toolCallPreview, .toolCallStarted, .toolCallCompleted,
              .sessionSnapshot, .turnEnded:
             nil

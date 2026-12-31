@@ -71,8 +71,7 @@ public enum AgentDelegationCatalogSnapshot: Sendable {
             configuredContextWindowLimit: configuredContextWindowLimit,
             generationParameterOverrides: model.generationParameterOverrides,
             thinkingOptions: model.thinkingOptions,
-            thinkingSelection: model.thinkingSelection(for: binding.thinkingSelection),
-            ds4Runtime: model.ds4Runtime
+            thinkingSelection: model.thinkingSelection(for: binding.thinkingSelection)
         )
     }
 

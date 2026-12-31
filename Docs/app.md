@@ -1169,7 +1169,6 @@ indicator after the first one, drawn with an SF Symbol for each state:
   without a configured limit it appears with that first report;
 - the elapsed time of the turn, live, then the duration of the last response;
 - the token counts (`c:` cached, `p:` prompt, `g:` generated);
-- the throughput, in `tok/s`;
 - the subscription usage (`d:` daily, `w:` weekly), when the provider reports
   it, cleared when `/subscriptions` changes the account;
 - the git changes of the workspace (`N files +A -D`), refreshed after each
@@ -1284,13 +1283,7 @@ app-wide, and reaches sessions opened later too (see
 [Toolbar and menus](#toolbar-and-menus)).
 
 Sessions in the same folder share its files: a change one session makes is seen
-by the others, and two sessions that edit the same file can conflict. The app
-also runs one local DS4 model per process (see
-[Process boundary](architecture.md#process-boundary)), so two sessions that
-select different DS4 models contend for the engine: sessions on the same DS4
-model share it and take turns, and a session that selects another DS4 model
-replaces the loaded one after the round in progress. A session on another
-provider does not use the engine.
+by the others, and two sessions that edit the same file can conflict.
 
 Close and Stop act on their own session only, except that `/exit` can also
 [close the sessions it opened](#closing-a-session-that-opened-others): `/exit`

@@ -19,16 +19,14 @@ public enum AgentSettingsModelManifestFactory {
         chatEndpoint: AgentRemoteChatEndpoint,
         configuredContextWindowLimit: Int?,
         generationParameterOverrides: AgentGenerationParameterOverrides?,
-        thinkingSupport: ModelThinkingSupport?,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        thinkingSupport: ModelThinkingSupport?
     ) -> AgentSettingsModelManifest {
         let provider = AgentRemoteProvider(
             id: providerID,
             name: providerName,
             baseURL: baseURL,
             modelID: modelID,
-            chatEndpoint: chatEndpoint,
-            ds4Runtime: ds4Runtime
+            chatEndpoint: chatEndpoint
         )
         let resolvedManifestID = manifestID?.nilIfBlank
             ?? AgentRemoteProvider.modelManifestID(providerID: provider.id, modelID: modelID)

@@ -82,20 +82,7 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
         configuration: AgentCoreSessionConfiguration
     ) async -> Bool
 
-    // MARK: Checkpoints and task graphs
-
-    func saveEngineCheckpoint(
-        sessionID: String,
-        to url: URL
-    ) async throws -> AgentEngineCheckpointSaveOutcome
-
-    /// Call it after ``restoreSession(configuration:)``, so the backend session
-    /// already holds the restored messages the checkpoint is matched against.
-    func restoreEngineCheckpoint(
-        sessionID: String,
-        from url: URL,
-        onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
-    ) async -> AgentEngineCheckpointRestoreOutcome
+    // MARK: Task graphs
 
     @discardableResult
     func restoreTaskGraph(

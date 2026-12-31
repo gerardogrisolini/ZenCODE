@@ -119,8 +119,6 @@ extension ZenCODESetupRunner {
             return setupStatusMarker(featuresAreEnabled(), optional: true)
         case .memoryEmbedding:
             return setupStatusMarker(manifest?.memoryEmbedding != nil, optional: true)
-        case .ds4Runtime:
-            return setupStatusMarker(ds4RuntimeSetupDetail(manifest) != "not configured", optional: true)
         case .usageStatistics:
             return setupStatusMarker(manifest?.usageStatisticsEnabled == true, optional: true)
         case .diagnosticLogging:
@@ -158,10 +156,6 @@ extension ZenCODESetupRunner {
             SetupSectionOption(
                 section: .memoryEmbedding,
                 detail: memoryEmbeddingSetupDetail(manifest)
-            ),
-            SetupSectionOption(
-                section: .ds4Runtime,
-                detail: ds4RuntimeSetupDetail(manifest)
             ),
             SetupSectionOption(
                 section: .telegram,

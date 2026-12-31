@@ -24,7 +24,6 @@ extension TerminalChatRenderCoordinator {
             return
         }
 
-        interruptToolCallPreviewIfNeeded()
         interruptActiveToolForInterleavedOutputIfNeeded()
         finishAssistantContentFormatting()
         if !thoughtStreamingState.isStreaming {
@@ -66,12 +65,15 @@ extension TerminalChatRenderCoordinator {
         renderPendingOverviewsIfIdle()
     }
 
+    /// The model started writing a tool call, so the reasoning or comment
+    /// before it is complete: writes the tail the Markdown formatter still
+    /// holds, as the start of the tool block does.
+    func finishTextBeforeToolCall() {
+        finishThoughtOutputIfNeeded()
+        finishAssistantContentFormatting()
+    }
+
     func finishStreamingOutput() {
-        // The turn's streaming ends: an unfinished tool-call preview is closed
-        // and a suspended one is forgotten, so neither reopens later, and the
-        // drawings of its calls are not inherited by a later turn.
-        endToolCallPreview()
-        clearToolCallPreviewDrawings()
         finishThoughtOutputIfNeeded()
         finishAssistantContentFormatting()
         renderPendingOverviewsIfIdle()
@@ -100,9 +102,6 @@ extension TerminalChatRenderCoordinator {
     }
 
     func finishThoughtOutputIfNeeded() {
-        // The tool-call preview is the other live stream of standard error:
-        // every write that first closes the thought interrupts it too.
-        interruptToolCallPreviewIfNeeded()
         guard let renderedThought = thoughtStreamingState.finish() else {
             return
         }

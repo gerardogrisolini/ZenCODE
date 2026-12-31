@@ -138,9 +138,6 @@ public actor AgentCoreSessionRunner {
         sessionToolHost?.instructions
     }
     let backendFactory: AgentRuntimeBackendFactory?
-    /// Process-wide DS4 engine owner, closed by `shutdown()` once no DS4
-    /// session is live. The public initializer always uses the shared registry.
-    let ds4EngineRegistry: DS4EngineRegistry
 
     public init(
         defaultToolAuthorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -171,7 +168,6 @@ public actor AgentCoreSessionRunner {
         taskGraphStore: SessionTaskGraphStore? = SessionTaskGraphStore(),
         sessionTurnLease: AgentSessionTurnLease,
         memoryGraphStoreRegistry: MemoryGraphStoreRegistry = .shared,
-        ds4EngineRegistry: DS4EngineRegistry = .shared,
         toolCallHistory: ToolCallHistory? = nil,
         sessionToolHost: SessionToolHost? = nil
     ) {
@@ -183,7 +179,6 @@ public actor AgentCoreSessionRunner {
             ?? SessionTaskOrchestrator(store: taskGraphStore)
         self.sessionTurnLease = sessionTurnLease
         self.memoryGraphStoreRegistry = memoryGraphStoreRegistry
-        self.ds4EngineRegistry = ds4EngineRegistry
         self.toolCallHistoryStore = toolCallHistory
         self.sessionToolHost = sessionToolHost
     }
@@ -224,8 +219,8 @@ public actor AgentCoreSessionRunner {
     /// A new runner that shares with this one what is process-wide: the
     /// default tool authorization handler, the MCP runtime with its connected
     /// external servers, the feature runtime, the backend factory, the
-    /// task-graph store, and the memory and DS4 registries. Everything else
-    /// is its own: backend, sessions, turn and mutation leases, the
+    /// task-graph store, and the memory registry. Everything else is its own:
+    /// backend, sessions, turn and mutation leases, the
     /// authorization router (starting in ``AgentLocalExecAccessMode/standard``),
     /// shared chat, tool-call history (its own, and only when this runner
     /// records one), and task orchestrator (with this one's limits). A model,
@@ -249,7 +244,6 @@ public actor AgentCoreSessionRunner {
             taskGraphStore: nil,
             sessionTurnLease: AgentSessionTurnLease(),
             memoryGraphStoreRegistry: memoryGraphStoreRegistry,
-            ds4EngineRegistry: ds4EngineRegistry,
             toolCallHistory: toolCallHistoryStore == nil ? nil : ToolCallHistory(),
             sessionToolHost: sessionToolHost ?? self.sessionToolHost
         )

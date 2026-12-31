@@ -10,10 +10,6 @@ import ToolCore
 
 public enum TerminalSessionStore {
     public static let fileExtension = "session"
-    /// Extension of the optional engine checkpoint (DS4 KV cache) stored next
-    /// to a `.session` file. It is written only by an explicit session save
-    /// (`ChatSessionController.saveSession(…)`) and removed together with the session.
-    public static let engineCheckpointFileExtension = "ds4kv"
 
     public static func save(
         _ session: TerminalSavedSession,
@@ -135,14 +131,6 @@ public enum TerminalSessionStore {
         fileManager: FileManager = .default,
         supportDirectoryURL: URL? = nil
     ) throws -> Bool {
-        // The engine checkpoint lives and dies with its session (best effort:
-        // an orphan checkpoint is removed even when the `.session` is gone).
-        deleteEngineCheckpoint(
-            name: name,
-            workingDirectory: workingDirectory,
-            fileManager: fileManager,
-            supportDirectoryURL: supportDirectoryURL
-        )
         let fileURL = sessionFileURL(
             name: name,
             workingDirectory: workingDirectory,
@@ -150,66 +138,6 @@ public enum TerminalSessionStore {
             supportDirectoryURL: supportDirectoryURL
         )
         return try fileManager.removeItemIfExists(at: fileURL)
-    }
-
-    /// URL of the engine checkpoint of the saved session `name`: the session
-    /// file URL with the `ds4kv` extension (same directory, same stem).
-    public static func engineCheckpointURL(
-        name: String,
-        workingDirectory: URL,
-        fileManager: FileManager = .default,
-        supportDirectoryURL: URL? = nil
-    ) -> URL {
-        sessionFileURL(
-            name: name,
-            workingDirectory: workingDirectory,
-            fileManager: fileManager,
-            supportDirectoryURL: supportDirectoryURL
-        )
-        .deletingPathExtension()
-        .appendingPathExtension(engineCheckpointFileExtension)
-    }
-
-    /// Removes the engine checkpoint of the saved session `name`, if any.
-    /// Best effort: a missing file is not an error and a failure is logged.
-    /// Returns whether a file was removed.
-    @discardableResult
-    public static func deleteEngineCheckpoint(
-        name: String,
-        workingDirectory: URL,
-        fileManager: FileManager = .default,
-        supportDirectoryURL: URL? = nil
-    ) -> Bool {
-        let checkpointURL = engineCheckpointURL(
-            name: name,
-            workingDirectory: workingDirectory,
-            fileManager: fileManager,
-            supportDirectoryURL: supportDirectoryURL
-        )
-        return removeEngineCheckpoint(at: checkpointURL, fileManager: fileManager)
-    }
-
-    /// Removes the engine checkpoint at `checkpointURL`, if any, as
-    /// ``deleteEngineCheckpoint(name:workingDirectory:fileManager:supportDirectoryURL:)``
-    /// does.
-    @discardableResult
-    static func removeEngineCheckpoint(
-        at checkpointURL: URL,
-        fileManager: FileManager
-    ) -> Bool {
-        guard fileManager.fileExists(atPath: checkpointURL.path) else {
-            return false
-        }
-        do {
-            try fileManager.removeItem(at: checkpointURL)
-            return true
-        } catch {
-            ZenLogger.warning(
-                .sessionService,
-                "Failed to remove engine checkpoint \(checkpointURL.lastPathComponent): \(error.localizedDescription)"
-            )
-            return false
-        }
     }
 
     public static func sessionFileURL(
@@ -312,11 +240,6 @@ public enum TerminalSessionStore {
             includingPropertiesForKeys: nil
         )
         for sourceURL in fileURLs {
-            // Engine checkpoints (and their temporary files, `<name>.ds4kv.tmp.*`)
-            // are not sessions and can weigh gigabytes: never read them here.
-            guard !isEngineCheckpointArtifact(sourceURL) else {
-                continue
-            }
             // A save in progress, of this process or another one, writes
             // `.<name>.<UUID>.tmp` before it renames it: moving it would make
             // that rename fail.
@@ -352,10 +275,6 @@ public enum TerminalSessionStore {
             }
         }
         return decodedSessions
-    }
-
-    static func isEngineCheckpointArtifact(_ url: URL) -> Bool {
-        url.lastPathComponent.contains(".\(engineCheckpointFileExtension)")
     }
 
     /// A hidden file or a `*.tmp`: never a session to migrate.

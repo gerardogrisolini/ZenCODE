@@ -268,8 +268,8 @@ setup). A failed reset of the configuration, or an error after **Finish setup**
   **Response language**, **Memory embeddings**, …), Esc anywhere discards that
   pass of the section and returns to the main setup menu, in general with
   `<section> cancelled; changes not saved.` Some
-  sections return without that line: **DS4 local runtime** and **Features** go
-  back silently or with their own note, and **Agent model bindings** prints
+  sections return without that line: **Features** goes back silently or with its
+  own note, and **Agent model bindings** prints
   `Agent model bindings not saved.` Nested menus return to their parent
   instead: the OpenAI, Anthropic, and API provider preset menus to **Provider
   family**, the OpenRouter embedding model and the endpoint URL to **Memory
@@ -422,7 +422,7 @@ update as the same program.
   your login keychain and choose **Allow**, not **Always Allow**: with
   **Always Allow** any program, a command of the model included, could sign a
   fake `zen` and read your saved tokens. The same request comes when `zen --ui`
-  builds `ZenCODE.app` after an update, and when setup signs a DS4 engine.
+  builds `ZenCODE.app` after an update.
 - **Which certificate.** Any command of yours can create a certificate with the
   same name. So the installer uses an existing one again only when it signed the
   installed `zen` and your commands cannot have changed that `zen`: your user
@@ -446,7 +446,7 @@ update as the same program.
   signed the installed `zen` is not in the keychain, and you did not delete or
   replace it, refuse the request: another program did.
 - `ZENCODE_SIGNING_KEYCHAIN` names another existing keychain for the
-  certificate; `zen --ui` and DS4 setup read it too.
+  certificate; `zen --ui` reads it too.
 
 ## Project Key
 
@@ -1029,12 +1029,10 @@ artifact's `desktop_bounds` and `points_per_pixel` convert image pixels into
 click coordinates. `zoom` captures a region at native resolution (long edge at
 most 2000 px) to read small details. The PNG is attached to the model's
 multimodal tool context; models that cannot view images do not see it, and when
-ZenCODE has to remove it (a DS4 model without a vision encoder, an image that
-cannot be read, or a provider that rejects images) it is replaced by a text
-notice. Without images, the model works from `list_windows` and
-`list_elements`. Actions that can run code or end processes ask for approval
-like `local.exec`; see the authorization notes in
-[Terminal TUI Commands](#terminal-tui-commands).
+a provider rejects images ZenCODE replaces it with a text notice. Without
+images, the model works from `list_windows` and `list_elements`. Actions that
+can run code or end processes ask for approval like `local.exec`; see the
+authorization notes in [Terminal TUI Commands](#terminal-tui-commands).
 
 `macos.draw` points at things without acting on them: it shows arrows, lines,
 rectangles, ellipses, paths, and short text labels on a transparent overlay that
@@ -1301,8 +1299,8 @@ under [Diagnostics](#diagnostics). Earlier versions of `zen` ignore the key, but
 one that rewrites `settings.json` drops it, which turns the collection off.
 
 **What is counted.** Every request to the agent's model whose stream completes
-(API providers, ChatGPT and Claude subscriptions, and the DS4 local runtime, for
-the main agent and sub-agents; not live voice) adds one request, its input,
+(API providers and the ChatGPT and Claude subscriptions, for the main agent and
+sub-agents; not live voice) adds one request, its input,
 cached input, and output tokens, and its total, first-token, and generation
 times to the totals of its day, provider, and model. A completed stream counts
 even if its round is then retried or the turn is cancelled, because those tokens
@@ -1482,8 +1480,8 @@ Commands start with `/`:
 
 **Sessions and memory:**
 - `/sessions` — list and select saved sessions.
-- `/sessions <name>` — save or overwrite a named snapshot. With a DS4 model it also writes the DS4 KV checkpoint (`<name>.ds4kv`) next to the snapshot.
-- `/sessions save` — save the current session (derives a name from the first prompt if none is active); with a DS4 model it also writes the DS4 KV checkpoint.
+- `/sessions <name>` — save or overwrite a named snapshot.
+- `/sessions save` — save the current session (derives a name from the first prompt if none is active).
 - `/sessions compact` — force context compaction without saving.
 - `/sessions new` — reset to a fresh, unsaved session. The agent, model, thinking level, tools, and skills of the current session are kept.
 - `/sessions delete` — delete a saved snapshot.
@@ -2887,7 +2885,7 @@ A read-only agent can retrieve and verify journal context but cannot mutate it.
 
 Before writing, search for an active entry about the same durable project fact. Update it when appropriate instead of appending a duplicate, and do not write when nothing materially changed. Embeddings are opt-in and off by default: without a provider, entries carry no vector and retrieval is pure BM25 keyword matching. The embedding configuration is an endpoint URL plus an optional model: configure it in `zen --setup` ("Memory embeddings": "Use BM25 only", "Use OpenRouter embeddings", add / change / remove an endpoint), where an OpenRouter choice is proposed immediately when OpenRouter is among the configured providers (canonical endpoint `https://openrouter.ai/api/v1/embeddings`, model `qwen/qwen3-embedding-4b`; a model already saved, such as the earlier default `qwen/qwen3-embedding-8b`, stays valid), or for compatibility export `ZENCODE_MEMORY_EMBEDDING_ENDPOINT` (endpoint only). Setup validates the URL locally and never connects to it. When a model is configured ZenCODE sends it in the request body; otherwise the endpoint identifies the embedding model itself and the request omits `model`, so an endpoint-only OpenAI-compatible `/v1/embeddings` server chooses. The OpenRouter preset reuses the configured provider's API key at runtime only when the referenced provider is a configured OpenRouter provider and the embedding endpoint is itself an OpenRouter endpoint — the key is never duplicated in the embedding settings, and manual endpoint edits reset to an endpoint-only configuration so an edited endpoint can never forward the key to another host; custom/legacy endpoint-only setups send no Authorization header. Entries record the model identity that embedded them, so changing the provider degrades retrieval to keyword matching instead of returning mismatched results. Mutations are serialized per workspace within one ZenCODE process, and each one commits only after the graph save succeeded: a failing save leaves the in-memory graph unchanged.
 
-The vendored engine has pluggable layers — a query analyzer (default `DirectMemoryQueryAnalyzer`, which uses the prompt as the query), a selector and a context formatter — plus `context(for:)` (a ready-to-inject memory block). Automatic recall is wired and on by default: before each turn ZenCODE retrieves relevant entries — BM25 locally, with no graph expansion by default (or semantic similarity plus fusion when an endpoint is configured), never a second LLM call — and records the ones that have evidence for the prompt (a rare enough shared term or, where the embedding model was measured, a close enough cosine, so a prompt such as "ok" or "procedi" receives none; see [Docs/memory.md](memory.md)) as a labelled `<project-memory>` block on that turn's prompt, merged into the outgoing copy of the prompt on every tool round and on every later turn of the live session. The embedding provider selected in setup is fixed and independent of the destination chat model/provider: operator and delegated turns using GLM, Claude, GPT, or another model query the same graph through that embedder and receive the selected memory as text, without per-model copies. Recall remains bounded by a deadline (`ZENCODE_MEMORY_RECALL_TIMEOUT_MS`, default 150 ms); with embeddings enabled, a maintenance-free local BM25 block is prepared alongside semantic retrieval, so a slow endpoint yields that lexical fallback instead of erasing memory context, while an unavailable graph or a fallback not ready by the deadline still degrades to no memory without delaying the turn. The block itself does add input tokens to the request, so it is capped by a character budget (`ZENCODE_MEMORY_RECALL_MAX_CHARACTERS`, default 4 000 characters ≈ about 1k tokens, clamped to [200, 32 000]); recalled content is escaped so it cannot close the container, and the payload is truncated on line boundaries with a notice when it does not fit. The block is recorded on the prompt of its turn under a private key in the client's in-memory session and merged into the outgoing copy of that prompt only — exactly once per round, and again unchanged whenever the prompt is resent in a later turn, so the request prefix stays stable for the provider's prompt cache — and it travels with the conversation history in an optional `AgentRuntimeMessage.turnAddition` field, separate from the message content, so it survives every rebuild of a session from history (loading a saved session, switching model or agent, changing the dynamic context, restoring a snapshot); saved sessions therefore contain the recalled text of every turn (an optional added field: the saved-session version is unchanged, and earlier files still load, without blocks), while the displayed transcript, the checkpoint tree and the session cache key never see it. One limit: restoring from a checkpoint-tree entry rebuilds the session from the transcript and resends earlier prompts without their blocks. The in-process DS4 path renders earlier prompts with their blocks, with or without a KV checkpoint. The blocks of earlier turns stay in the session's context, each up to the character budget, until compaction removes their messages. Delegated sub-agent turns receive the same recall. The main model reads and writes durable memory explicitly through the five `memory.*` tools above. `ZENCODE_MEMORY_AUTO_RECALL` (default on) switches recall off.
+The vendored engine has pluggable layers — a query analyzer (default `DirectMemoryQueryAnalyzer`, which uses the prompt as the query), a selector and a context formatter — plus `context(for:)` (a ready-to-inject memory block). Automatic recall is wired and on by default: before each turn ZenCODE retrieves relevant entries — BM25 locally, with no graph expansion by default (or semantic similarity plus fusion when an endpoint is configured), never a second LLM call — and records the ones that have evidence for the prompt (a rare enough shared term or, where the embedding model was measured, a close enough cosine, so a prompt such as "ok" or "procedi" receives none; see [Docs/memory.md](memory.md)) as a labelled `<project-memory>` block on that turn's prompt, merged into the outgoing copy of the prompt on every tool round and on every later turn of the live session. The embedding provider selected in setup is fixed and independent of the destination chat model/provider: operator and delegated turns using GLM, Claude, GPT, or another model query the same graph through that embedder and receive the selected memory as text, without per-model copies. Recall remains bounded by a deadline (`ZENCODE_MEMORY_RECALL_TIMEOUT_MS`, default 150 ms); with embeddings enabled, a maintenance-free local BM25 block is prepared alongside semantic retrieval, so a slow endpoint yields that lexical fallback instead of erasing memory context, while an unavailable graph or a fallback not ready by the deadline still degrades to no memory without delaying the turn. The block itself does add input tokens to the request, so it is capped by a character budget (`ZENCODE_MEMORY_RECALL_MAX_CHARACTERS`, default 4 000 characters ≈ about 1k tokens, clamped to [200, 32 000]); recalled content is escaped so it cannot close the container, and the payload is truncated on line boundaries with a notice when it does not fit. The block is recorded on the prompt of its turn under a private key in the client's in-memory session and merged into the outgoing copy of that prompt only — exactly once per round, and again unchanged whenever the prompt is resent in a later turn, so the request prefix stays stable for the provider's prompt cache — and it travels with the conversation history in an optional `AgentRuntimeMessage.turnAddition` field, separate from the message content, so it survives every rebuild of a session from history (loading a saved session, switching model or agent, changing the dynamic context, restoring a snapshot); saved sessions therefore contain the recalled text of every turn (an optional added field: the saved-session version is unchanged, and earlier files still load, without blocks), while the displayed transcript, the checkpoint tree and the session cache key never see it. One limit: restoring from a checkpoint-tree entry rebuilds the session from the transcript and resends earlier prompts without their blocks. The blocks of earlier turns stay in the session's context, each up to the character budget, until compaction removes their messages. Delegated sub-agent turns receive the same recall. The main model reads and writes durable memory explicitly through the five `memory.*` tools above. `ZENCODE_MEMORY_AUTO_RECALL` (default on) switches recall off.
 
 `AGENTS.md` is optional and can be created or updated manually whenever a
 project needs durable workspace guidance. If it exists in the working
@@ -3292,7 +3290,7 @@ agent.
 - **Deleting.** `session/delete` with the session's `sessionId` closes the
   session as `session/close` does, if the agent still runs it, then deletes
   the saved sessions that ACP saved for that id, in every project, each with
-  its DS4 checkpoint and its entry in `sessions.json`, and answers `{}`.
+  its entry in `sessions.json`, and answers `{}`.
   Deleting a session that does not exist or was already deleted also answers
   `{}`; a saved session that cannot be removed answers with an error.
   A saved session you saved with `/sessions` under the same id stays.
@@ -3797,7 +3795,6 @@ tries again. It does not restart it after an intentional stop (status `0`).
 - **``ZenCODE is not configured. Run `zen --setup` to configure it, then start zen again.``**: required configuration (`settings.json` or `agents.json`) is missing or invalid, or no model is configured. Run `zen --setup`, complete it, and start `zen` again; no mode except ACP opens setup by itself. Use `zen --setup` later to reconfigure. When a file is invalid, the line that follows names it and the problem: fix the file by hand to keep its content, or let setup rewrite it (it asks when it opens for `settings.json`, and from Agents for `agents.json`), which keeps the previous file with the `.invalid` suffix.
 - **`The API keys and sign-ins … cannot be read …`, or `… cannot be used …`**: the message says what to do; see [Saved API Keys and Sign-ins](#saved-api-keys-and-sign-ins).
 - **macOS asks again for the keychain password or for privacy permissions after every update**: `zen` is signed ad hoc. Run the installer again in a terminal of your Mac session, and install into a folder that your user cannot change, nor any folder above it; see [Code Signing on macOS](#code-signing-on-macos).
-- **DS4 does not load its engine**: see the troubleshooting table in [ds4.md](ds4.md#troubleshooting).
 - **An ACP client reports "Authentication required: ZenCODE is not configured"**: start the client's **Set up ZenCODE** method, or run `zen --setup` in a terminal, complete setup, and restart the agent in the client. See [ACP Mode](#acp-mode).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).

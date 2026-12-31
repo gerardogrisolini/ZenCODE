@@ -52,7 +52,7 @@ extension TerminalStatusBar {
         case .agent:
             return agentNameStatusFragment(fragment.runs.map(\.text).joined())
         case .accessMode, .model, .contextWindow, .duration, .tokenCounts,
-             .throughput, .subscriptionUsage, .gitStatus:
+             .subscriptionUsage, .gitStatus:
             return styledStatusText(fragment.runs)
         }
     }

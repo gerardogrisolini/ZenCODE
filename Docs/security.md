@@ -95,9 +95,8 @@ The Keychain gives the item to the program that created it and asks you before
 it gives it to another one. `Scripts/install.sh` signs `zen` with a certificate
 created on your Mac and the hardened runtime, so that the Keychain recognizes the
 next version as the same program, and no other program can inject code into it
-with `DYLD_INSERT_LIBRARIES`. Library validation is off, because the DS4 engine
-is built on your Mac; a `zen` signed with a certificate loads only an engine
-signed with the same one. A `zen` signed ad hoc loads any engine. See
+with `DYLD_INSERT_LIBRARIES`. Library validation, part of the hardened runtime,
+stays on: `zen` has no Team ID, so it loads only libraries signed by Apple. See
 [Code Signing on macOS](zen.md#code-signing-on-macos).
 
 ## Secrets in tool results

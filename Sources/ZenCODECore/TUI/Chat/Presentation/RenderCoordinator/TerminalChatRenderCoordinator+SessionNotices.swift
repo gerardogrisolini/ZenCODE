@@ -29,8 +29,7 @@ extension TerminalChatRenderCoordinator {
               !overviewState.isSuspended,
               !isBottomOverlayTransitionActive,
               !assistantStreamingState.isStreaming,
-              !thoughtStreamingState.isStreaming,
-              !isStreamingToolCallPreview else {
+              !thoughtStreamingState.isStreaming else {
             return
         }
         let notices = pendingSessionNotices

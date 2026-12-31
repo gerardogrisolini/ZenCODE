@@ -319,9 +319,6 @@ extension AgentCoreSessionRunner {
         // agent switch revokes them when the session is created again with
         // the new profile.
         await revokeKnownFeatureExposures()
-        // Process exit: the engine is freed unless a DS4 session is still live
-        // (another runner of this process uses the model). Never waits.
-        _ = await ds4EngineRegistry.closeIfIdle()
         // Process exit: write the pending usage statistics (a turn cancelled by
         // the shutdown, a late sub-agent) and wait for the writes in progress.
         // Runs for a sibling runner too: the recorder is process-wide.

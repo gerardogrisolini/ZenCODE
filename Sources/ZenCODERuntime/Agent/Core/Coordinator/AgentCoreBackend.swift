@@ -50,22 +50,17 @@ public actor AgentCoreBackend {
     /// (which snapshots and compaction rebuild) and never sent per turn.
     var responseLanguageSectionsBySessionID: [String: String] = [:]
     private let backendFactory: AgentRuntimeBackendFactory?
-    /// Owner of the in-process DS4 engine. A non-DS4 root backend that replaces
-    /// a DS4 one closes it when no DS4 session is live. Injectable for tests.
-    let ds4EngineRegistry: DS4EngineRegistry
 
     init(
         configuration: AgentRuntimeConfiguration,
         mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
         swiftFeatureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime(),
-        backendFactory: AgentRuntimeBackendFactory? = nil,
-        ds4EngineRegistry: DS4EngineRegistry = .shared
+        backendFactory: AgentRuntimeBackendFactory? = nil
     ) {
         self.configuration = configuration
         self.mcpRuntime = mcpRuntime
         self.swiftFeatureRuntime = swiftFeatureRuntime
         self.backendFactory = backendFactory
-        self.ds4EngineRegistry = ds4EngineRegistry
     }
 
     public func createSession(
@@ -392,24 +387,11 @@ public actor AgentCoreBackend {
     ) async throws -> any AgentRuntimeBackend {
         do {
             try await installResolvedBackend(backend, generation: generation)
-            await closeDS4EngineIfNonDS4Backend(backend)
             return backend
         } catch {
             await backend.shutdown()
             throw error
         }
-    }
-
-    /// Frees the in-process DS4 engine when the root backend that was just
-    /// installed does not use it (a remote provider or a subscription client),
-    /// so its memory is released. A DS4 client keeps the engine: its model is
-    /// the one in use. The engine stays open while a DS4 session is live, and
-    /// the close never waits for a generation lease.
-    private func closeDS4EngineIfNonDS4Backend(_ backend: any AgentRuntimeBackend) async {
-        guard (backend as? RemoteGenerationClient)?.ds4Generation == nil else {
-            return
-        }
-        _ = await ds4EngineRegistry.closeIfIdle()
     }
 
     /// Hydrates a backend completely before making it observable through

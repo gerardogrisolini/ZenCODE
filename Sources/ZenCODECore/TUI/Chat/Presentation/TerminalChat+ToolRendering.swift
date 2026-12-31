@@ -9,19 +9,6 @@ import Foundation
 import ZenCODERuntime
 
 extension TerminalChat {
-    /// What the compact rows of a call leave out because the live preview of
-    /// its file write or edit, drawn right above them, already showed it. A
-    /// call without a target ignores it: its block stays complete.
-    enum CompactToolPreviewMerge: Sendable, Equatable {
-        /// Nothing: the block keeps its header and its target.
-        case none
-        /// The header: the preview header named the canonical tool, so the
-        /// block keeps only its status row, with the target as always, the
-        /// only place where the path is shown, whichever order the model wrote
-        /// its arguments in.
-        case header
-    }
-
     /// The syntax-highlighting language of a file, chosen strictly from its
     /// extension (`swift`, `python`, `typescript`, …); see
     /// ``ToolLanguageHint/hint(forPath:)``. A host app uses it to color a file
@@ -38,8 +25,7 @@ extension TerminalChat {
         result: DirectAgentToolResult?,
         statusDetail: String?,
         contentInsetWidth: Int,
-        columnWidth: Int,
-        previewMerge: CompactToolPreviewMerge = .none
+        columnWidth: Int
     ) -> ToolPresentationRows {
         let safeContentWidth = max(1, columnWidth - contentInsetWidth - 1)
         let statusIcon = result.map { result in
@@ -52,8 +38,7 @@ extension TerminalChat {
                 statusIcon: statusIcon,
                 statusDetail: statusDetail,
                 contentInsetWidth: contentInsetWidth,
-                columnWidth: columnWidth,
-                previewMerge: previewMerge
+                columnWidth: columnWidth
             ).map(DetailedToolRow.text),
             detailRows: false
                 ? safelyWrappedDetailedToolRows(
@@ -91,19 +76,13 @@ extension TerminalChat {
         )
     }
 
-    /// Draws a fragment of a file write or edit the model is still writing.
-    /// Only the start of a drawn call reads the scrolling capacity, which it
-    /// needs to release an owned sub-agent overview like a tool block does.
+    /// A tool call the model started writing ends the text before it. Nothing
+    /// of the call itself is drawn until it starts.
     func writeToolCallPreview(_ preview: DirectAgentToolCallPreview) async {
-        var maximumInPlaceRows: Int?
-        if case let .toolStarted(name) = preview,
-           TerminalToolCallPreviewFormatter.drawsTool(named: name) {
-            maximumInPlaceRows = await statusBar.scrollableOutputRowCapacity()
+        switch preview {
+        case .callBegan:
+            await renderCoordinator.finishTextBeforeToolCall()
         }
-        await renderCoordinator.writeToolCallPreview(
-            preview,
-            maximumInPlaceRows: maximumInPlaceRows
-        )
     }
 
     func writeAccessModeChangeMessage(_ accessMode: AgentLocalExecAccessMode) async {
@@ -137,18 +116,15 @@ extension TerminalChat {
         return "\(baseColor)\(renderCompactToolDuration(in: line, restoring: baseColor))"
     }
 
-    /// Builds the compact rows of a call. `previewMerge` drops what the live
-    /// preview of a file write or edit already showed: the header with the
-    /// canonical tool name. The block then follows the source rows with its
-    /// status row only, which keeps the target as always. The merge is
-    /// ignored when the call has no target: the block then stays complete.
+    /// Builds the compact rows of a call: the header naming the tool, then the
+    /// status row with its target. A call without a target has one row only,
+    /// with the header and the status.
     nonisolated static func compactToolLines(
         for toolCall: DirectAgentToolCall,
         statusIcon: String,
         statusDetail: String? = nil,
         contentInsetWidth: Int = 0,
-        columnWidth: Int? = nil,
-        previewMerge: CompactToolPreviewMerge = .none
+        columnWidth: Int? = nil
     ) -> [String] {
         let title = ToolArgumentReader.sanitizedMetadataText(toolCall.name) ?? "tool"
         let header = "\(ToolCallPresentation.toolIcon(for: toolCall.name))  \(title)"
@@ -158,7 +134,6 @@ extension TerminalChat {
         // one on its own row, so no path hides behind another, and keeps the
         // status row last, with the icon and the elapsed time only.
         let listedTargets = listedToolTargets(for: toolCall)
-        let omitsHeader = previewMerge == .header && target != nil
         let statusLine = listedTargets.isEmpty
             ? compactToolStatusLine(
                 target: target ?? header,
@@ -181,9 +156,6 @@ extension TerminalChat {
                 columnWidth: columnWidth
             )
         }
-        if omitsHeader {
-            return targetLines + [statusLine]
-        }
         guard target != nil || !listedTargets.isEmpty else {
             return [statusLine]
         }
@@ -192,7 +164,7 @@ extension TerminalChat {
 
     /// The targets a call presents as a list (`local.multiRead`), each
     /// neutralized like every other metadata row. A call that presents no list
-    /// keeps the single target row of ``compactToolLines(for:statusIcon:statusDetail:contentInsetWidth:columnWidth:previewMerge:)``.
+    /// keeps the single target row of ``compactToolLines(for:statusIcon:statusDetail:contentInsetWidth:columnWidth:)``.
     private nonisolated static func listedToolTargets(
         for toolCall: DirectAgentToolCall
     ) -> [String] {

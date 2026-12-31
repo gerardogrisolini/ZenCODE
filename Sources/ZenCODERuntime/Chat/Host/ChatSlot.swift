@@ -102,14 +102,13 @@ public struct ChatSlotDescriptor: Sendable {
     /// the host's ``ChatSessionHost/runner``: a sibling the host creates when
     /// it opens the slot, sharing the process-wide resources (tool
     /// authorization handler, MCP runtime, feature runtime, backend factory,
-    /// task-graph store, memory and DS4 registries) with its own backend,
-    /// sessions, leases, access mode (starting in
-    /// ``AgentLocalExecAccessMode/standard``), shared chat, and task
-    /// orchestrator, so a model, agent, or thinking change in the slot never
-    /// interrupts the sessions of another slot. The host shuts it down, keeping
-    /// the external tools, when the slot closes. See
-    /// ``ChatSessionHost/runner(in:)``. `false` by default, and always `true`
-    /// with a ``sessionToolHost``.
+    /// task-graph store, memory registry), with its own backend, sessions,
+    /// leases, access mode (starting in ``AgentLocalExecAccessMode/standard``),
+    /// shared chat, and task orchestrator, so a model, agent, or thinking
+    /// change in the slot never interrupts the sessions of another slot. The
+    /// host shuts it down, keeping the external tools, when the slot closes.
+    /// See ``ChatSessionHost/runner(in:)``. `false` by default, and always
+    /// `true` with a ``sessionToolHost``.
     public var usesDedicatedRunner: Bool {
         get { asksDedicatedRunner || sessionToolHost != nil }
         set { asksDedicatedRunner = newValue }

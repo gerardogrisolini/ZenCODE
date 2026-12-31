@@ -300,7 +300,7 @@ public enum SystemPromptBuilder {
     /// whichever comes first after it. Everything from there on is kept as it
     /// is, so a prompt that already holds the stable instruction is returned
     /// unchanged and a restored session sends the system prompt it was saved
-    /// with (the prefix a provider cached, the DS4 KV checkpoint).
+    /// with (the prefix a provider cached).
     public static func replacingSelectedSkillSection(
         in prompt: String
     ) -> String {

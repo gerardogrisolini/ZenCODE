@@ -45,11 +45,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
     /// The provider's persisted base URL remains the capability/payload source;
     /// this value only changes where the HTTP request is sent.
     public let streamEndpointBaseURLOverride: URL?
-    /// In-process DS4 engine used instead of HTTP when the selected model has
-    /// a DS4 runtime (`RemoteGenerationClient+DS4Engine.swift`).
-    let ds4Generation: DS4LocalGeneration?
-    /// Per-client bookkeeping of the DS4 path.
-    var ds4State = DS4ClientState()
     /// Provider-reported prompt size against the shared estimate of the same
     /// messages, per session, measured on the last successful HTTP round and
     /// used to size the next automatic compaction
@@ -78,43 +73,10 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sharedChat: AgentSharedChat? = nil,
         sharedChatSenderID: String? = nil,
         sharedChatRootSessionID: String? = nil,
-        subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil
-    ) {
-        self.init(
-            configuration: configuration,
-            provider: provider,
-            apiKey: apiKey,
-            thinkingOptions: thinkingOptions,
-            transport: transport,
-            streamEndpointBaseURLOverride: streamEndpointBaseURLOverride,
-            ds4Generation: nil,
-            mcpRuntime: mcpRuntime,
-            swiftFeatureRuntime: swiftFeatureRuntime,
-            sharedChat: sharedChat,
-            sharedChatSenderID: sharedChatSenderID,
-            sharedChatRootSessionID: sharedChatRootSessionID,
-            subAgentContextualBackendFactory: subAgentContextualBackendFactory
-        )
-    }
-
-    /// Designated initializer; `ds4Generation` routes generation through the
-    /// in-process DS4 engine.
-    init(
-        configuration: AgentRuntimeConfiguration,
-        provider: AgentRemoteProvider,
-        apiKey: String?,
-        thinkingOptions: [AgentThinkingSelection]? = nil,
-        transport: RemoteTransportCore? = nil,
-        streamEndpointBaseURLOverride: URL? = nil,
-        ds4Generation: DS4LocalGeneration?,
-        mcpRuntime: DirectMCPToolRuntime = DirectMCPToolRuntime(),
-        swiftFeatureRuntime: SwiftFeatureRuntime? = nil,
-        sharedChat: AgentSharedChat? = nil,
-        sharedChatSenderID: String? = nil,
-        sharedChatRootSessionID: String? = nil,
         subAgentContextualBackendFactory: DirectSubAgentContextualBackendFactory? = nil,
-        streamDrainBudget: Duration = RemoteSSEEventStream.defaultDrainBudget,
-        streamDrainMaximumBytes: Int = RemoteSSEEventStream.defaultDrainMaximumBytes
+        /// Limits of the read that follows `[DONE]`, set by tests only.
+        streamDrainBudget: Duration? = nil,
+        streamDrainMaximumBytes: Int? = nil
     ) {
         self.configuration = configuration
         self.provider = provider
@@ -124,9 +86,8 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         self.transport = resolvedTransport
         ownsTransport = transport == nil
         self.streamEndpointBaseURLOverride = streamEndpointBaseURLOverride
-        self.ds4Generation = ds4Generation
-        self.streamDrainBudget = streamDrainBudget
-        self.streamDrainMaximumBytes = streamDrainMaximumBytes
+        self.streamDrainBudget = streamDrainBudget ?? RemoteSSEEventStream.defaultDrainBudget
+        self.streamDrainMaximumBytes = streamDrainMaximumBytes ?? RemoteSSEEventStream.defaultDrainMaximumBytes
         self.toolExecutor = DirectToolExecutor(
             authorizationHandler: configuration.toolAuthorizationHandler,
             mcpRuntime: mcpRuntime,
@@ -145,12 +106,8 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
             subAgentContextualBackendFactory: subAgentContextualBackendFactory
                 ?? DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
-        // The in-process DS4 engine renders its own prompt and takes no frame;
-        // every HTTP request can carry the latest one.
-        Self.declareScreenDelivery(
-            ds4Generation == nil ? .imagePerRequest : .unsupported,
-            toolExecutor: toolExecutor
-        )
+        // Every request can carry the latest frame.
+        Self.declareScreenDelivery(.imagePerRequest, toolExecutor: toolExecutor)
     }
 
     public func createSession(
@@ -183,7 +140,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
     public func closeSession(id: String) async {
         invalidateSession(id: id)
         await toolExecutor.removeToolProviders(sessionID: id)
-        await releaseDS4EngineSession(id: id)
     }
 
     public func updateSessionOptions(
@@ -215,7 +171,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sessions.removeAll()
         sessionGenerations.removeAll()
         contextCalibrationBySessionID.removeAll()
-        await releaseDS4EngineSessions()
         await toolExecutor.shutdown()
         if ownsTransport {
             try? await transport.shutdown()
@@ -226,9 +181,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         onEvent: @escaping @Sendable (DirectAgentEvent) async -> Void
     ) async throws -> String {
         try validateConfiguration()
-        if let ds4Generation {
-            return try await preloadDS4Engine(ds4Generation, onEvent: onEvent)
-        }
         if !didEmitLoadedModel {
             didEmitLoadedModel = true
             await onEvent(.modelLoaded(provider.modelID))
@@ -259,24 +211,10 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         id: String,
         force: Bool
     ) async -> AgentRuntimeSessionCompactionResult? {
-        await compactSession(id: id, force: force, exactTokenCount: nil)
-    }
-
-    /// Compacts the session. `exactTokenCount` is the exact size of the
-    /// prompt the model would read for these messages (the DS4 path counts it
-    /// with the engine tokenizer); when given, the budget converts between
-    /// the shared estimator and real tokens with their ratio, so the compacted
-    /// history targets the real context window. `nil` keeps the estimator-only
-    /// budget used by every other provider.
-    public func compactSession(
-        id: String,
-        force: Bool,
-        exactTokenCount: Int?
-    ) async -> AgentRuntimeSessionCompactionResult? {
         guard let result = compactSessionMessages(
             id: id,
             force: force,
-            exactTokenCount: exactTokenCount
+            exactTokenCount: nil
         ), let snapshot = snapshotSession(id: id) else {
             return nil
         }
@@ -286,10 +224,12 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         )
     }
 
-    /// The synchronous core of ``compactSession(id:force:exactTokenCount:)``:
-    /// compacts and stores the session, and returns the shared policy result
-    /// (`nil` when nothing was compacted). The prompt loop uses it directly
-    /// to report the same diagnostic as the subscription clients.
+    /// The synchronous core of ``compactSession(id:force:)``: compacts and
+    /// stores the session, and returns the shared policy result (`nil` when
+    /// nothing was compacted). The prompt loop uses it directly to report the
+    /// same diagnostic as the subscription clients. `exactTokenCount` is the
+    /// calibrated size of the prompt (``compactionBudget(for:exactTokenCount:)``);
+    /// `nil` keeps the estimator-only budget.
     func compactSessionMessages(
         id: String,
         force: Bool,
@@ -310,9 +250,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sessions[id] = session
         // The calibration described the history that was just rewritten.
         contextCalibrationBySessionID[id] = nil
-        // The retained tail may still hold an old hints note: the next
-        // boundary states again that hints are off.
-        ds4State.hintsBySessionID[id]?.contextCompacted()
         return result
     }
 
@@ -321,8 +258,6 @@ public actor RemoteGenerationClient: LeasedSessionRuntimeBackend {
         sessionGenerations[id] = nextSessionGeneration
         sessions[id] = session
         contextCalibrationBySessionID[id] = nil
-        // A replaced transcript may hold hints notes of an earlier context.
-        ds4State.hintsBySessionID[id]?.contextCompacted()
     }
 
     private func invalidateSession(id: String) {

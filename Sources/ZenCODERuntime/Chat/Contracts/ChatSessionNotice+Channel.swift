@@ -62,8 +62,6 @@ extension ChatSessionNotice {
             return .markdown
         case let .requiresInteractiveHost(operation):
             return operation.channel
-        case let .engineCheckpoint(notice):
-            return notice.channel
         case .modelSelected,
              .modelUnchanged,
              .noCurrentModel,
@@ -101,7 +99,6 @@ extension ChatSessionNotice {
              .sessionCompacted,
              .sessionLoaded,
              .checkpointRestored,
-             .engineStarting,
              .help,
              .noSavedPlans,
              .planSaved,

@@ -22,7 +22,6 @@ struct AgentProviderKeyMigrationTests {
     static let staleUUID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
     private static let chatGPTUUID = "00000000-0000-0000-0000-000000000003"
     private static let claudeUUID = "00000000-0000-0000-0000-000000000004"
-    private static let ds4UUID = "00000000-0000-0000-0000-000000000005"
 
     private static func legacyModelID(_ providerUUID: String, _ modelID: String) -> String {
         "remoteapi:\(providerUUID):\(modelID)"
@@ -30,12 +29,7 @@ struct AgentProviderKeyMigrationTests {
 
     /// A v14 `settings.json` as written by the previous release: provider ids
     /// are uppercase UUIDs (UUID encoding), model ids embed the lowercase UUID.
-    static func legacySettingsData(ds4Root: URL) throws -> Data {
-        let ds4Runtime = try AgentDS4RuntimeManifest(
-            rootDirectory: ds4Root.path,
-            modelRelativePath: "deepseek-v4-flash.gguf",
-            backend: .metal
-        )
+    static func legacySettingsData() throws -> Data {
         let object: [String: Any] = [
             "version": 14,
             "providers": [
@@ -65,16 +59,6 @@ struct AgentProviderKeyMigrationTests {
                     "providerProfileID": "anthropic",
                     "protocolProfileID": "anthropic.claude-subscription",
                     "authPolicy": "anthropic_subscription"
-                ],
-                [
-                    "id": ds4UUID,
-                    "name": "DS4 (local)",
-                    "baseURL": "http://127.0.0.1:8000/v1",
-                    "chatEndpoint": "chat_completions",
-                    "providerProfileID": "custom",
-                    "protocolProfileID": "openai.chat-completions",
-                    "authPolicy": "none",
-                    "ds4Runtime": try jsonObject(ds4Runtime)
                 ],
                 [
                     "id": zaiCodingPlanUUID.uppercased(),
@@ -114,13 +98,6 @@ struct AgentProviderKeyMigrationTests {
                     "llmID": "claude:claude-sonnet-4",
                     "modelID": "claude-sonnet-4",
                     "providerID": claudeUUID
-                ],
-                [
-                    "id": "ds4:deepseek-v4-flash",
-                    "kind": "remoteAPI",
-                    "modelID": "deepseek-v4-flash",
-                    "providerID": ds4UUID,
-                    "ds4Runtime": try jsonObject(ds4Runtime)
                 ],
                 [
                     "id": legacyModelID(zaiCodingPlanUUID, "glm-5.2"),
@@ -185,10 +162,6 @@ struct AgentProviderKeyMigrationTests {
         return try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     }
 
-    private static func jsonObject<T: Encodable>(_ value: T) throws -> Any {
-        try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
-    }
-
     static func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("zencode-provider-key-migration-\(UUID().uuidString)", isDirectory: true)
@@ -204,12 +177,9 @@ struct AgentProviderKeyMigrationTests {
 
     @Test
     func legacyV14SettingsMigrateToStableProviderKeys() throws {
-        let root = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
         let result = try #require(
             try AgentProviderKeyMigration.migratedData(
-                settingsData: Self.legacySettingsData(ds4Root: root),
+                settingsData: Self.legacySettingsData(),
                 agentsData: nil
             )
         )
@@ -217,13 +187,8 @@ struct AgentProviderKeyMigrationTests {
 
         #expect(try Self.object(result.settingsData)["version"] as? Int == 15)
         #expect(manifest.version == AgentSettingsManifest.currentVersion)
-        #expect(Set(manifest.providers.map(\.id)) == ["openrouter", "chatgpt", "claude", "ds4", "zai-coding-plan"])
+        #expect(Set(manifest.providers.map(\.id)) == ["openrouter", "chatgpt", "claude", "zai-coding-plan"])
 
-        let ds4 = try #require(manifest.providers.first { $0.id == "ds4" })
-        #expect(ds4.providerProfileID == .ds4)
-        #expect(ds4.protocolProfileID == .openAIChatCompletions)
-        #expect(ds4.authPolicy == .noAuthentication)
-        #expect(ds4.ds4Runtime != nil)
         let chatGPT = try #require(manifest.providers.first { $0.id == "chatgpt" })
         #expect(chatGPT.protocolProfileID == .openAIChatGPTSubscription)
         let claude = try #require(manifest.providers.first { $0.id == "claude" })
@@ -237,17 +202,12 @@ struct AgentProviderKeyMigrationTests {
             "openrouter:deepseek/deepseek-r1:free",
             "chatgpt:gpt-5",
             "claude:claude-sonnet-4",
-            "ds4:deepseek-v4-flash",
             "zai-coding-plan:glm-5.2"
         ])
         let kimi = try #require(manifest.models.first { $0.modelID == "moonshotai/kimi-k3.1-pro" })
         #expect(kimi.llmID == "openrouter:moonshotai/kimi-k3.1-pro")
         #expect(kimi.providerID == "openrouter")
         #expect(kimi.provider?.id == "openrouter")
-        let ds4Model = try #require(manifest.models.first { $0.id == "ds4:deepseek-v4-flash" })
-        #expect(ds4Model.providerID == "ds4")
-        #expect(ds4Model.provider?.providerProfileID == .ds4)
-        #expect(ds4Model.ds4Runtime != nil)
         #expect(manifest.models.first { $0.id == "chatgpt:gpt-5" }?.providerID == "chatgpt")
         #expect(manifest.models.first { $0.id == "claude:claude-sonnet-4" }?.providerID == "claude")
 
@@ -263,7 +223,7 @@ struct AgentProviderKeyMigrationTests {
 
         // No provider UUID survives anywhere in the persisted bytes.
         let text = try #require(String(data: result.settingsData, encoding: .utf8)).lowercased()
-        for uuid in [Self.openRouterUUID, Self.zaiCodingPlanUUID, Self.staleUUID, Self.chatGPTUUID, Self.claudeUUID, Self.ds4UUID] {
+        for uuid in [Self.openRouterUUID, Self.zaiCodingPlanUUID, Self.staleUUID, Self.chatGPTUUID, Self.claudeUUID] {
             #expect(!text.contains(uuid))
         }
         #expect(!text.contains("remoteapi:"))
@@ -400,12 +360,9 @@ struct AgentProviderKeyMigrationTests {
 
     @Test
     func agentsBindingsFollowTheMigratedModelIDs() throws {
-        let root = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-
         let result = try #require(
             try AgentProviderKeyMigration.migratedData(
-                settingsData: Self.legacySettingsData(ds4Root: root),
+                settingsData: Self.legacySettingsData(),
                 agentsData: Self.legacyAgentsData()
             )
         )
@@ -458,9 +415,7 @@ struct AgentProviderKeyMigrationTests {
 
     @Test
     func agentsWithoutLegacyReferencesAndUnreadableAgentsStayUntouched() throws {
-        let root = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let settings = try Self.legacySettingsData(ds4Root: root)
+        let settings = try Self.legacySettingsData()
 
         let clean = try JSONSerialization.data(withJSONObject: [
             "version": 1,

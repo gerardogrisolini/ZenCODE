@@ -84,8 +84,8 @@ public struct ZenStatusBarState: Equatable, Sendable {
 /// when live voice follows another session), a
 /// spinner while generating, the agent's name, model and thinking, the
 /// context window with a small gauge, the live elapsed time (refreshed every
-/// second) or the last response duration, token counts, throughput,
-/// subscription usage, and the git summary.
+/// second) or the last response duration, token counts, subscription usage,
+/// and the git summary.
 public struct ZenStatusBar: View {
     @Environment(\.zenPalette) private var palette
     private let state: ZenStatusBarState
@@ -214,12 +214,7 @@ struct ZenContextGauge: View {
         metrics: DirectAgentGenerationMetrics(
             promptTokenCount: 120,
             cachedPromptTokenCount: 800,
-            completionTokenCount: 32,
-            throughput: DirectAgentGenerationThroughput(
-                phase: .generation,
-                prefillTokensPerSecond: 512,
-                generationTokensPerSecond: 41.2
-            )
+            completionTokenCount: 32
         ),
         contextWindow: DirectAgentContextWindowStatus(
             usedTokens: 35_000,

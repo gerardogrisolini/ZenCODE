@@ -129,10 +129,6 @@ public enum ChatSessionNoticeText {
             return "Checkpoint entry \(entryID) not found in session \(sessionName).\n"
         case let .checkpointRestored(entryID, messageCount):
             return "Restored from checkpoint \(entryID) (\(messageCount) messages on this branch).\n"
-        case let .engineCheckpoint(checkpoint):
-            return engineCheckpointText(checkpoint)
-        case let .engineStarting(command):
-            return "Starting DS4: \(command)\n"
         case let .help(commandHelp):
             return helpText(commandHelp: commandHelp)
         case let .unknownCommand(line):
@@ -448,29 +444,6 @@ public enum ChatSessionNoticeText {
             + "(\(pending)). "
             + "Your next message continues it on the same task graph; "
             + "use /tasks to review or /tasks clear to stop it.\n"
-    }
-
-    // MARK: - Checkpoints
-
-    private static func engineCheckpointText(_ notice: ChatEngineCheckpointNotice) -> String {
-        switch notice {
-        case .saved:
-            return "Saved DS4 KV checkpoint.\n"
-        case .skippedImages:
-            return "KV checkpoint skipped: session contains images.\n"
-        case .skippedNoLiveState:
-            return "DS4 KV checkpoint skipped: no live DS4 state for this session.\n"
-        case let .saveFailed(description):
-            return failureText("DS4 KV checkpoint not saved: \(description)")
-        case let .status(message):
-            return "\(message)\n"
-        case .restored:
-            return "Restored DS4 KV checkpoint.\n"
-        case .incompatible:
-            return "DS4 checkpoint not compatible, the prompt will be re-evaluated.\n"
-        case let .restoreFailed(reason):
-            return failureText("DS4 KV checkpoint not restored: \(reason)")
-        }
     }
 
     // MARK: - Failures

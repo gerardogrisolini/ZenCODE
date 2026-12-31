@@ -314,9 +314,7 @@ Each model of the setup session's catalog is looked up in the ranking by name:
 - **A name without a version** uses the latest version in the ranking, because such
   an API name serves the current one: `deepseek-flash` uses
   `DeepSeek-V4.1-Flash-20261214`. The menu marks the row with `(latest version)`.
-- **Not ranked.** A model with no match gets no new binding from this action. Local
-  DS4 models are never matched: the ranking measures the hosted model, not the copy
-  that runs on your machine.
+- **Not ranked.** A model with no match gets no new binding from this action.
 
 ### Identity of a binding
 
@@ -390,8 +388,7 @@ models a role takes.
 - **Bindings of unranked models stay.** A binding is replaced only when it
   resolves to a ranked model. Every other binding is kept unchanged: one for a
   model the ranking does not know (a live voice model, for instance), one for a
-  local DS4 model, one for a model no longer in the catalog, and one whose reference
-  is ambiguous.
+  model no longer in the catalog, and one whose reference is ambiguous.
 - **Bindings of ranked models are replaced,** even the ones a role does not take
   (Builder keeps only the first model, for instance).
 - **Order.** Profiles keep their bindings sorted by `id`, so a kept binding is
@@ -453,8 +450,7 @@ Assigned from the Arena ranking: 10 bindings on 7 of 7 agents.
 ```
 
 One line per ranked model, in order, with the row that stands for it (the standard
-variant). `Not ranked (bindings kept)` appears only when a model has no match
-or is a local one.
+variant). `Not ranked (bindings kept)` appears only when a model has no match.
 Names and dates come from the server and are shown as one inert line each, without
 control characters. The header wraps to the terminal width; when it is taller than
 the room, `Tab` moves the focus to it, `↑` and `↓` scroll it, and `Tab` again gives

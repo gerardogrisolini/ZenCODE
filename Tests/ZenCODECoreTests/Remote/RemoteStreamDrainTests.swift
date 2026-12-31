@@ -325,7 +325,6 @@ struct RemoteStreamDrainTests {
             provider: provider,
             apiKey: "drain-test-key",
             transport: transport,
-            ds4Generation: nil,
             streamDrainBudget: drainBudget,
             streamDrainMaximumBytes: drainMaximumBytes
         )

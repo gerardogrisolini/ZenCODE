@@ -52,14 +52,7 @@ extension TerminalChatRenderCoordinator {
         clearOwnedSubAgentOverviewBeforeInterleavedOutput(
             maximumInPlaceRows: maximumInPlaceRows
         )
-        if previewAlreadyShowedHeader(for: toolCall) {
-            // The preview header already showed the canonical tool name (never
-            // the path): the status row, which carries the target, follows the
-            // source rows without a separator.
-            flushChatOutput()
-        } else {
-            prepareForToolOutput()
-        }
+        prepareForToolOutput()
         toolState.activeBlockIsSubAgentTool = isSubAgentTool
         renderToolBlock(
             toolCall,
@@ -165,7 +158,6 @@ extension TerminalChatRenderCoordinator {
     }
 
     func writeAccessModeChangeMessage(_ accessMode: AgentLocalExecAccessMode) {
-        interruptToolCallPreviewIfNeeded()
         finishActiveToolOutputBeforeInterleavedMessage()
         writeSystemMessageWithoutInterrupt(
             ChatSessionNoticeText.localExecAccessModeChangeText(accessMode)
@@ -266,21 +258,12 @@ extension TerminalChatRenderCoordinator {
                 && block.columnWidth == columnWidth
                 && block.rows <= maximumReplaceableRows
         } ?? false)
-        // A completion omits the header only when it rewrites the merged start
-        // in place; an append-only completion is drawn in full.
-        let mergesIntoPreview = lifecycle.isCompletion
-            ? (previewMergedToolCallID == toolCall.id && shouldRewriteActiveBlock)
-            : previewMergedToolCallID == toolCall.id
-        let previewMerge: TerminalChat.CompactToolPreviewMerge = mergesIntoPreview
-            ? .header
-            : .none
         var summaryIsStatusOnly = false
         var renderRows = toolBlockRows(
             for: toolCall,
             lifecycle: lifecycle,
             contentInsetWidth: contentInsetWidth,
-            columnWidth: columnWidth,
-            previewMerge: previewMerge
+            columnWidth: columnWidth
         )
         if !lifecycle.isCompletion, standardErrorIsTerminal,
            toolCall.name == "local.multiRead",
@@ -299,14 +282,11 @@ extension TerminalChatRenderCoordinator {
                     // Render only the complete block once the call finishes.
                     toolState.activeBlock = nil
                     toolState.activeBlockIsSubAgentTool = false
-                    if previewMergedToolCallID == toolCall.id {
-                        previewMergedToolCallID = nil
-                    }
                     return
                 }
                 // Keep a recognizable header when it fits, otherwise keep only
                 // the status. The full list is always rendered at completion.
-                let summary = previewMerge == .none && renderRows.compactRows.count > 1
+                let summary = renderRows.compactRows.count > 1
                     ? [renderRows.compactRows[0], status] : [status]
                 renderRows.compactRows = rowCount(summary) <= capacity ? summary : [status]
                 summaryIsStatusOnly = renderRows.compactRows.count == 1
@@ -351,18 +331,13 @@ extension TerminalChatRenderCoordinator {
                     for: .standardError
                 )
             }
-            if previewMergedToolCallID == toolCall.id {
-                previewMergedToolCallID = nil
-            }
         }
 
         writeToolBlockRows(
             renderRows,
             for: toolCall,
             lifecycle: lifecycle,
-            titleRowCount: (previewMerge != .none
-                && ToolCallPresentation.displayToolTarget(for: toolCall) != nil)
-                || summaryIsStatusOnly ? 0 : 1
+            titleRowCount: summaryIsStatusOnly ? 0 : 1
         )
         if let pendingOwnership {
             toolState.activeBlock = ActiveToolBlock(
@@ -393,8 +368,7 @@ extension TerminalChatRenderCoordinator {
         for toolCall: DirectAgentToolCall,
         lifecycle: ToolBlockLifecycle,
         contentInsetWidth: Int,
-        columnWidth: Int,
-        previewMerge: TerminalChat.CompactToolPreviewMerge
+        columnWidth: Int
     ) -> TerminalChat.ToolPresentationRows {
         let result: DirectAgentToolResult?
         switch lifecycle {
@@ -408,8 +382,7 @@ extension TerminalChatRenderCoordinator {
             result: result,
             statusDetail: lifecycle.compactStatusDetail,
             contentInsetWidth: contentInsetWidth,
-            columnWidth: columnWidth,
-            previewMerge: previewMerge
+            columnWidth: columnWidth
         )
     }
 

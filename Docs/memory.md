@@ -648,10 +648,7 @@ user message still receives the current turn's block and instruction in its
 outgoing copy only, unless that same text is already its recorded addition,
 which is the case of the prompt of the running turn. The rule serves a single
 case: when a mid-turn compaction removed the prompt of the running turn, every
-round keeps carrying the block. The in-process DS4 path records the text on its
-prompt as well, so the history is the same for every provider. It renders from
-its own frozen content (`DS4MessageKeys.userContent`), which it freezes again
-from the recorded text when the session is created from history.
+round keeps carrying the block.
 
 The private key is the in-memory form of the text. In history it travels as
 `AgentRuntimeMessage.turnAddition`, an optional field that holds the text the
@@ -689,23 +686,10 @@ drops it. Compaction estimates
 (`AgentConversationCompactionSupport.estimatedTokenCount`) count the turn text
 together with the content. One limit remains: restoring from an entry of the
 checkpoint tree rebuilds the session from the transcript, so earlier prompts
-are resent without the turn text. The in-process DS4 path renders from its own
-frozen content (`DS4MessageKeys.userContent`), and when a DS4 session is
-created from history its first round freezes again the content of every
-earlier prompt that carries the recorded turn text and has no frozen content
-yet, so earlier prompts render with the blocks they went out with. This holds
-for every rebuild from history: a saved session loaded without a usable KV
-checkpoint (skipped for images or for lack of live DS4 state, absent, or not
-compatible with the engine), a model or agent switch, a dynamic-context change,
-a snapshot restore, and a session started with another provider and continued
-with DS4. With a usable checkpoint nothing changes: the trailer restores the
-frozen content and the saved KV prefix is reused; a session loaded without one
-starts from an empty KV and evaluates the prompt in full, so this concerns the
-completeness of the context the model reads, not KV reuse. The alternative
-channels were rejected on purpose: `systemPrompt` participates in the session
-cache key, and `dynamicContext` is compared by
-`matchesSessionIdentityIgnoringThinking`, so either would rotate the cache key
-or force a `createSession` on every turn.
+are resent without the turn text. The alternative channels were rejected on
+purpose: `systemPrompt` participates in the session cache key, and
+`dynamicContext` is compared by `matchesSessionIdentityIgnoringThinking`, so
+either would rotate the cache key or force a `createSession` on every turn.
 
 The block is an explicitly labelled container (`<project-memory>` …
 `</project-memory>`) so the model reads it as background context, not as text

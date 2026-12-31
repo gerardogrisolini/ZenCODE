@@ -317,7 +317,7 @@ public enum ZenCODEHeadlessJSONLProtocol {
             return toolStarted(runID: runID, toolCall: toolCall)
         case let .toolCallCompleted(toolCall, result):
             return toolCompleted(runID: runID, toolCall: toolCall, result: result)
-        case .status, .engineStarting, .diagnostic, .thought, .modelLoaded, .metrics,
+        case .status, .diagnostic, .thought, .modelLoaded, .metrics,
              .contextWindow, .contextCompacted, .subscriptionUsage, .content,
              .toolCallPreview, .sessionSnapshot:
             return nil

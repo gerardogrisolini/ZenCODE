@@ -106,9 +106,9 @@ public enum AgentRuntimeLauncher {
         // same disposition, but only once one of them starts.
         SystemCrontabClient.suppressSIGPIPE(on: AgentOutput.standardOutput)
         // stdout belongs to the ACP stream: the handle below keeps it, and the
-        // inherited descriptor is redirected so a feature process, an
-        // in-process engine, or any future spawn cannot write into the
-        // JSON-RPC messages the client parses.
+        // inherited descriptor is redirected so a feature process, a stray
+        // `print`, or any future spawn cannot write into the JSON-RPC messages
+        // the client parses.
         AgentOutput.silenceInheritedStandardOutput()
         let writer = ACPWriter()
         let bridge = ZenCODEACPBridge(

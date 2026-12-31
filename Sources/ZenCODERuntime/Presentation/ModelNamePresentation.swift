@@ -15,8 +15,7 @@ package enum ModelNamePresentation {
     /// The id is split on the FIRST colon: OpenRouter model names may contain
     /// colons themselves (`openrouter:deepseek/deepseek-r1:free` presents as
     /// `deepseek/deepseek-r1:free`). Only remote API provider keys are stripped;
-    /// subscription (`chatgpt:`, `claude:`) and DS4 (`ds4:`) ids keep their
-    /// own presentation.
+    /// subscription (`chatgpt:`, `claude:`) ids keep their own presentation.
     package nonisolated static func subAgentModelNameStrippingRemoteAPIPrefix(
         _ modelID: String
     ) -> String? {
@@ -25,10 +24,10 @@ package enum ModelNamePresentation {
 
     /// Removes a display prefix when the provider is shown separately. A
     /// remote API id loses its provider key (split on the first colon) in any
-    /// case; another known provider key (`chatgpt:`, `claude:`, `ds4:`) is
-    /// removed on the first colon only when a provider is present. An
-    /// unrecognised prefix falls back to the final colon segment, again only
-    /// when a provider is present.
+    /// case; another known provider key (`chatgpt:`, `claude:`) is removed on
+    /// the first colon only when a provider is present. An unrecognised prefix
+    /// falls back to the final colon segment, again only when a provider is
+    /// present.
     package nonisolated static func strippedModelNameForBinding(
         _ modelID: String,
         modelProvider: String?

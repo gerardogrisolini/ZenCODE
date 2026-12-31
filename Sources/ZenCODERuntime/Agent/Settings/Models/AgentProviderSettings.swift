@@ -78,9 +78,6 @@ public enum AgentProviderProfileID: String, CaseIterable, Codable, Hashable, Sen
     case nvidia = "nvidia"
     case modal = "modal"
     case custom = "custom"
-    /// The local in-process DS4 runtime. It speaks the OpenAI-compatible Chat
-    /// Completions dialect like `custom`, but has its own stable provider key.
-    case ds4 = "ds4"
 }
 
 public enum AgentProtocolProfileID: String, Codable, Hashable, Sendable {
@@ -134,7 +131,6 @@ public struct AgentModelSelection: Sendable {
     public let generationParameterOverrides: AgentGenerationParameterOverrides?
     public let thinkingOptions: [AgentThinkingSelection]?
     public let thinkingSelection: AgentThinkingSelection?
-    public let ds4Runtime: AgentDS4RuntimeConfiguration?
 
     public init(
         providerKind: AgentModelProviderKind,
@@ -144,8 +140,7 @@ public struct AgentModelSelection: Sendable {
         configuredContextWindowLimit: Int?,
         generationParameterOverrides: AgentGenerationParameterOverrides?,
         thinkingOptions: [AgentThinkingSelection]? = nil,
-        thinkingSelection: AgentThinkingSelection?,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        thinkingSelection: AgentThinkingSelection?
     ) {
         self.providerKind = providerKind
         self.modelID = modelID
@@ -155,7 +150,6 @@ public struct AgentModelSelection: Sendable {
         self.generationParameterOverrides = generationParameterOverrides
         self.thinkingOptions = thinkingOptions
         self.thinkingSelection = thinkingSelection
-        self.ds4Runtime = ds4Runtime ?? remoteProvider?.ds4Runtime
     }
 }
 

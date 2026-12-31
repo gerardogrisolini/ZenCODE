@@ -107,7 +107,6 @@ struct SetupSession {
 enum SetupSection: Equatable, Hashable {
     case providersAndModels
     case telegram, features, agents, agentModels, responseLanguage, memoryEmbedding
-    case ds4Runtime
     case usageStatistics
     case diagnosticLogging
     case dataManagement
@@ -127,7 +126,6 @@ enum SetupSection: Equatable, Hashable {
         .agentModels: .init(title: "Agent model bindings", category: .recommended, requiresConfiguredModels: true),
         .responseLanguage: .init(title: "Response language", category: .recommended, requiresConfiguredModels: false),
         .memoryEmbedding: .init(title: "Memory embeddings", category: .recommended, requiresConfiguredModels: false),
-        .ds4Runtime: .init(title: "DS4 local runtime (in-process engine)", category: .optional, requiresConfiguredModels: false),
         .usageStatistics: .init(title: "Usage statistics", category: .optional, requiresConfiguredModels: false),
         .diagnosticLogging: .init(title: "Diagnostic logging", category: .optional, requiresConfiguredModels: false),
         .dataManagement: .init(title: "Data management", category: .optional, requiresConfiguredModels: false),
@@ -149,7 +147,7 @@ enum SetupSection: Equatable, Hashable {
         case .features:
             return false
         case .providersAndModels, .telegram, .agents, .agentModels, .responseLanguage,
-             .memoryEmbedding, .ds4Runtime, .usageStatistics, .diagnosticLogging,
+             .memoryEmbedding, .usageStatistics, .diagnosticLogging,
              .dataManagement, .finish, .cancel:
             return true
         }
@@ -165,7 +163,6 @@ struct SetupProviderInput {
     let providerProfileID: AgentProviderProfileID
     let protocolProfileID: AgentProtocolProfileID
     let authPolicy: AgentProviderAuthPolicy
-    let ds4Runtime: AgentDS4RuntimeConfiguration?
     let apiKey: String?
     let models: [AgentSettingsModelManifest]
     let chatGPTSubscriptionCredentials: CodexAgentCredentials?
@@ -184,7 +181,6 @@ struct SetupProviderInput {
         providerProfileID: AgentProviderProfileID? = nil,
         protocolProfileID: AgentProtocolProfileID? = nil,
         authPolicy: AgentProviderAuthPolicy? = nil,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil,
         apiKey: String?,
         models: [AgentSettingsModelManifest],
         chatGPTSubscriptionCredentials: CodexAgentCredentials? = nil,
@@ -204,7 +200,6 @@ struct SetupProviderInput {
         self.providerProfileID = providerProfileID ?? legacyProfiles.provider
         self.protocolProfileID = protocolProfileID ?? legacyProfiles.protocolProfile
         self.authPolicy = authPolicy ?? legacyProfiles.auth
-        self.ds4Runtime = ds4Runtime
         self.apiKey = apiKey
         self.models = models
         self.chatGPTSubscriptionCredentials = chatGPTSubscriptionCredentials

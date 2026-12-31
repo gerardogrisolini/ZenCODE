@@ -10,6 +10,20 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Breaking
+
+- **The local DS4 runtime is removed, with no migration.** `zen` no longer runs a
+  DS4 model in its own process. **Before you update, remove by hand from
+  `settings.json` the DS4 provider (`"id": "ds4"`) and its models
+  (`"providerID": "ds4"`):** otherwise the whole file can no longer be read. Also
+  delete the `.ds4kv` files in the session folders
+  (`~/.zencode/sessions/<project key>/`), which `zen` would otherwise read whole
+  when it lists the sessions, and the `~/.zencode/ds4` folder. The `tok/s` counter
+  of the status bar, in the terminal and in the macOS app, and the preview of a
+  tool call while the model writes it are gone too, since only DS4 fed them.
+  **Embedders:** the public Swift APIs that served DS4 and these two features are
+  removed.
+
 ### Added
 
 - API keys and sign-ins are no longer saved in plain text in `settings.json`
@@ -151,9 +165,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
   the ZenCODE block, stay as they are. macOS asks for the privacy permissions
   once more, for `zen`: grant Full Disk Access, if you need it, to `zen`.
   `/cron add` no longer needs anything to be built first.
-- **macOS:** DS4 loads only an engine signed with the certificate of `zen`. Setup
-  signs the engines it builds. Sign an engine built before from `zen --setup` >
-  **DS4 local runtime** > **Manage DS4 models** > **Done**, or rebuild it.
 - **macOS app:** `zen --ui` signs `ZenCODE.app` with the certificate of `zen`,
   so it keeps its permissions from one build to the next. macOS asks to use the
   key (choose **Allow**), and may ask for the keychain password the first time the

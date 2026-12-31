@@ -20,8 +20,8 @@ struct AgentCoreSessionSnapshotRecovery {
 /// history with one assistant message per call would be longer than the
 /// backend's, so a turn the backend holds in full would look missing from it
 /// (`includesLikelyTurn(from:)`) and the backend session would be rebuilt
-/// from this copy, without what only the backend keeps of a message (the DS4
-/// `ds4_` keys its KV prefix depends on). A live backend records its written
+/// from this copy, without what only the backend keeps of a message (signed
+/// thinking blocks, reasoning items). A live backend records its written
 /// turns in this same shape (`RealtimeGenerationClient.TextTurn`) and is
 /// never rebuilt from this copy while it holds the session.
 ///
@@ -79,7 +79,6 @@ actor AgentCorePromptTurnRecorder {
             flushAssistantIfNeeded()
             history.append(AgentRuntimeMessage(result: result, of: toolCall))
         case .status,
-             .engineStarting,
              .diagnostic,
              .modelLoaded,
              .metrics,
@@ -210,11 +209,10 @@ extension AgentCoreSessionConfiguration {
     /// The configuration with the session state of `snapshot` (history,
     /// prompts, tools, thinking, working directory). The model, like the
     /// profile and the model settings, stays the configuration's own: a
-    /// backend reports the id it speaks on the wire (DS4 reports
-    /// `deepseek-v4.1-flash` for the manifest model `ds4:ds41f-q2`), and
-    /// adopting it would make the next turn's configuration fail
-    /// `matchesRuntime`, so the session would be recreated every turn and
-    /// lose its provider state (the DS4 KV prefix).
+    /// backend reports the id it speaks on the wire (`deepseek-v4-flash` for
+    /// the manifest model `deepseek:deepseek-v4-flash`), and adopting it would
+    /// make the next turn's configuration fail `matchesRuntime`, so the session
+    /// would be recreated every turn and lose its provider state.
     func replacingRuntimeState(
         with snapshot: AgentRuntimeSessionSnapshot
     ) -> AgentCoreSessionConfiguration {

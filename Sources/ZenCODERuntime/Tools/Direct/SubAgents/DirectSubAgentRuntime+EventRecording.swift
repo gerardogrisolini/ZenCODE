@@ -16,16 +16,10 @@ extension DirectSubAgentRuntime {
         _ event: DirectAgentEvent,
         agentID: String
     ) async {
-        if case let .metrics(metrics) = event, metrics.isLiveProgress {
-            // The overview does not render throughput: a live update must not
-            // touch the agent or bump its activity timestamps.
-            return
-        }
         if case .toolCallPreview = event {
-            // A fragment of a call still being written is live presentation
-            // only, and arrives at the pace of the stream: like a live
-            // metrics update it must not touch the agent or bump its activity
-            // timestamps.
+            // The sign that the model started writing a call is live
+            // presentation only: it must not touch the agent or bump its
+            // activity timestamps.
             return
         }
 
@@ -59,7 +53,7 @@ extension DirectSubAgentRuntime {
     ) -> DirectSubAgentToolEvent? {
         var delegatedToolEvent: DirectSubAgentToolEvent?
         switch event {
-        case .status, .engineStarting, .diagnostic:
+        case .status, .diagnostic:
             // Backend status and diagnostic events are not model-authored chat
             // updates. Keeping them out of the overview prevents incidental
             // transport chatter from republishing the whole sub-agent section.

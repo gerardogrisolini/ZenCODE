@@ -104,28 +104,6 @@ actor TerminalChatRenderCoordinator {
     /// the `/subagent` detail renders too (``TerminalTranscriptTextBlock``).
     var assistantStreamingState: TerminalTranscriptTextBlock
     var thoughtStreamingState: TerminalTranscriptTextBlock
-    /// The file write or edit the model is still writing, drawn on standard
-    /// error while its tool call streams. Only the in-process DS4 engine emits
-    /// the fragments it draws.
-    var toolCallPreviewFormatter: TerminalToolCallPreviewFormatter
-    /// The drawn call whose preview just ended, kept only while no output has
-    /// been emitted since: its block may then omit the header, keeping the
-    /// target on its status row.
-    var pendingToolCallPreviewDrawing: TerminalToolCallPreviewFormatter.DrawnCall?
-    /// The write sequence after that preview ended; the block merges only if no
-    /// output was emitted since.
-    var pendingToolCallPreviewDrawingSequence: UInt64?
-    /// The call whose block is drawn without its header, so a completion and
-    /// a republished start keep the same layout.
-    var previewMergedToolCallID: String?
-    /// The drawn calls of the tool-call block that is streaming or that ended
-    /// last. The calls of a block run only after the whole block, so the
-    /// preview on screen is the last drawn call's while the first call runs
-    /// first: only a block that drew a single call merges its tool block.
-    var toolCallPreviewBlockDrawnCallCount = 0
-    /// A call of the current tool-call block started and the block's `ended`
-    /// has not arrived yet.
-    var toolCallPreviewBlockIsOpen = false
     /// A submitted prompt starts a transcript turn. The first prompt remains
     /// unadorned; every later one receives exactly one visual turn separator.
     var hasWrittenSubmittedPrompt = false
@@ -191,8 +169,7 @@ actor TerminalChatRenderCoordinator {
             standardOutputIsTerminal: standardOutputIsTerminal,
             standardErrorIsTerminal: standardErrorIsTerminal
         )
-        let lineInset = stdinIsTerminal ? TerminalChatTextFormatting.chatLineInsetPrefix : ""
-        self.lineInset = lineInset
+        self.lineInset = stdinIsTerminal ? TerminalChatTextFormatting.chatLineInsetPrefix : ""
         self.capturesWrites = capturesWrites
         self.streamingFlushDelay = streamingFlushDelay
         if let columnWidthProvider {
@@ -215,10 +192,6 @@ actor TerminalChatRenderCoordinator {
             .thought,
             isTerminal: standardErrorIsTerminal,
             surface: .scrollback
-        )
-        self.toolCallPreviewFormatter = TerminalToolCallPreviewFormatter(
-            isInteractive: standardErrorIsTerminal,
-            lineInset: lineInset
         )
     }
 

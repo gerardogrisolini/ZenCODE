@@ -397,8 +397,7 @@ extension ZenCODESetupRunner {
         chatEndpoint: AgentRemoteChatEndpoint,
         providerProfileID: AgentProviderProfileID? = nil,
         protocolProfileID: AgentProtocolProfileID? = nil,
-        authPolicy: AgentProviderAuthPolicy? = nil,
-        ds4Runtime: AgentDS4RuntimeConfiguration? = nil
+        authPolicy: AgentProviderAuthPolicy? = nil
     ) -> AgentSettingsModelManifest {
         AgentSettingsModelManifest(
             id: model.id,
@@ -415,8 +414,7 @@ extension ZenCODESetupRunner {
                 chatEndpoint: chatEndpoint,
                 providerProfileID: providerProfileID,
                 protocolProfileID: protocolProfileID,
-                authPolicy: authPolicy,
-                ds4Runtime: ds4Runtime ?? model.ds4Runtime
+                authPolicy: authPolicy
             ),
             configuredContextWindowLimit: model.configuredContextWindowLimit,
             generationParameterOverrides: model.generationParameterOverrides,

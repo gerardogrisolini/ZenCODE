@@ -37,11 +37,11 @@ enum ZenCodeSigning {
     /// The entitlements of `zen` and of the app, both signed with the hardened
     /// runtime, which refuses all of this otherwise.
     ///
-    /// The privacy ones let macOS ask the user, who still decides. They are
-    /// needed by the process macOS holds responsible for the request: the app
-    /// opened from the Finder and the `zen` that launchd starts answer for the
-    /// feature processes and the `osascript` they run. Reminders and speech
-    /// recognition need no entitlement.
+    /// They only let macOS ask the user, who still decides. They are needed by
+    /// the process macOS holds responsible for the request: the app opened from
+    /// the Finder and the `zen` that launchd starts answer for the feature
+    /// processes and the `osascript` they run. Reminders and speech recognition
+    /// need no entitlement.
     ///
     /// Never add `com.apple.security.cs.allow-dyld-environment-variables` or
     /// `com.apple.security.get-task-allow`: with either, any program could run
@@ -54,17 +54,7 @@ enum ZenCodeSigning {
         // Contacts.
         "com.apple.security.personal-information.addressbook": true,
         // Mail and the other apps that features control through `osascript`.
-        "com.apple.security.automation.apple-events": true,
-        // The DS4 engine, `libzencode-ds4.dylib`, built on this Mac and loaded
-        // with `dlopen`. Library validation accepts only libraries of Apple or
-        // of the same Team ID, and a local certificate has no Team ID: it
-        // refuses the engine even when it is signed with the same identity.
-        //
-        // macOS then loads any library, and the engine is a file the user can
-        // write: `DS4EngineTrust` loads it only when it is signed with the
-        // certificate of `zen`. Injection through `DYLD_INSERT_LIBRARIES`
-        // stays blocked.
-        "com.apple.security.cs.disable-library-validation": true
+        "com.apple.security.automation.apple-events": true
     ]
 
     /// The usage descriptions of what `ZenCODERuntime` itself asks for: live

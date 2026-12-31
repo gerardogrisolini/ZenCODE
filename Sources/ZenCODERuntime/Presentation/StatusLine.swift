@@ -95,7 +95,7 @@ public enum StatusLine {
     /// The fragments of `state`, in order: the full-access dot, the voice
     /// indicator, the spinner, the agent name and the model, the context
     /// window, the live elapsed time or the last response duration, the token
-    /// counts, the throughput, the subscription usage, the git summary.
+    /// counts, the subscription usage, the git summary.
     public static func fragments(for state: StatusLineState) -> [StatusLineFragment] {
         let tokensUsed = state.contextWindow?.usedTokens
             ?? state.metrics?.totalTokenCount
@@ -145,10 +145,6 @@ public enum StatusLine {
         if let metrics = state.metrics,
            let runs = generationTokenCountsRuns(metrics) {
             fragments.append(StatusLineFragment(kind: .tokenCounts, runs: runs))
-        }
-        if let metrics = state.metrics,
-           let runs = throughputRuns(metrics) {
-            fragments.append(StatusLineFragment(kind: .throughput, runs: runs))
         }
         if let usage = state.subscriptionUsage,
            let runs = subscriptionUsageRuns(usage) {
@@ -220,8 +216,7 @@ public enum StatusLine {
 
     /// The cached prompt, prompt, and generated token counters the metrics
     /// have, in that order, as the status line writes them: the label (`c:`,
-    /// `p:`, `g:`) and the abbreviated count. The label of the prompt and of the
-    /// generated tokens is also the one of their speeds.
+    /// `p:`, `g:`) and the abbreviated count.
     package static func tokenCounters(
         _ metrics: DirectAgentGenerationMetrics
     ) -> [(label: String, value: String)] {
@@ -245,39 +240,6 @@ public enum StatusLine {
             return nil
         }
         return joined(fragments, separator: " ")
-    }
-
-    /// The throughput label, a single one with the `tok/s` unit at the end.
-    /// While the prompt is evaluated it shows the progress and the prefill
-    /// rate once measurable (`p:1.2k/8.0k 512.0 tok/s`, `p:0/8.0k`);
-    /// otherwise the known speeds (`p:512.0 g:42.1 tok/s`). `nil` without
-    /// anything usable.
-    private static func throughputRuns(_ metrics: DirectAgentGenerationMetrics) -> [StatusLineRun]? {
-        guard let throughput = metrics.throughput else {
-            return nil
-        }
-        let prefillRate = throughput.prefillTokensPerSecond.flatMap(StatusMetricsFormatting.throughputRateText)
-        let unit = "tok/s"
-
-        if let processed = throughput.processedTokens,
-           let target = throughput.targetTokens {
-            let progress = labeled(promptLabel, "\(StatusMetricsFormatting.tokenCountText(processed))/\(StatusMetricsFormatting.tokenCountText(target))")
-            guard let prefillRate else {
-                return progress
-            }
-            return progress + [StatusLineRun(" \(prefillRate) \(unit)")]
-        }
-
-        let segments: [[StatusLineRun]] = [
-            prefillRate.map { labeled(promptLabel, $0) },
-            throughput.generationTokensPerSecond
-                .flatMap(StatusMetricsFormatting.throughputRateText)
-                .map { labeled(generatedLabel, $0) }
-        ].compactMap(\.self)
-        guard !segments.isEmpty else {
-            return nil
-        }
-        return joined(segments, separator: " ") + [StatusLineRun(" \(unit)")]
     }
 
     /// `"d:<daily> w:<weekly>"` with only the known windows; `nil` without

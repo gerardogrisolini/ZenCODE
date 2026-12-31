@@ -9,9 +9,8 @@ can talk to while they work, routing each task to the cheapest model strong enou
 for it, and tools built on request as compiled Swift packages. It is one native
 binary with no Node runtime, for the terminal and for ACP clients, including
 Xcode 27, and it runs on macOS, Linux, and Windows (via WSL), all the way down to a
-Raspberry Pi. Bring any OpenAI-compatible API key, run a local
-[DS4](https://github.com/antirez/ds4) model in-process from an existing checkout,
-or sign in with your existing ChatGPT or Claude subscription.
+Raspberry Pi. Bring any OpenAI-compatible API key, or sign in with your existing
+ChatGPT or Claude subscription.
 
 ![ZenCODE coordinating two sub-agents that edit Swift files and talk in the live shared chat](Docs/Images/zencode-subagents.gif)
 
@@ -27,7 +26,7 @@ or sign in with your existing ChatGPT or Claude subscription.
 - **Durable project memory** — workspace-scoped facts are recalled automatically without bloating conversation history; default retrieval stays local with BM25, and optional embeddings add semantic ranking. `/memory` browses the entries of the current agent.
 - **ACP native** — connects over stdio to compatible clients, including **Xcode 27**, as a native coding agent.
 - **Provider-agnostic** — any OpenAI-compatible endpoint (OpenRouter, local servers, any `/v1` API), or a browser sign-in with your ChatGPT or Claude subscription.
-- **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or local.
+- **One native binary** — a single compiled binary with no interpreter or Node event loop, suitable for constrained ARM boards. It runs on macOS, Linux, and Windows (via WSL); inference always stays on the configured provider, whether cloud, subscription, or a local server.
 - **Automation-friendly** — run a one-shot prompt as plain text or consume the versioned `--jsonl` lifecycle stream from scripts and CI.
 - **Voice and remote control** — with a live voice model (Gemini Live, OpenAI or xAI realtime, or a custom realtime endpoint), `/voice` lets you speak to any agent and hear its answers live. You can also drive ZenCODE remotely via Telegram, where voice notes are transcribed on your machine (Apple speech recognition on macOS, sherpa-onnx on Linux) and become prompts. See [voice.md](Docs/voice.md).
 
@@ -40,11 +39,6 @@ ZenCODE supports several ways to run the model, all selected with `zen --setup`:
 - **Cloud API providers** — bring an API key for any OpenAI-compatible endpoint, including OpenRouter, local servers, and any `/v1`-compatible provider.
 - **ChatGPT Subscription** — sign in with your existing ChatGPT subscription through the browser. No API key required.
 - **Claude Subscription** — sign in with your existing Claude (Anthropic) subscription through the browser. No API key required.
-- **DS4 local runtime** — run a DS4 model in-process from an existing DS4 checkout,
-  with no server process. Select **DS4 local runtime (in-process engine)** in
-  `zen --setup` to choose the GGUF files and to build the small `libzencode-ds4`
-  library against your checkout with the toolchain of the chosen backend. Setup
-  does not download a checkout or models. See the [DS4 guide](Docs/ds4.md).
 
 ## Run
 
@@ -111,7 +105,7 @@ curl -fsSL "https://raw.githubusercontent.com/gerardogrisolini/ZenCODE/main/Scri
   | bash
 ```
 
-Drive the agent through configured cloud, subscription, or local providers.
+Drive the agent through a configured cloud provider, subscription, or local server.
 Configure it with `zen --setup`, which also reconfigures it later; `zen` does
 not open setup by itself and, when the configuration is missing or invalid,
 stops with a message and exit status 1 (ACP excepted). The
@@ -142,8 +136,8 @@ HTTP/SSE generation, uses the shared cross-platform SwiftNIO transport.
 
 ## Quick Start
 
-Choose a cloud API provider, a ChatGPT or Claude subscription, or a local
-provider (see [Providers](#providers)) in the interactive setup:
+Choose a cloud API provider, a local server, or a ChatGPT or Claude subscription
+(see [Providers](#providers)) in the interactive setup:
 
 ```bash
 zen --setup
