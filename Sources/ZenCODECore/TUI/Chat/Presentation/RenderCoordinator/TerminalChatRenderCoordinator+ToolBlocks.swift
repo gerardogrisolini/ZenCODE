@@ -325,7 +325,11 @@ extension TerminalChatRenderCoordinator {
             }
 
             if shouldRewriteActiveBlock, let activeBlock,
-               clearOwnedRows(activeBlock.rows, expectedAnchor: activeBlock.screenAnchor) {
+               clearOwnedRows(
+                   activeBlock.rows,
+                   columns: activeBlock.columnWidth,
+                   expectedAnchor: activeBlock.screenAnchor
+               ) {
                 restoreCursorState(
                     activeBlock.cursorStateBeforeRender,
                     for: .standardError

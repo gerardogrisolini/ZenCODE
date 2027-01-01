@@ -10,6 +10,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Fixed
+
+- A tool still running when the height of the terminal window changes, for
+  example because `sessions.open` opens a tab and the tab bar appears, is no
+  longer shown twice.
+
 ## [13.1.0] - 2027-01-01
 
 ### Added

@@ -100,7 +100,8 @@ extension TerminalPrimaryScreen {
     /// written. After a resize the terminal reflowed it, so it is anchored
     /// first, as after any resize, with the held output and the keys waiting
     /// for that anchor; nothing lies below its parked cursor, so the cursor
-    /// report still marks where its chrome starts.
+    /// report still marks where its chrome starts. The rows drawn there before
+    /// that resize are no longer removed.
     private func endFullScreenModal() {
         fullScreen = nil
         guard isAlternateScreenActive else { return }
@@ -113,6 +114,7 @@ extension TerminalPrimaryScreen {
         // terminal reflowed the restored main screen after a resize.
         shownSurfaces = nil
         guard seenResize == resizeGeneration(), !alternateScreenSawNewGeometry else {
+            revision &+= 1
             reports.suspendInput()
             // Until the geometry of the last resize is committed, the next
             // commitFooter queries instead.
@@ -120,9 +122,7 @@ extension TerminalPrimaryScreen {
             return
         }
         output(margins + surfaces() + park())
-        let pending = queuedOutput
-        queuedOutput.removeAll(keepingCapacity: true)
-        for text in pending { append(text) }
+        flushQueuedOutput()
     }
 
     /// The whole alternate screen of the full-screen modal: every row drawn,

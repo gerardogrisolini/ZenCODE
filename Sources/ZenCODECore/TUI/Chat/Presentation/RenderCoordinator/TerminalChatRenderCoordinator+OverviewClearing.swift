@@ -50,7 +50,11 @@ extension TerminalChatRenderCoordinator {
             return false
         }
         moveCursorAboveBottomOverlayGap(block.cursorGapRows)
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return false }
+        guard clearOwnedRows(
+            block.rows,
+            columns: block.columnWidth,
+            expectedAnchor: block.screenAnchor
+        ) else { return false }
         restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
         return true
     }

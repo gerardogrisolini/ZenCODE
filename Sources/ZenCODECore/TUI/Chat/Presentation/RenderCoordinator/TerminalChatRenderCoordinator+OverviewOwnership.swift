@@ -15,8 +15,8 @@ extension TerminalChatRenderCoordinator {
     ///
     /// The status bar writes outside this coordinator. Ordinary Chat repaints
     /// preserve the insertion point; a layout transition may scroll transcript
-    /// rows, and a resize can invalidate physical anchors entirely. Keep the
-    /// barrier and remove only verifiably owned tool/overview blocks before the
+    /// rows, and a change of width can invalidate physical anchors entirely. Keep
+    /// the barrier and remove only verifiably owned tool/overview blocks before the
     /// external write; otherwise forget them append-safely. The pending tool is
     /// republished here, while the caller republishes the current overview,
     /// establishing fresh anchors within the resulting capacity.

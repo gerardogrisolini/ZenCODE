@@ -264,8 +264,9 @@ extension TerminalChatRenderCoordinator {
     /// place whenever this coordinator still owns the rows it occupies.
     ///
     /// Ownership is lost as soon as any other output is emitted after the
-    /// section, the terminal is resized, or the section grew past the scrolling
-    /// region: in those cases the update is appended, exactly as before.
+    /// section, the terminal width changes, or the section grew past the
+    /// scrolling region: in those cases the update is appended, exactly as
+    /// before.
     private func renderSubAgentOverviewContent(
         text: String,
         partialResponses: [SubAgentPartialResponse],
@@ -296,7 +297,11 @@ extension TerminalChatRenderCoordinator {
         // the cursor moved back up.
         if let reusableBlock {
             moveCursorAboveBottomOverlayGap(reusableBlock.cursorGapRows)
-            if clearOwnedRows(reusableBlock.rows, expectedAnchor: reusableBlock.screenAnchor) {
+            if clearOwnedRows(
+                reusableBlock.rows,
+                columns: reusableBlock.columnWidth,
+                expectedAnchor: reusableBlock.screenAnchor
+            ) {
                 restoreCursorState(reusableBlock.cursorStateBeforeRender, for: .standardError)
             }
         }

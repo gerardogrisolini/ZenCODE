@@ -10,14 +10,22 @@ import Foundation
 extension TerminalChatRenderCoordinator {
     /// Removes only the rows occupied by a block this coordinator owns before
     /// redrawing it. `CSI J` would erase from the transcript into the reserved
-    /// input panel.
+    /// input panel. `columns` is the width the rows were counted for.
     @discardableResult
-    func clearOwnedRows(_ rowCount: Int, expectedAnchor: TerminalPrimaryScreen.Anchor? = nil) -> Bool {
+    func clearOwnedRows(
+        _ rowCount: Int,
+        columns: Int,
+        expectedAnchor: TerminalPrimaryScreen.Anchor? = nil
+    ) -> Bool {
         let count = max(1, rowCount)
         if let screen = primaryScreen(for: .standardError) {
             flushPendingStreamingWrites()
             emittedWriteCount &+= 1
-            let removed = screen.removeOwnedTail(rows: count + ownedTailGapRows, expectedAnchor: expectedAnchor)
+            let removed = screen.removeOwnedTail(
+                rows: count + ownedTailGapRows,
+                columns: columns,
+                expectedAnchor: expectedAnchor
+            )
             ownedTailGapRows = 0
             return removed
         }

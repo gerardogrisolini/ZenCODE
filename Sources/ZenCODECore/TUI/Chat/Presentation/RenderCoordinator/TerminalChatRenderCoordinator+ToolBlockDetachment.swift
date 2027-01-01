@@ -137,7 +137,11 @@ extension TerminalChatRenderCoordinator {
               block.rows <= maximumReplaceableRows else {
             return .unreachable
         }
-        guard clearOwnedRows(block.rows, expectedAnchor: block.screenAnchor) else { return .notCleared }
+        guard clearOwnedRows(
+            block.rows,
+            columns: block.columnWidth,
+            expectedAnchor: block.screenAnchor
+        ) else { return .notCleared }
         restoreCursorState(block.cursorStateBeforeRender, for: .standardError)
         return .erased
     }

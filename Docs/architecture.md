@@ -4390,7 +4390,14 @@ During interactive chat, `TerminalPrimaryScreen` owns only the reserved tail
 (prompt/status plus a dedicated modal area), not a replayable transcript.
 `TerminalOutputSynchronization` serializes native transcript appends, owned-tail
 receipts and surface commits. A receipt is returned inside its write transaction;
-subsequent diagnostics or physical resize generations invalidate removal rights.
+later output or removals, the append-only fallback and a change of columns
+invalidate its removal rights. A resize that keeps the columns does not: the
+terminal does not reflow the text, so after a successful CPR the owned rows are
+still the ones just above the insertion row. While such a resize is pending,
+output and removals wait in one ordered queue and receipts stay valid; a queued
+removal is skipped, and the text after it appended below, when the columns it
+was counted for, the reachable rows or a line boundary no longer match. The
+fallback and stop write only the queued text.
 An append scrolls inside the margins and cannot touch the tail, so it writes the
 footer and the modal again only when they differ from what the screen last drew
 (`shownSurfaces`); every other commit always draws them. The status spinner

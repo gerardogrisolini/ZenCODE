@@ -48,7 +48,12 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     struct Anchor: Equatable, Sendable {
         var screenID: UUID
         var revision: UInt64
-        var resizeGeneration: UInt64
+    }
+    /// Output held until the tail can be drawn again, run in order.
+    enum QueuedOperation {
+        case text(String)
+        /// Rows of the owned tail, counted by the caller for `columns` columns.
+        case removal(rows: Int, columns: Int)
     }
     private static let registered = Mutex<TerminalPrimaryScreen?>(nil)
     static var active: TerminalPrimaryScreen? { registered.withLock { $0 } }
@@ -67,7 +72,9 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     var modalsRevision: UInt64 = 0
     /// Last `modalSequence()` output with the inputs it was drawn from.
     var modalMemo: (key: ModalKey, sequence: String)?
-    private var revision: UInt64 = 0
+    /// Advances whenever the owned tail stops being what an earlier receipt
+    /// described: new output, a removal, append-only, or reflowed text.
+    var revision: UInt64 = 0
     var installed = false
     var standalone = false
     var cursorRow = 1
@@ -76,7 +83,7 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     /// Physical generation of the latest committed footer/geometry.
     var committedGeneration: UInt64
     var queryGeneration: UInt64?
-    var queuedOutput: [String] = []
+    var queuedOutput: [QueuedOperation] = []
     var disabled = false
     private var lastAppendOnlyInput: String?
     private var draft: (text: String, cursor: Int)?
@@ -100,15 +107,19 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     var chromeTop: Int { max(2, min(geometry.rows, geometry.rows - reservedRows + 1)) }
     private var height: Int { chromeTop - 1 }
     var isAppendOnly: Bool { TerminalOutputSynchronization.withTransaction { disabled } }
-    var anchor: Anchor { TerminalOutputSynchronization.withTransaction {
-        Anchor(screenID: id, revision: revision, resizeGeneration: resizeGeneration())
+    /// The receipt for the owned tail as it is now; `nil` while there is none.
+    /// A pending resize keeps it: only a change of columns reflows the rows
+    /// above the tail, and ``commitFooter(geometry:reservedRows:sequence:rebuild:)``
+    /// records that in ``revision``.
+    var validReceipt: Anchor? { TerminalOutputSynchronization.withTransaction {
+        guard installed, !disabled, !isAlternateScreenActive else { return nil }
+        return Anchor(screenID: id, revision: revision)
     } }
-    var validReceipt: Anchor? { usableAnchor }
-    private var usableAnchor: Anchor? { TerminalOutputSynchronization.withTransaction {
-        guard installed, !disabled, !isAlternateScreenActive, queryGeneration == nil,
-              seenResize == resizeGeneration() else { return nil }
-        return anchor
-    } }
+    /// A resize still waits for its cursor report, or for the commit that
+    /// requests one.
+    private var isResizePending: Bool {
+        queryGeneration != nil || seenResize != resizeGeneration()
+    }
 
     convenience init(output: @escaping @Sendable (String) -> Void) {
         self.init(reports: .shared, output: output)
@@ -191,7 +202,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             if seenResize != resizeGeneration(), !isAlternateScreenActive { reports.suspendInput() }
             // A query in flight is superseded, not failed: completeAnchor
             // discards its reply and then queries the committed geometry once.
-            revision &+= 1
         }
     }
 
@@ -202,6 +212,8 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             // flight. That query writes nothing until its reply is consumed.
             let oldTop = chromeTop
             let changedGeometry = self.geometry != geometry
+            // The terminal reflows the text above the tail for new columns.
+            if self.geometry.columns != geometry.columns { revision &+= 1 }
             self.geometry = geometry
             footerRows = min(max(0, reservedRows), max(0, geometry.rows - 2))
             footer = sequence.replacingOccurrences(of: "\u{1B}7", with: "")
@@ -242,7 +254,6 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         guard !disabled, queryGeneration == nil else { return }
         let generation = resizeGeneration()
         queryGeneration = generation
-        revision &+= 1
         // request only arms the demultiplexer. It never reads or acquires the
         // raw-input lock, and this transaction is NOT held while waiting.
         guard reports.request(completion: { [weak self] result in
@@ -301,9 +312,7 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
             queryGeneration = nil
             reports.resumeInput()
             relocateChrome(from: position.row, afterResize: true)
-            let pending = queuedOutput
-            queuedOutput.removeAll(keepingCapacity: true)
-            for text in pending { append(text) }
+            flushQueuedOutput()
             enterAlternateScreenIfReady()
         }
     }
@@ -324,13 +333,12 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
                 + String(repeating: "\r\n", count: amount)
             cursorRow = max(1, cursorRow - amount)
         }
+        // With unchanged columns the owned rows stay the ones just above
+        // `cursorRow`, so receipts stay valid, also after a resize: growing the
+        // chrome scrolls the transcript by the same rows `cursorRow` moves, and
+        // shrinking it moves neither. New columns reflow the text, and
+        // `commitFooter` has invalidated the receipts for them.
         output(sequence + margins + surfaces() + park())
-        // Without a resize the owned tail keeps its geometry: growing the chrome
-        // scrolls the transcript by the same rows `cursorRow` moves, and shrinking
-        // it moves neither. The owned rows stay the ones just above `cursorRow`,
-        // so receipts stay valid. After a resize the terminal reflowed the text
-        // and they no longer are.
-        if afterResize { revision &+= 1 }
     }
 
     /// The receipt is captured INSIDE the write transaction. A later diagnostic
@@ -338,57 +346,87 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     @discardableResult
     func append(_ text: String) -> Anchor? {
         TerminalOutputSynchronization.withTransaction {
-            guard !text.isEmpty else { return usableAnchor }
+            guard !text.isEmpty else { return validReceipt }
             revision &+= 1
-            if disabled { output(text); return nil }
-            if isAlternateScreenActive {
-                // Held behind the full-screen modal, written when it ends.
-                queuedOutput.append(text)
-                return nil
-            }
-            if queryGeneration != nil || seenResize != resizeGeneration() {
-                reports.suspendInput()
-                queuedOutput.append(text)
-                return nil
-            }
-            var sequence = "\u{1B}[?25l" + insertion() + stream.rendition
-            for token in stream.tokens(text) {
-                switch token {
-                case let .rendition(value):
-                    stream.setRendition(value); sequence += value
-                case .newline:
-                    sequence += "\r\n"
-                    cursorRow = min(height, cursorRow + 1)
-                    stream.newline()
-                case .carriageReturn:
-                    sequence += "\r"; stream.carriageReturn(columns: geometry.columns)
-                case .eraseToEndOfLine:
-                    // Forwarded only when it can paint the right edge without
-                    // erasing owned cells: under an active rendition (with the
-                    // default one it is a no-op on rows allocated blank), with
-                    // the cursor at the end of the unfinished paragraph, and
-                    // not in the delayed-wrap column, where the cursor still
-                    // sits on the last cell. It does not move the cursor.
-                    if !stream.rendition.isEmpty,
-                       stream.index == stream.glyphs.count,
-                       stream.position(columns: geometry.columns).column <= geometry.columns {
-                        sequence += "\u{1B}[K"
-                    }
-                case .tab:
-                    let count = 8 - (stream.position(columns: geometry.columns).column - 1) % 8
-                    for _ in 0..<count { appendGlyph(" ", sequence: &sequence) }
-                case let .glyph(value): appendGlyph(value, sequence: &sequence)
-                }
-            }
-            // The text scrolls inside the margins and cannot touch the tail,
-            // so it is written again only when it changed. Without it the
-            // reset below and the autowrap its last write left on still hold.
-            let shown = shownSurfaces
-            var tail = surfaces()
-            if let shown, Self.sameBytes(shown, tail) { tail = "" }
-            output(sequence + TerminalStyle.reset + "\u{1B}]8;;\u{1B}\\" + tail + park())
-            return usableAnchor
+            perform(.text(text))
+            return validReceipt
         }
+    }
+
+    /// Runs `operation`, or holds it in order while the tail cannot be drawn.
+    /// It never advances ``revision``: a receipt given for held output stays
+    /// valid once that output runs.
+    private func perform(_ operation: QueuedOperation) {
+        if disabled {
+            if case let .text(text) = operation { output(text) }
+            return
+        }
+        if isAlternateScreenActive {
+            // Held behind the full-screen modal, run when it ends.
+            queuedOutput.append(operation)
+            return
+        }
+        if isResizePending {
+            reports.suspendInput()
+            queuedOutput.append(operation)
+            return
+        }
+        switch operation {
+        case let .text(text):
+            write(text)
+        case let .removal(rows, columns):
+            // Skipped when the rows are no longer where the caller counted
+            // them: the text that follows goes below them.
+            guard columns == geometry.columns, canErase(rows: rows) else { return }
+            erase(rows: rows)
+        }
+    }
+
+    /// Runs the held operations. Another resize meanwhile holds the remaining
+    /// ones again, in the same order.
+    func flushQueuedOutput() {
+        let pending = queuedOutput
+        queuedOutput.removeAll(keepingCapacity: true)
+        for operation in pending { perform(operation) }
+    }
+
+    private func write(_ text: String) {
+        var sequence = "\u{1B}[?25l" + insertion() + stream.rendition
+        for token in stream.tokens(text) {
+            switch token {
+            case let .rendition(value):
+                stream.setRendition(value); sequence += value
+            case .newline:
+                sequence += "\r\n"
+                cursorRow = min(height, cursorRow + 1)
+                stream.newline()
+            case .carriageReturn:
+                sequence += "\r"; stream.carriageReturn(columns: geometry.columns)
+            case .eraseToEndOfLine:
+                // Forwarded only when it can paint the right edge without
+                // erasing owned cells: under an active rendition (with the
+                // default one it is a no-op on rows allocated blank), with
+                // the cursor at the end of the unfinished paragraph, and
+                // not in the delayed-wrap column, where the cursor still
+                // sits on the last cell. It does not move the cursor.
+                if !stream.rendition.isEmpty,
+                   stream.index == stream.glyphs.count,
+                   stream.position(columns: geometry.columns).column <= geometry.columns {
+                    sequence += "\u{1B}[K"
+                }
+            case .tab:
+                let count = 8 - (stream.position(columns: geometry.columns).column - 1) % 8
+                for _ in 0..<count { appendGlyph(" ", sequence: &sequence) }
+            case let .glyph(value): appendGlyph(value, sequence: &sequence)
+            }
+        }
+        // The text scrolls inside the margins and cannot touch the tail,
+        // so it is written again only when it changed. Without it the
+        // reset below and the autowrap its last write left on still hold.
+        let shown = shownSurfaces
+        var tail = surfaces()
+        if let shown, Self.sameBytes(shown, tail) { tail = "" }
+        output(sequence + TerminalStyle.reset + "\u{1B}]8;;\u{1B}\\" + tail + park())
     }
 
     private func appendGlyph(_ text: String, sequence: inout String) {
@@ -417,16 +455,31 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         return cup(cursorRow, p.column)
     }
 
+    /// Removes the `rows` owned rows above the cursor, which the caller counted
+    /// for `columns` columns. With a resize pending the removal is held in order
+    /// with the transcript output, and checked again when it runs.
     @discardableResult
-    func removeOwnedTail(rows: Int, expectedAnchor: Anchor? = nil) -> Bool {
+    func removeOwnedTail(rows: Int, columns: Int, expectedAnchor: Anchor? = nil) -> Bool {
         TerminalOutputSynchronization.withTransaction {
-            guard !disabled, let expectedAnchor, expectedAnchor == usableAnchor,
-                  rows > 0, rows < cursorRow, stream.glyphs.isEmpty else { return false }
-            cursorRow -= rows
+            guard let expectedAnchor, expectedAnchor == validReceipt, rows > 0 else { return false }
+            if isResizePending {
+                perform(.removal(rows: rows, columns: columns))
+            } else {
+                guard canErase(rows: rows) else { return false }
+                erase(rows: rows)
+            }
             revision &+= 1
-            output(cup(cursorRow) + "\u{1B}[0J" + surfaces() + park())
             return true
         }
+    }
+
+    /// Only whole rows below the first cursor-reachable one, with no unfinished
+    /// paragraph, can be erased.
+    private func canErase(rows: Int) -> Bool { rows < cursorRow && stream.glyphs.isEmpty }
+
+    private func erase(rows: Int) {
+        cursorRow -= rows
+        output(cup(cursorRow) + "\u{1B}[0J" + surfaces() + park())
     }
 
     /// Fail closed for all menu/consent consumers. Leave unknown reflowed bytes
@@ -472,10 +525,11 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
     private var appendOnlyStart: String {
         TerminalSignalRestoration.screenModesReset + TerminalSignalRestoration.bottomFreshLine
     }
+    /// Leaving the owned layout writes the held text only: nothing is removed.
     private func drainQueuedOutput() {
         let pending = queuedOutput
         queuedOutput.removeAll(keepingCapacity: true)
-        pending.forEach(output)
+        for case let .text(text) in pending { output(text) }
     }
 
     func stop() {
@@ -516,7 +570,7 @@ final class TerminalPrimaryScreen: @unchecked Sendable {
         return cup(chromeTop) + "\u{1B}[?25l"
     }
     /// The footer and modal bytes, recorded as those on screen: every caller
-    /// writes them, but ``append(_:)`` when they are there already.
+    /// writes them, but ``write(_:)`` when they are there already.
     func surfaces() -> String {
         let sequence = "\u{1B}[?7l" + footer + modalSequence() + "\u{1B}[0m\u{1B}[?7h"
         shownSurfaces = sequence
