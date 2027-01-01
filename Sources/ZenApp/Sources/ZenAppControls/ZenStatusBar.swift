@@ -77,11 +77,11 @@ public struct ZenStatusBarState: Equatable, Sendable {
 /// the terminal's input panel. The caller places it (the composer aligns its
 /// footer with the field's text), so it has no padding of its own.
 ///
-/// The leading side lists the terminal UI's fragments joined by `" · "`
-/// (formatted by ``ZenStatusFormatting``): a red dot in full access, the
-/// app's voice indicator while voice mode is on (`mic.fill` listening,
-/// `mic.slash` paused, `waveform` reading aloud, with its tooltip, which says
-/// when live voice follows another session), a
+/// The leading side lists the terminal UI's fragments joined by a dot with two
+/// spaces on each side (formatted by ``ZenStatusFormatting``): a red dot in
+/// full access, the app's voice indicator while voice mode is on (`mic.fill`
+/// listening, `mic.slash` paused, `waveform` reading aloud, with its tooltip,
+/// which says when live voice follows another session), a
 /// spinner while generating, the agent's name, model and thinking, the
 /// context window with a small gauge, the live elapsed time (refreshed every
 /// second) or the last response duration, token counts, subscription usage,
@@ -164,7 +164,7 @@ public struct ZenStatusBar: View {
     private func styledText(_ runs: [ZenStatusRun]) -> Text {
         var text = AttributedString()
         for run in runs {
-            var part = AttributedString(run.text)
+            var part = AttributedString(ZenStatusFormatting.spaced(run.text))
             part.foregroundColor = color(for: run.style)
             text.append(part)
         }

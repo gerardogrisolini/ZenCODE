@@ -39,6 +39,7 @@ struct ZenWindowScene: View {
         .frame(minWidth: 720, minHeight: 480)
         // The text of a view that sets no font of its own.
         .font(ZenFonts.text)
+        .tracking(ZenFonts.tracking)
         .environment(\.zenMarkdownRenderer, .zenMarkdownView)
         .environment(\.zenCodeHighlighter, .zenSyntaxHighlighter)
         .onAppear {

@@ -298,6 +298,8 @@ bar too. The faces are in the app, with their license (SIL Open Font License
 1.1, in `OFL.txt` beside them). Nothing is monospaced, so code and output in
 columns, such as an ASCII table in a code block, do not line up as in a terminal.
 When the faces cannot be used the app has the system font, in the same sizes.
+Nunito has 0.3 points more between its characters (`ZenFonts.tracking`), except
+in the text fields, the one of the composer included: they ignore it.
 
 The conversation has one text size, 14 points, for everything: prompts, answers,
 Markdown headings, code, tool calls, cards, labels, counters, the
@@ -1195,8 +1197,9 @@ application.
 
 The status bar is the last line of the composer, under a separator that runs
 from edge to edge, as in the terminal's input panel. It has the fragments of
-the terminal status bar, in its order and separated by ` · `, with the voice
-indicator after the first one, drawn with an SF Symbol for each state:
+the terminal status bar, in its order and separated by the same dot with one
+more space on each side, with the voice indicator after the first one, drawn
+with an SF Symbol for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));

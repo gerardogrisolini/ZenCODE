@@ -38,6 +38,12 @@ public enum ZenFonts {
     /// SwiftUI lays it out: 19 in Nunito, 17 in the system font.
     public static let lineHeight: CGFloat = ZenNunito.isAvailable ? 19 : 17
 
+    /// The space added after each character, in points, since Nunito is tight:
+    /// none in the system font. Each window sets it once, at its root, and every
+    /// text in it follows, in its sheets and popovers too; only a text field
+    /// ignores it, so what is typed keeps the spacing of the font.
+    public static let tracking: CGFloat = ZenNunito.isAvailable ? 0.3 : 0
+
     /// The text outside the transcript and the composer.
     public static let text: Font = font(.regular, size: size)
     /// The transcript, with its code, diffs, and tool output, and the composer.

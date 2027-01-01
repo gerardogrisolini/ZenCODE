@@ -37,6 +37,7 @@ struct ZenWorktreeClosureWindow: View {
                 ZenWorktreeClosureUnrequestedView(launcher: launcher)
             }
         }
+        .tracking(ZenFonts.tracking)
         .background {
             ZenWindowAccessor { [closeObserver, launcher] window in
                 closeObserver.attach(to: window) {
