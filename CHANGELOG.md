@@ -46,6 +46,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   Nothing is monospaced any more, so code and output in columns no longer line up
   as in a terminal; the line numbers and the markers of a diff still do. What
   macOS draws, such as the menus and the alerts, keeps its own font.
+- **macOS app:** the text is about two points larger everywhere: 14 points in the
+  conversation, the composer, and the sidebars, 13 in the reasoning, the details
+  of a tool call, and the secondary lines, 12 in the status bar and the key hint.
+  What macOS draws keeps its own size.
 
 ## [13.0.0] - 2026-12-31
 

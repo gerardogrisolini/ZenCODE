@@ -31,12 +31,12 @@ import SwiftUI
 /// text in their label sets ``button`` itself.
 public enum ZenFonts {
     /// The size of the text, in points.
-    public static let size: CGFloat = 12
+    public static let size: CGFloat = 14
     /// The size of ``small``, in points.
-    public static let smallSize: CGFloat = 11
+    public static let smallSize: CGFloat = 13
     /// The height of a line of ``text`` and of ``transcript``, in points, as
-    /// SwiftUI lays it out: 16 in Nunito, 15 in the system font.
-    public static let lineHeight: CGFloat = ZenNunito.isAvailable ? 16 : 15
+    /// SwiftUI lays it out: 19 in Nunito, 17 in the system font.
+    public static let lineHeight: CGFloat = ZenNunito.isAvailable ? 19 : 17
 
     /// The text outside the transcript and the composer.
     public static let text: Font = font(.regular, size: size)
@@ -45,20 +45,20 @@ public enum ZenFonts {
     /// The text of the reasoning and the target and the details of a tool call,
     /// one point under ``transcript``; the `Thinking` title and the name of the
     /// tool keep ``transcript``, in bold.
-    public static let detail: Font = font(.regular, size: 11)
+    public static let detail: Font = font(.regular, size: 13)
     /// The status bar and the composer's key hint: smaller.
-    public static let status: Font = font(.regular, size: 10)
+    public static let status: Font = font(.regular, size: 12)
     /// Secondary lines outside the conversation.
     public static let small: Font = font(.regular, size: smallSize)
     /// The title of a dialog or a popover.
-    public static let title: Font = font(.semibold, size: 15)
+    public static let title: Font = font(.semibold, size: 17)
     /// The small glyphs of the controls: chevrons, close marks, check marks.
-    public static let glyph: Font = font(.bold, size: 10)
-    /// The label of a glass button of the regular or large control size, in the
-    /// size macOS gives it.
-    public static let button: Font = font(.regular, size: 13)
+    public static let glyph: Font = font(.bold, size: 12)
+    /// The label of a glass button of the regular or large control size, two
+    /// points over the size macOS gives it.
+    public static let button: Font = font(.regular, size: 15)
     /// The name of the app in the welcome view.
-    public static let welcome: Font = font(.bold, size: 55)
+    public static let welcome: Font = font(.bold, size: 57)
 
     /// Nunito in `face`, or without it the system font of the same size and
     /// weight.

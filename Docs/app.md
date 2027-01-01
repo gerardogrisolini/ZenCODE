@@ -299,8 +299,7 @@ bar too. The faces are in the app, with their license (SIL Open Font License
 columns, such as an ASCII table in a code block, do not line up as in a terminal.
 When the faces cannot be used the app has the system font, in the same sizes.
 
-The conversation has one text size, 12 points, the default of Terminal, for
-everything: prompts, answers,
+The conversation has one text size, 14 points, for everything: prompts, answers,
 Markdown headings, code, tool calls, cards, labels, counters, the
 chat reader, and the composer. Only the text of the model's reasoning, the
 target of a tool call (its command or file), and its details are one size
@@ -310,17 +309,17 @@ The transcript has one font (`ZenFonts.transcript`), and so have the transcript
 of a sub-agent, the cards of the tasks and artifacts sidebars, the turn headers
 of the latter, and the composer with its queued prompts and the names it
 suggests.
-The text of the reasoning and the target and details of a tool call are at 11
+The text of the reasoning and the target and details of a tool call are at 13
 points (`ZenFonts.detail`), beside and under a `Thinking` title and a tool name
 that are bold and in the size of the rest, so the closed lines of the two look
 alike. The line numbers and the markers of a diff are as wide as each other, so
 its code starts in one column.
 On a dark background the primary text is a light gray, as in a terminal profile,
 not pure white. The [status bar](#status-bar) and the composer's key hint above
-it are at 10 points (`ZenFonts.status`). The chat reader, the rest of the
+it are at 12 points (`ZenFonts.status`). The chat reader, the rest of the
 sidebars, the choice popovers, and the dialogs have the same size
-(`ZenFonts.text`), with 11 points for the secondary lines outside the
-conversation (`ZenFonts.small`), 13 for the text of their glass buttons
+(`ZenFonts.text`), with 13 points for the secondary lines outside the
+conversation (`ZenFonts.small`), 15 for the text of their glass buttons
 (`ZenFonts.button`), and larger titles. The only smaller characters are the
 reasoning, the target and details of a tool call, the status bar, the key hint,
 the number on a toolbar badge, and the glyphs of the small controls. The fonts
