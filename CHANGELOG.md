@@ -10,109 +10,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
-### Breaking
-
-- **The sandbox of `local.exec` now takes the place of the consent.** Before,
-  every command ran in the sandbox, after the usual consent. Now:
-  - a command that you did not approve runs in the sandbox without asking, and
-    can change or delete anything in the workspace. This holds also with nobody
-    to answer, as in `zen -p` and scheduled prompts, where it was refused, and in
-    ACP editors, which get no request for it;
-  - **a command that you approved runs outside the sandbox**, as does every
-    command in Full access. This holds for the **Always** approvals that you
-    already saved: check them in `permissions.json` before you update;
-  - a command in the sandbox has no network, so `git fetch` or `npm install`
-    fail there until they run outside of it.
-
-  To keep a consent request for every command that is not approved, without the
-  sandbox, set `"commandSandboxEnabled": false` in `settings.json`. See "Command
-  Sandbox" in `Docs/zen.md`.
-- **Integrators: a program that uses `local.exec` has the sandbox only if it
-  calls `CommandSandboxHelper.runIfRequested()` first in its `main`.** Without
-  the call there is no error: the authorization handler is asked as for any
-  tool, and an approved command runs unconfined; a `DirectToolExecutor` without
-  a handler runs every command unconfined. On macOS such a program, which needed
-  no call, loses the sandbox; on Linux, where only `zen` could run commands,
-  they now run. With the sandbox, an approval of your handler, also an automatic
-  one, runs the command outside of it.
-  `DirectExecJobRuntime.startBackgroundJob` no longer confines its job:
-  authorize it before you call it. See "Command Sandbox" in `Docs/embedding.md`.
-
-### Added
-
-- `local.exec` takes `unsandboxed: true`, with which the model asks to run a
-  command outside the sandbox. When a command fails in the sandbox, its output
-  tells the model so.
-- The `commandSandboxEnabled` key of `settings.json` turns the sandbox off.
-- **Integrators:** `CommandSandboxHelper`, which also gives the sandbox to a
-  program other than `zen` on Linux; `AgentToolPreapprovalCheck` and
-  `AgentToolAuthorizationContext.preapprovalCheck`, with which the executor asks
-  whether a command is already approved; and
-  `AgentSettingsManifest.commandSandboxEnabled`.
-
-### Changed
-
-- Where the sandbox cannot be used, `local.exec` now asks for consent for a
-  command that is not approved, and runs it without the sandbox. Before, it ran
-  nothing on Linux, and inside another sandbox of macOS every command ended with
-  exit status 71. The diagnostic log, when on, says why.
-- The sandbox on Linux also needs unprivileged user and network namespaces, and
-  an arm64 or x86_64 processor. In it, other users and groups appear as `nobody`
-  and `nogroup`, `ping` does not work, programs that create their own user
-  namespace fail, and `io_uring` is refused.
-- On macOS the commands of `local.exec` no longer go through `sandbox-exec`: the
-  program starts itself again, enters the Seatbelt sandbox, and becomes the
-  command, as `zen` already did on Linux with Landlock. The internal entry for
-  this is now `--sandboxed-command`, on both systems.
-- On macOS, a command in the sandbox can no longer change, move, or delete the
-  program that runs it (`zen` or the app) and its libraries that are not of the
-  system, nor move or delete a folder on the way to them. So a `swift build`
-  there cannot build a running `zen` again in `.build`: run it outside the
-  sandbox, or use the `swift.build` tool or a terminal. If an update moved the
-  running program, there is no sandbox until ZenCODE restarts.
-
-### Fixed
-
-- A tool still running when the height of the terminal window changes, for
-  example because `sessions.open` opens a tab and the tab bar appears, is no
-  longer shown twice.
-- A link that a command of `local.exec` puts in the place of a cache or temporary
-  folder is no longer followed by the sandbox of a later session: where these
-  folders lead is now worked out once per process, at its first command.
-- Live models are now told to call a tool in the same turn in which they say what
-  they are about to do. Before, they could announce an action, end the turn, and
-  do it only when asked again.
-
-## [13.1.0] - 2027-01-01
-
-### Added
-
-- `/stats bindings` says whether the capability of each model binding is too high
-  or too low, from the sub-agent results the coordinator accepted or rejected
-  when closing them with `agent.close`, with or without a task. The judgments are
-  recorded only while **Usage statistics** is on, in the monthly files, with no
-  task text; no binding is changed for you.
-
-### Changed
-
-- The status bar, in the terminal and in the macOS app, shows the context window
-  with a space around the slash: `0.0k / 1.0m`.
-- In the macOS app, the line numbers of code and diffs are two points smaller
-  than the code beside them.
-- In the macOS app, the status bar is one point larger: 13 points.
-- In the macOS app, the dots that separate pieces of information have one more
-  space on each side: in the status bar, the composer's key hint, the chat
-  reader, the sidebars, the cards, the headers of code blocks, the choice
-  popovers, and the consent sheet.
-- In the macOS app, the characters are a little further apart, except in the text
-  you type.
-
-### Fixed
-
-- A sub-agent whose task graph is no longer the current one now concludes its
-  task attempt when it finishes, fails, is cancelled, or is closed with
-  `agent.close`. Before, those steps failed and left the attempt active.
-
 ## [13.0.0] - 2027-01-01
 
 ### Breaking
@@ -128,33 +25,54 @@ Release tags follow the strict `vX.Y.Z` contract described in
   tool call while the model writes it are gone too, since only DS4 fed them.
   **Embedders:** the public Swift APIs that served DS4 and these two features are
   removed.
-- **The commands of `local.exec` run in a sandbox of the operating system, in the
-  foreground and in the background.** It applies in every mode, full access
-  included, and nothing turns it off. Approvals do not change. A command can read
-  what your user can read and use the network, but writes only in the session's
-  workspace, the Git directory it uses, the temporary directories, and the caches
-  of the build tools. Before you update:
-  - commands that write elsewhere, such as `brew install`, `npm install -g`, and
-    `git config --global`, fail: run them in your terminal;
-  - on macOS, `swift build`, `test`, `run`, and `package` need
-    `--disable-sandbox`, `xcodebuild` needs more options, and `open`, `sudo`,
-    `ps`, `crontab`, and AppleScript that controls other apps do not work.
-    SwiftPM ignores the mirrors and registries of your user configuration there;
-  - on Linux, `local.exec` needs Linux 6.2 or later with Landlock enabled, and
-    runs nothing without it.
+- **A command of `local.exec` that you did not approve now runs in a sandbox of
+  the operating system, without asking you.** Before, it asked for your consent.
+  The same holds for its background jobs.
+  - In the sandbox a command reads what your user can read and has no network. It
+    writes only in the session's workspace, the Git directory it uses, the
+    temporary directories, and the caches of the build tools. So **it can change
+    or delete anything in the workspace with nobody asked.**
+  - This holds also with nobody to answer, as in `zen -p` and scheduled prompts,
+    where such a command was refused, and in ACP editors, which get no request for
+    it.
+  - A command that you approved, also with an **Always** that you saved in an
+    earlier version, and every command in Full access run outside the sandbox, as
+    before.
+  - What needs the network, such as `git fetch` and `npm install`, or writes
+    elsewhere, such as `brew install`, fails in the sandbox, and so do
+    `swift build` and `xcodebuild` on macOS. The model can then ask you to run the
+    command outside of it.
+  - Where the sandbox cannot be used, a command that is not approved asks for
+    your consent, as before. Linux needs version 6.2 or later with Landlock
+    enabled, unprivileged user and network namespaces, and an arm64 or x86_64
+    processor; on macOS `zen` must not run already in another sandbox.
 
-  Feature tools, local MCP servers, and `zen` or the app itself stay outside the
-  sandbox, and it is not a boundary against a hostile command. See "Command
-  Sandbox" in `Docs/zen.md` for the writable paths and the limits.
-- **Integrators:** on Linux, a program other than `zen` that uses
-  `ZenCODERuntime`, also through `ZenCODECore`, can no longer run `local.exec`
-  or its background jobs. They fail with "This program cannot start sandboxed
-  commands.", because the helper entry point of the sandbox is not public. On
-  macOS they work, in the sandbox, `DirectExecJobRuntime.startBackgroundJob`
-  included. See "Command Sandbox" in `Docs/embedding.md`.
+  To keep the consent request for every command that is not approved, without the
+  sandbox, set `"commandSandboxEnabled": false` in `settings.json`. Feature tools,
+  local MCP servers, and `zen` or the app itself stay outside the sandbox, and it
+  is not a boundary against a hostile command. See "Command Sandbox" in
+  `Docs/zen.md` for the writable paths and the limits.
 
 ### Added
 
+- `local.exec` takes `unsandboxed: true`, with which the model asks to run a
+  command outside the sandbox. When a command fails in the sandbox, its output
+  tells the model so.
+- **Embedders:** `CommandSandboxHelper`. A program that uses `local.exec` has the
+  sandbox only if it calls `CommandSandboxHelper.runIfRequested()` first in its
+  `main`; without the call nothing changes. With the sandbox, the authorization
+  handler is first asked whether a command is already approved
+  (`AgentToolAuthorizationContext.preapprovalCheck`, an
+  `AgentToolPreapprovalCheck`), and an approval of a handler that does not answer
+  this check, also an automatic one, runs the command outside the sandbox.
+  `AgentSettingsManifest.commandSandboxEnabled` is the setting, and
+  `DirectExecJobRuntime.startBackgroundJob` never confines its job. See "Command
+  Sandbox" in `Docs/embedding.md`.
+- `/stats bindings` says whether the capability of each model binding is too high
+  or too low, from the sub-agent results the coordinator accepted or rejected
+  when closing them with `agent.close`, with or without a task. The judgments are
+  recorded only while **Usage statistics** is on, in the monthly files, with no
+  task text; no binding is changed for you.
 - API keys and sign-ins are no longer saved in plain text in `settings.json`
   where the system can keep them: in the login keychain on macOS, and in
   `settings.json.secrets`, encrypted with `systemd-creds --user`, on Linux and
@@ -352,7 +270,8 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **macOS app:** the app is all in Nunito instead of the system fonts: the
   conversation with its code, diffs, and tool output, the composer, the status
   bar, the sidebars, the popovers, and the dialogs. The fonts are included in the
-  app, with their license (SIL Open Font License 1.1).
+  app, with their license (SIL Open Font License 1.1). The characters are a
+  little further apart than the font has them, except in the text you type.
   Nothing is monospaced any more, so code and output in columns no longer line up
   as in a terminal; the line numbers and the markers of a diff still do. What
   macOS draws, such as the menus and the alerts, keeps its own font.
@@ -361,8 +280,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
   and the composer. The text of the reasoning, the command or file of a tool
   call, and its details have 13; the `Thinking` title and the name of the tool do
   not, and both are bold. The sidebars, the popovers, and the dialogs use the
-  same size, with 13 points for their secondary lines. The status bar and the
-  composer's key hint above it have 12. What macOS draws keeps its own size.
+  same size, with 13 points for their secondary lines. The status bar has 13, and
+  the composer's key hint above it 12. The line numbers of code and diffs are two
+  points smaller than the code beside them. What macOS draws keeps its own size.
+- **macOS app:** the dots that separate pieces of information have one more space
+  on each side: in the status bar, the composer's key hint, the chat reader, the
+  sidebars, the cards, the headers of code blocks, the choice popovers, and the
+  consent sheet.
+- The status bar, in the terminal and in the macOS app, shows the context window
+  with a space around the slash: `0.0k / 1.0m`.
 - **macOS app:** on a dark background the primary text is a light gray, as in the
   terminal, no longer pure white.
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
@@ -434,6 +360,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Terminal: a tool still running when the height of the window changes, for
+  example because a tab bar appears, is no longer shown twice.
+- A sub-agent whose task graph is no longer the current one now concludes its
+  task attempt when it finishes, fails, is cancelled, or is closed with
+  `agent.close`. Before, those steps failed and left the attempt active.
 - Terminal: the `Artifacts` badge of the composer shows the whole number past
   99. It read `99+`.
 - Terminal: in the `/subagent` and `/artifacts` details, tables and code blocks use
@@ -459,6 +390,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
   provider keeps the conversation. The same holds for a prompt stopped while a
   tool runs, and for one that fails because a voice answer is still running.
 - **Live voice:** the first typed prompt of a session no longer stops live voice.
+- Live models are now told to call a tool in the same turn in which they say what
+  they are about to do. Before, they could announce an action, end the turn, and
+  do it only when asked again.
 - **Live voice:** `/tools` no longer switches live voice off, in the terminal and
   in the macOS app, so you no longer need `/voice on` after it. The live session
   takes the new tools, and only its connection to the provider opens again.
@@ -10345,8 +10279,7 @@ First stable release.
 - Removed local inference in favor of remote providers.
 - Removed the dedicated Xcode agent profile.
 
-[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v13.1.0...HEAD
-[13.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v13.0.0...v13.1.0
+[Unreleased]: https://github.com/gerardogrisolini/ZenCODE/compare/v13.0.0...HEAD
 [13.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.1.0...v13.0.0
 [12.1.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v12.0.0...v12.1.0
 [12.0.0]: https://github.com/gerardogrisolini/ZenCODE/compare/v11.1.0...v12.0.0
