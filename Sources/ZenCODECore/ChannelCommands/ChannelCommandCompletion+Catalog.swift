@@ -157,7 +157,8 @@ extension ChannelCommandCompletion {
             argument("today", "today"),
             argument("week", "today and the 6 days before"),
             argument("month", "the current calendar month"),
-            argument("all", "everything recorded")
+            argument("all", "everything recorded"),
+            argument("bindings", "capability advice for the model bindings")
         ],
         "/telegram": [
             argument("on", "start Telegram control"),

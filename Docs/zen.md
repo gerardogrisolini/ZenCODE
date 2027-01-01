@@ -1309,7 +1309,7 @@ answer is stored. Days are Gregorian, in the time zone of the system.
 
 **Files.** `usage/usage-YYYY-MM.jsonl` under the support directory (`~/.zencode/`
 or `ZENCODE_SUPPORT_DIRECTORY`), one append-only JSON Lines file per month,
-created with owner-only permissions. Each line is an increment, not a total:
+created with owner-only permissions. Each request line is an increment, not a total:
 `{"v":1,"day":…,"providerID":…,"provider":…,"model":…,"requests":…,
 "inputTokens":…,"cachedInputTokens":…,"outputTokens":…,"requestSeconds":…,
 "firstTokenSeconds":…,"generationSeconds":…}`. Readers sum the lines of a day,
@@ -1329,6 +1329,30 @@ recorded. When the rows span more than one day, a **Totals** table sums them per
 provider and model. It includes the turns just finished, runs while a prompt
 runs, and with the collection off still shows what was stored, with a hint to
 enable it. The first-token time is stored, not shown.
+
+**`/stats bindings`** says whether the capability of a model binding is too high
+or too low. While the collection is on, the coordinator is asked to judge each
+sub-agent on a binding when it closes it: `agent.close` with `accepted` (the
+result was used as it was) and `complexity` (the one the binding was chosen by),
+with or without a task, in or out of `/goal` and `/plan`. Each judgment adds one
+line to the month file:
+`{"accepted":…,"complexity":…,"day":…,"model":…,"profile":…}`, with no task text.
+Agents without a model binding or without a completed turn count for nothing, as
+does a close without `accepted`, which the coordinator omits for provider
+failures and cancellations. For each binding of `agents.json` with a capability
+K, the last 20 judgments of that profile and model give the advice:
+
+| Advice | When |
+| --- | --- |
+| `lower to K-1` | At least 5 judgments of complexity K or less, a quarter or more of them rejected |
+| `raise to K+1` | Otherwise, at least 5 judgments of complexity K or more, none rejected |
+| `keep` | Otherwise, at least 5 judgments in one of those two groups |
+| `not enough data (n/5)` | Fewer |
+
+The groups follow the judged complexity, not the capability the binding had
+then, so a raise that failed and was undone is not advised again while those
+rejections are among the last 20. Nothing is changed for you: edit the
+capability in `zen --setup`.
 
 ## Agent Profiles
 
@@ -1503,6 +1527,7 @@ Commands start with `/`:
 - `/changes` — show the tracked file change summary; after an undo, only the part of the last turn that was not reverted.
 - `/changes diff` — include patches.
 - `/stats [today|week|month|all]` — show the requests, tokens, and times of the optional [usage statistics](#usage-statistics) by date, provider, and model; the last 7 days without an argument. Available even while a prompt is running.
+- `/stats bindings` — say whether the capability of each model binding is too high or too low, from the sub-agent results the coordinator accepted or rejected (see [Usage Statistics](#usage-statistics)).
 - `/undo` — revert the tracked file changes of the last turn that changed files, the part not reverted yet, at once and only while each file still holds exactly what that turn left: if one changed since, nothing is written. Three selective forms revert at once, under the same checks: `/undo file <path>` (the rest of the line is the path, spaces included) for the latest change of a tracked file, `/undo turn <n>` for a turn by the number `/artifacts` shows, and `/undo task <id>` for the changes a delegated task made. A file undo takes the file's latest change; a turn undo is refused while a later change still touches one of its files. A task undo reverts only the changes its delegated operations account for exactly, and is refused for a task ID that belongs to several task graphs or for a file another agent also changed; changes without operation evidence are left out and not touched, and a second notice after the result lists them. In the terminal, `/undo` is not available while a prompt runs, and Telegram does not run it. ACP answers the same forms. Limits: the undo is not a transaction (a failure stops it and keeps what was restored), a removed file is recreated with mode `0600` since its mode is not tracked, Git's index is never touched, and the history is in memory: the last 20 turns and about 32 MiB, with the newest turn always kept, and a new, loaded, or restored session starts it over.
 
 **Voice:**

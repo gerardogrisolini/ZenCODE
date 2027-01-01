@@ -121,18 +121,22 @@ public enum SystemPromptBuilder {
         """
     }
 
-    /// Coordinator guidance for the shared chat, included whenever the tool
-    /// surface can both delegate (`agent.create`) and message (`agent.message`),
-    /// with or without a task graph.
+    /// Coordinator guidance for delegation, with or without a task graph, when
+    /// the tool surface has `agent.create`: the shared chat policy with
+    /// `agent.message`, and the binding verdict policy with `agent.close` while
+    /// usage statistics are collected.
     public static func collaborationSection(
         allowedToolNames: Set<String>?
     ) -> String? {
-        if let allowedToolNames,
-           !tool("agent.create", isAllowedBy: allowedToolNames)
-            || !tool("agent.message", isAllowedBy: allowedToolNames) {
+        guard agentDelegationIsAvailable(allowedToolNames) else {
             return nil
         }
-        return TaskRecord.collaborationPolicy
+        let allows = { (name: String) in allowedToolNames.map { tool(name, isAllowedBy: $0) } ?? true }
+        return joined([
+            allows("agent.message") ? TaskRecord.collaborationPolicy : nil,
+            allows("agent.close") && UsageStatisticsRecorder.current.isEnabled
+                ? TaskRecord.bindingVerdictPolicy : nil
+        ]).nilIfBlank
     }
 
     public static func taskWorkflowToolsAreAvailable(

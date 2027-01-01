@@ -66,6 +66,13 @@ Guideline for both scales:
 | 4–6 | Multi-file implementation, focused analysis | Mid-tier models |
 | 7–10 | Architecture, cross-system integration, deep reasoning | Frontier models |
 
+To calibrate a capability, turn on **Usage statistics** in `zen --setup` and read
+[`/stats bindings`](zen.md#usage-statistics) after some delegated work. It compares
+the sub-agent results the coordinator accepted and rejected when closing them with
+each binding's capability and says whether to lower it, raise it, or keep it. It
+only advises: nothing is changed until you edit the binding in `zen --setup`, and a
+few judgments are not a benchmark.
+
 ## Selection Policy
 
 The coordinator applies these rules **in order**, and never picks by capability

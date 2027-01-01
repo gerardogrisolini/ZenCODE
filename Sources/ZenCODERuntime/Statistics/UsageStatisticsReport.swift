@@ -245,7 +245,7 @@ public struct UsageStatisticsReport: Sendable, Equatable {
     }
 
     /// A row on one line, with the pipes of its cells escaped so they do not split them.
-    private static func tableRow(_ cells: [String]) -> String {
+    static func tableRow(_ cells: [String]) -> String {
         "| " + cells.map {
             $0.replacingOccurrences(of: "\r\n", with: " ")
                 .replacingOccurrences(of: "\n", with: " ")

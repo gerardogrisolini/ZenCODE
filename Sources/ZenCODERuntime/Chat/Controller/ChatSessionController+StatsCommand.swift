@@ -8,13 +8,17 @@
 import Foundation
 
 extension ChatSessionController {
-    /// `/stats [today|week|month|all]`: the requests, tokens, and times of the period (the last 7
-    /// days without one), by date, provider, and model; any other argument names no command.
+    /// `/stats [today|week|month|all|bindings]`: the requests, tokens, and times of the period (the
+    /// last 7 days without one), by date, provider, and model, or the capability advice for the
+    /// model bindings; any other argument names no command.
     /// What the process still holds in memory is flushed first, and what a failed write put back is
     /// added from the recorder. A report is built whether the collection is on or off.
     package func runStatsCommand(line: String) async -> ChatCommandOutcome {
         let now = Date()
         let argument = ChatCommandRegistry.arguments(from: line, commandPrefix: "/stats").lowercased()
+        if argument == "bindings" {
+            return await runBindingStatsCommand()
+        }
         guard let period = argument.isEmpty ? .week : UsageStatisticsPeriod(rawValue: argument) else {
             return ChatCommandOutcome(notices: [.unknownCommand(line: line)])
         }
@@ -40,6 +44,26 @@ extension ChatSessionController {
                 isRecordingEnabled: recorder.isEnabled
             )
             return ChatCommandOutcome(notices: [.usageStatistics(report)])
+        } catch {
+            return ChatCommandOutcome(notices: [.operationFailed(description: error.localizedDescription)])
+        }
+    }
+
+    /// `/stats bindings`. Verdicts are written as they happen, so there is nothing to flush.
+    private func runBindingStatsCommand() async -> ChatCommandOutcome {
+        let recorder = UsageStatisticsRecorder.current
+        let store = recorder.store()
+        do {
+            let profiles = try AgentProfileStore.loadRequired()
+            let verdicts = try await Task.detached(priority: .utility) {
+                try store.loadVerdicts()
+            }.value
+            let markdown = BindingStatistics.markdown(
+                profiles: profiles,
+                verdicts: verdicts,
+                isRecordingEnabled: recorder.isEnabled
+            )
+            return ChatCommandOutcome(notices: [.bindingStatistics(markdown: markdown)])
         } catch {
             return ChatCommandOutcome(notices: [.operationFailed(description: error.localizedDescription)])
         }

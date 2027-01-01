@@ -336,8 +336,8 @@ public struct ChatCommandRegistry: Sendable {
         ),
         ChatCommandDescriptor(
             command: "/stats",
-            summary: "show time and usage statistics",
-            help: "/stats [today|week|month|all] shows requests, tokens, and response times grouped by date, provider, and model (default: week).",
+            summary: "show usage statistics and binding advice",
+            help: "/stats [today|week|month|all] shows requests, tokens, and response times grouped by date, provider, and model (default: week). /stats bindings says whether the capability of each model binding is too high or too low, from the sub-agent results the coordinator accepted or rejected.",
             availableDuringGeneration: true
         ),
         ChatCommandDescriptor(

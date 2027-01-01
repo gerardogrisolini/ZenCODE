@@ -421,7 +421,10 @@ Lifecycle:
 5. While the child is active, the coordinator uses `agent.message`,
    `agent.wait`, `agent.get`, and `agent.close`. They, and `agent.list`, reach
    only the agents of its own root session, also when several ACP sessions share
-   one process.
+   one process. `agent.close` also takes an optional verdict on the child's
+   result, `accepted` and `complexity`, which feeds
+   [`/stats bindings`](zen.md#usage-statistics); an already closed agent can be
+   judged too.
 
 The model-visible tool schema intentionally exposes only the canonical batch
 shape. Historical root fields and aliases (`agent`, `modelID`, `items`, and

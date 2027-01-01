@@ -3204,7 +3204,8 @@ backup stops any server. The operator note is in
 (`Sources/ZenCODERuntime/Statistics`): `UsageStatisticsRecorder` accumulates
 them in memory, `UsageStatisticsStore` persists and reads them, and
 `UsageStatisticsReport` builds what `/stats` shows
-(`ChatSessionController+StatsCommand.swift`, the only reader).
+(`ChatSessionController+StatsCommand.swift`, the only reader);
+`BindingStatistics` builds `/stats bindings`.
 
 **Accumulation.** Each request whose stream completes calls
 `UsageStatisticsRecorder.current.record(...)` once, from the generation clients,
@@ -3228,6 +3229,17 @@ month file, with no lock and no read-modify-write cycle, begun with a newline so
 a line cut short by a crash is not fused with the next. `load(days:)` sums the
 lines of each key at read time and skips damaged ones; only **Clean usage
 statistics** deletes whole months.
+
+**Binding verdicts.** The coordinator judges a sub-agent as it closes it:
+`agent.close` takes the optional `accepted` and `complexity`, and
+`DirectSubAgentRuntime.closeAgent(arguments:rootSessionID:)` is the only place
+that records a verdict, after the close succeeded, for an agent on a model binding
+(`configuredModelID`) with a completed turn, with or without a task, and only
+while the collection is on. `TaskRecord.bindingVerdictPolicy` asks for it, added
+by `SystemPromptBuilder.collaborationSection` only while the collection is on. The
+line shares the month file without a `v`, so the delta reader skips it;
+`loadVerdicts()` picks verdict lines by their first sorted key, `accepted`. A
+failed write is logged and never fails the close.
 
 **Process settings.** `AgentRuntimeSettingsApplication` (`Agent/Settings/Store`)
 is the one place that applies the saved settings that govern process-wide state:

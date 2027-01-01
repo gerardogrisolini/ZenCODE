@@ -10,6 +10,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Added
+
+- `/stats bindings` says whether the capability of each model binding is too high
+  or too low, from the sub-agent results the coordinator accepted or rejected
+  when closing them with `agent.close`, with or without a task. The judgments are
+  recorded only while **Usage statistics** is on, in the monthly files, with no
+  task text; no binding is changed for you.
+
 ### Changed
 
 - The status bar, in the terminal and in the macOS app, shows the context window

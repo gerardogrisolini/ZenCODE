@@ -58,7 +58,8 @@ extension ChatSessionNotice {
              .queuedPlans,
              .taskDetail,
              .fileArtifacts,
-             .usageStatistics:
+             .usageStatistics,
+             .bindingStatistics:
             return .markdown
         case let .requiresInteractiveHost(operation):
             return operation.channel

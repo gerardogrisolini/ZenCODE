@@ -261,6 +261,8 @@ public enum ChatSessionNoticeText {
             return failureText("/artifacts does not accept arguments.")
         case let .usageStatistics(report):
             return report.markdown
+        case let .bindingStatistics(markdown):
+            return markdown
         case let .openTargetNotFound(argument):
             return failureText("file not found: \(argument)")
         case .noOpenCandidates:

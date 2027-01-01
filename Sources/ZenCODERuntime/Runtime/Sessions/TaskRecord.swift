@@ -72,6 +72,14 @@ public struct TaskRecord: Codable, Equatable, Sendable, Identifiable {
         + "once, then call agent.wait again. Correct agents while they work instead of waiting "
         + "for the end, and forward to parallel agents what concerns them."
 
+    /// The coordinator policy for the binding verdicts of `agent.close`, given only while
+    /// usage statistics are collected.
+    static let bindingVerdictPolicy =
+        "Binding verdicts: once you have checked the result of a sub-agent on a model binding and "
+        + "no longer need it, call agent.close on it with accepted and complexity, once per agent, "
+        + "before your final answer. Omit accepted if it stopped on a provider error or was "
+        + "cancelled. Judge honestly: the verdicts calibrate the binding capabilities."
+
     public let id: String
     public var title: String
     public var details: String?

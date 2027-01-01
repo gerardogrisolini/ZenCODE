@@ -107,6 +107,30 @@ public final class UsageStatisticsRecorder: Sendable {
         }
     }
 
+    /// Stores one judgment of a sub-agent, only while the collection is on. A failed write is
+    /// logged and never fails the `agent.close` that gave the judgment.
+    func recordVerdict(accepted: Bool, complexity: Int, model: String, profile: String) {
+        guard isEnabled else {
+            return
+        }
+        let verdict = BindingVerdict(
+            accepted: accepted,
+            complexity: complexity,
+            day: UsageStatisticsDay.string(of: Date(), calendar: calendar),
+            model: model,
+            profile: profile
+        )
+        let writeStore = store()
+        do {
+            try writeStore.append(verdict)
+        } catch {
+            ZenLogger.error(
+                .diagnostics,
+                "A binding verdict could not be written to \(writeStore.directory.path): \(error.localizedDescription)"
+            )
+        }
+    }
+
     /// Moves the pending deltas into a background write and returns at once.
     public func scheduleFlush() {
         let deltas = state.withLock { state -> [UsageStatisticsKey: UsageStatisticsEntry] in

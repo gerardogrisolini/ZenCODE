@@ -213,6 +213,45 @@ public struct UsageStatisticsStore: Sendable {
         }
     }
 
+    /// Appends one verdict line to its month file, among the usage deltas.
+    func append(_ verdict: BindingVerdict) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var payload = Data([Self.newline])
+        payload.append(try encoder.encode(verdict))
+        payload.append(Self.newline)
+        do {
+            try Self.appendBytes(
+                payload,
+                toFileAt: directory.appendingPathComponent(Self.fileName(month: String(verdict.day.prefix(7))))
+            )
+        } catch let failure as WriteFailure {
+            throw Self.posixError(failure.code)
+        }
+    }
+
+    /// The stored verdicts, oldest first. Damaged lines are ignored.
+    func loadVerdicts() throws -> [BindingVerdict] {
+        // The keys are sorted, so only a verdict line starts like this: the others skip the decoder.
+        let prefix = Data(#"{"accepted":"#.utf8)
+        let decoder = JSONDecoder()
+        var verdicts: [BindingVerdict] = []
+        for file in try monthFiles().reversed() {
+            let data: Data
+            do {
+                data = try Data(contentsOf: file.url)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                continue
+            }
+            verdicts += data.split(separator: Self.newline).compactMap { line in
+                guard line.starts(with: prefix) else { return nil }
+                return try? decoder.decode(BindingVerdict.self, from: Data(line))
+            }
+        }
+        return verdicts
+    }
+
     /// A failed `open` or `write`: its `errno`, and whether a `write` had already stored bytes.
     private struct WriteFailure: Error {
         let code: Int32

@@ -10,16 +10,41 @@ import ToolCore
 
 extension DirectSubAgentRuntime {
     /// Closes the agent of `rootSessionID` that `arguments` name, as
-    /// `agent.close` does.
+    /// `agent.close` does, and records the verdict they may carry.
     public func closeAgent(
         arguments: [String: JSONValue],
         rootSessionID: String
     ) async throws -> String {
-        guard let id = try resolveCloseTargetID(arguments: arguments, rootSessionID: rootSessionID),
-              let output = try await closeRecord(id, where: { $0.rootSessionID == rootSessionID }) else {
+        let id = try resolveCloseTargetID(arguments: arguments, rootSessionID: rootSessionID)
+        // Read before the close, which may prune the record.
+        let agent = id.flatMap { agents[$0] }
+        guard let id, let output = try await closeRecord(id, where: { $0.rootSessionID == rootSessionID }) else {
             throw DirectSubAgentRuntimeError.missingArgument("id")
         }
-        return output
+        return output + recordVerdict(arguments: arguments, of: agent)
+    }
+
+    /// Records the `accepted` judgment of a closed `agent` on a model binding with a completed turn,
+    /// and returns the line to add to the report, empty unless `complexity` is missing.
+    private func recordVerdict(arguments: [String: JSONValue], of agent: AgentRecord?) -> String {
+        let recorder = UsageStatisticsRecorder.current
+        guard recorder.isEnabled,
+              let accepted = Self.firstBool(["accepted"], in: arguments),
+              let agent, agent.completedExecutionRevision > 0,
+              let profile = agent.profileName,
+              let model = agent.configuredModelID else {
+            return ""
+        }
+        guard let complexity = DirectTodoRuntime.firstInt(["complexity"], in: arguments) else {
+            return "\nVerdict not recorded: call agent.close again with both accepted and complexity."
+        }
+        recorder.recordVerdict(
+            accepted: accepted,
+            complexity: TaskRecord.clampedComplexity(complexity),
+            model: model,
+            profile: profile
+        )
+        return ""
     }
 
     @discardableResult

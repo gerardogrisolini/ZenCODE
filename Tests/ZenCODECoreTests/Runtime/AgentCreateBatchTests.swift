@@ -392,6 +392,84 @@ struct AgentCreateBatchTests {
         }
     }
 
+    // MARK: - Binding verdicts
+
+    @Test func closingASubAgentStoresItsVerdictAmongTheUsageStatistics() async throws {
+        try await Self.withWorkspace { workspace in
+            let recorder = UsageStatisticsRecorder(
+                directory: { workspace.appendingPathComponent("Usage", isDirectory: true) },
+                isEnabled: true
+            )
+            let profile = AgentProfile(
+                id: "developer", name: "Developer", role: .developer, tools: ["sub-agents"],
+                modelBindings: [AgentModelBinding(id: "low", modelID: "claude:haiku", capability: 3)]
+            )
+            let model = AgentSettingsModelManifest(
+                id: "claude:haiku", kind: .remoteAPI, modelID: "haiku",
+                provider: AgentRemoteProvider(id: "claude", modelID: "haiku")
+            )
+            let probe = BatchBackendProbe()
+            let runtime = Self.makeRuntime(probe, profile: profile, models: [model])
+            _ = try await runtime.createAgents(
+                arguments: Self.batch([
+                    Self.item("alpha", ["model": .string("binding:low"), "prompt": .string("Do the work.")])
+                ]),
+                workingDirectory: workspace,
+                parentAllowedToolNames: nil,
+                rootSessionID: "root"
+            )
+            let agentID = try #require(probe.backends.first?.agentID)
+            let target: [String: JSONValue] = ["id": .string(agentID)]
+            _ = await runtime.waitForAgents(arguments: target, rootSessionID: "root")
+
+            let store = recorder.store()
+            try await UsageStatisticsRecorder.$current.withValue(recorder) {
+                _ = try await runtime.closeAgent(arguments: target, rootSessionID: "root")
+                #expect(try store.loadVerdicts().isEmpty)
+                // An agent already closed can still be judged.
+                _ = try await runtime.closeAgent(
+                    arguments: target.merging(["accepted": .bool(false), "complexity": .number(7)]) { id, _ in id },
+                    rootSessionID: "root"
+                )
+            }
+            await runtime.shutdown()
+
+            let verdicts = try store.loadVerdicts()
+            let day = try #require(verdicts.first?.day)
+            #expect(verdicts == [BindingVerdict(
+                accepted: false, complexity: 7, day: day, model: "claude:haiku", profile: "Developer"
+            )])
+
+            // The usage deltas share the month file: neither reader sees the other's lines.
+            try store.append([
+                UsageStatisticsKey(day: day, providerID: "provider", modelID: "claude:haiku"):
+                    UsageStatisticsEntry(providerName: "Provider", totals: UsageStatisticsTotals(requests: 1))
+            ])
+            #expect(try store.loadEntries().values.map(\.totals.requests) == [1])
+            #expect(try store.loadVerdicts() == verdicts)
+        }
+    }
+
+    @Test
+    func bindingAdviceFollowsTheVerdictsAroundTheCapability() {
+        func verdicts(_ count: Int, complexity: Int, accepted: Bool = true) -> [BindingVerdict] {
+            Array(repeating: BindingVerdict(
+                accepted: accepted, complexity: complexity, day: "2026-12-20",
+                model: "model-a", profile: "Developer"
+            ), count: count)
+        }
+        func advice(_ judged: [BindingVerdict]) -> String {
+            BindingStatistics.advice(capability: 6, verdicts: judged)
+        }
+
+        #expect(advice(verdicts(3, complexity: 4) + verdicts(2, complexity: 4, accepted: false)) == "lower to 5")
+        #expect(advice(verdicts(5, complexity: 6)) == "raise to 7")
+        #expect(advice(verdicts(5, complexity: 4)) == "keep")
+        #expect(advice(verdicts(4, complexity: 6)) == "not enough data (4/5)")
+        // Raised to 7, rejected there and back to 6: those rejections block the next raise.
+        #expect(advice(verdicts(12, complexity: 6) + verdicts(2, complexity: 7, accepted: false)) == "keep")
+    }
+
     // MARK: - Support
 
     private static func item(

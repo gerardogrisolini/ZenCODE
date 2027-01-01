@@ -1524,7 +1524,7 @@ terminal's `/feature` and `/cron`.
 | `/attach`, `/open` | Attachment picker and files, default application |
 | `/artifacts` | Shows or hides the artifacts sidebar; runs while a turn runs |
 | `/changes`, `/undo`, `/review` | Changes (`/changes diff`), undo, review (`/review [focus]`: after `/review` and a space the composer shows a `<focus>` guide, never inserted) |
-| `/stats` | Requests, tokens, and times of the optional [usage statistics](zen.md#usage-statistics) (`today`, `week`, `month`, `all`); runs while a turn runs |
+| `/stats` | Requests, tokens, and times of the optional [usage statistics](zen.md#usage-statistics) (`today`, `week`, `month`, `all`), or the capability advice for the model bindings (`bindings`); runs while a turn runs |
 | `/tasks` | Alone, or with `status`, `list`, or `ls`, shows or hides the tasks sidebar (see [Tasks sidebar](#tasks-sidebar)), also while a turn runs; `show`, `retry`, `cancel`, and `clear` answer in the conversation and are refused while a turn runs |
 | `/plan`, `/goal` | Planning and goals |
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |

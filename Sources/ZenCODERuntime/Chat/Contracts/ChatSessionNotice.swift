@@ -438,6 +438,9 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// provider, and model (`runStatsCommand(line:)`). The text is the report's
     /// Markdown (``UsageStatisticsReport/markdown``). Markdown channel.
     case usageStatistics(UsageStatisticsReport)
+    /// `/stats bindings`: the capability advice for the model bindings
+    /// (`runStatsCommand(line:)`). Markdown channel.
+    case bindingStatistics(markdown: String)
 
     // MARK: - /open
 
