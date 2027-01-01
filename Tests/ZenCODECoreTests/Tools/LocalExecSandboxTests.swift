@@ -16,6 +16,7 @@ import Testing
 import ToolCore
 @testable import ZenCODERuntime
 
+@Suite(.startsASandbox)
 struct LocalExecSandboxTests {
     @Test(arguments: [false, true])
     func aCommandWritesOnlyInTheWorkspace(inBackground: Bool) async throws {

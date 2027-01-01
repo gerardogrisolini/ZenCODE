@@ -335,6 +335,8 @@ struct BundledFeatureCatalogParityTests {
             arguments: [
                 "swift",
                 "package",
+                // The manifests are our own, and under `local.exec` SwiftPM cannot start its sandbox.
+                "--disable-sandbox",
                 "--scratch-path",
                 scratchPath.path,
                 "dump-package"
@@ -393,7 +395,8 @@ struct BundledFeatureCatalogParityTests {
         process.environment = environment
         let output = Pipe()
         process.standardOutput = output
-        process.standardError = output
+        // Not in the output: a warning of SwiftPM would make the JSON unreadable.
+        process.standardError = FileHandle.standardError
         try process.run()
         // Drain the pipe before waiting. `swift package dump-package` emits a
         // full manifest JSON document, which can exceed a pipe buffer and

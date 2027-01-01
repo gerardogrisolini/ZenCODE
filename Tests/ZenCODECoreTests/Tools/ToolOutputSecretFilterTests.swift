@@ -24,7 +24,7 @@ struct ToolOutputSecretFilterTests {
 
     /// With the filter of the application, on a settings file with every kind of
     /// secret it can hold.
-    @Test
+    @Test(.startsASandbox)
     func aShellCommandThatReadsTheSettingsReturnsNoSecret() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("secret-filter-\(UUID().uuidString)", isDirectory: true)
@@ -182,7 +182,7 @@ struct ToolOutputSecretFilterTests {
     #if os(macOS) || os(Linux)
     /// `exec.job` returns the output in pieces: a secret that is written while it
     /// is read, or that the offset falls into, shows none of them.
-    @Test
+    @Test(.startsASandbox)
     func aSecretSplitBetweenTwoPollsOfAJobIsNotShown() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("secret-poll-\(UUID().uuidString)", isDirectory: true)

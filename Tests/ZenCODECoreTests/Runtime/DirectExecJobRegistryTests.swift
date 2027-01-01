@@ -21,6 +21,7 @@ import Darwin
 import Glibc
 #endif
 
+@Suite(.startsASandbox)
 struct DirectExecJobRegistryTests {
     /// Runs until the test creates the file `<name>`, in its directory.
     private static func waiting(for name: String) -> String {

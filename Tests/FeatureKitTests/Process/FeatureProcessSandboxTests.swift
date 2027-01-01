@@ -11,7 +11,7 @@ import Testing
 /// directories are in one temporary directory, and the temporary directories and
 /// caches of the system are left out, so that there is somewhere outside.
 // Serialized: each case spawns real children through Foundation.Process, whose exit servicing is process-global.
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .startsASandbox, .timeLimit(.minutes(1)))
 struct FeatureProcessSandboxTests {
     /// Characters that would end a string or a rule, if a path were part of the
     /// Seatbelt profile.
