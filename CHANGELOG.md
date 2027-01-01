@@ -34,8 +34,9 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
-- `agent.close` now closes a sub-agent whose task graph is no longer the current
-  one. Before, it failed and left the task attempt active.
+- A sub-agent whose task graph is no longer the current one now concludes its
+  task attempt when it finishes, fails, is cancelled, or is closed with
+  `agent.close`. Before, those steps failed and left the attempt active.
 
 ## [13.0.0] - 2027-01-01
 

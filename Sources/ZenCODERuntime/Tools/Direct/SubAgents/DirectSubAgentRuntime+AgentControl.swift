@@ -269,6 +269,7 @@ extension DirectSubAgentRuntime {
                     do {
                         _ = try await taskOrchestrator.interruptAttempt(
                             sessionID: rootSessionID,
+                            graphID: agent.taskGraphID,
                             taskID: taskID,
                             attemptID: attemptID,
                             reason: "Root session closed during delegated execution."

@@ -99,6 +99,11 @@ extension DirectSubAgentRuntime {
         /// a claimed task. Kept in memory only: it tells apart the same task
         /// ID in two graphs of one session (selective undo).
         let taskGraphID: String?
+        /// The complexity of ``taskID`` when it was claimed; `nil` without a
+        /// claimed task.
+        let taskComplexity: Int?
+        /// Whether a binding verdict of this agent was recorded.
+        var hasVerdict = false
         var tasklessDelegationReservationID: UUID?
         public let name: String
         public let profileID: String?

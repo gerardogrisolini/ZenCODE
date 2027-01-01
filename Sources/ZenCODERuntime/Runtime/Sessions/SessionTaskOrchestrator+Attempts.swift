@@ -80,7 +80,8 @@ extension SessionTaskOrchestrator {
                     taskID: task.id,
                     attemptID: attemptID,
                     ordinal: ordinal,
-                    agentID: claim.agentID
+                    agentID: claim.agentID,
+                    complexity: task.complexity
                 )
             )
         }

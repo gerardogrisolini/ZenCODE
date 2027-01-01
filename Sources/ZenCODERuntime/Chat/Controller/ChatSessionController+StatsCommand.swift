@@ -49,10 +49,12 @@ extension ChatSessionController {
         }
     }
 
-    /// `/stats bindings`. Verdicts are written as they happen, so there is nothing to flush.
+    /// `/stats bindings`, after flushing the verdicts still in memory.
     private func runBindingStatsCommand() async -> ChatCommandOutcome {
         let recorder = UsageStatisticsRecorder.current
+        // Resolved here: the detached task does not inherit the task-local support directory.
         let store = recorder.store()
+        await recorder.flush()
         do {
             let profiles = try AgentProfileStore.loadRequired()
             let models = AgentDelegationCatalog.liveSnapshot().models

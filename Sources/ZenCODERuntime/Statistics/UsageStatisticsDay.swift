@@ -35,6 +35,9 @@ public enum UsageStatisticsDay {
         "\(zeroPadded(year, width: 4))-\(zeroPadded(month, width: 2))"
     }
 
+    /// `yyyy-MM` of a `yyyy-MM-dd` day.
+    static func month(ofDay day: String) -> String { String(day.prefix(7)) }
+
     /// `value` with at least `width` digits; a negative value reads as 0.
     private static func zeroPadded(_ value: Int, width: Int) -> String {
         let digits = String(max(value, 0))

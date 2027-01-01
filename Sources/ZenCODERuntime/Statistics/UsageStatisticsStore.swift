@@ -32,8 +32,8 @@ public struct UsageStatisticsKey: Hashable, Sendable {
         self.modelID = AgentRemoteProvider.normalizedModelID(modelID)
     }
 
-    /// `yyyy-MM`: the first seven characters of `day`.
-    public var month: String { String(day.prefix(7)) }
+    /// `yyyy-MM` of `day`.
+    public var month: String { UsageStatisticsDay.month(ofDay: day) }
 }
 
 /// Sums of the requests, tokens and times of one ``UsageStatisticsKey``.
@@ -103,15 +103,16 @@ public struct UsageStatisticsMonthFile: Sendable, Equatable {
 }
 
 /// Append-only, per-month JSON Lines store: one delta line per key in `usage-YYYY-MM.jsonl`,
-/// summed by `load`.
+/// summed by `load`, and one line per binding verdict.
 ///
-/// A flush is one `write` on an `O_APPEND` descriptor, so concurrent `zen` processes need no lock.
+/// An append is one `write` per month on an `O_APPEND` descriptor, so concurrent `zen` processes
+/// need no lock.
 /// Every write starts with a newline that closes a line cut short by a crash; readers skip the
 /// empty lines.
 public struct UsageStatisticsStore: Sendable {
     public static let directoryName = "usage"
 
-    private static let lineVersion = 1
+    static let lineVersion = 1
     private static let filePrefix = "usage-"
     private static let fileExtension = ".jsonl"
     private static let newline = UInt8(ascii: "\n")
@@ -166,14 +167,6 @@ public struct UsageStatisticsStore: Sendable {
         guard !valid.isEmpty else {
             return
         }
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            throw AppendError(unwritten: valid, partiallyWrittenMonths: [], underlying: error)
-        }
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var unwritten: [UsageStatisticsKey: UsageStatisticsEntry] = [:]
         var partiallyWrittenMonths: [String] = []
         var firstError: (any Error)?
@@ -183,15 +176,7 @@ public struct UsageStatisticsStore: Sendable {
                     < ($1.key.day, $1.key.providerID, $1.key.modelID)
             }
             do {
-                var payload = Data([Self.newline])
-                for entry in entries {
-                    payload.append(try encoder.encode(Line(key: entry.key, entry: entry.value)))
-                    payload.append(Self.newline)
-                }
-                try Self.appendBytes(
-                    payload,
-                    toFileAt: directory.appendingPathComponent(Self.fileName(month: month))
-                )
+                try appendLines(entries.map { Line(key: $0.key, entry: $0.value) }, month: month)
             } catch {
                 let failure = error as? WriteFailure
                 if failure?.mayHaveStoredBytes == true {
@@ -213,43 +198,63 @@ public struct UsageStatisticsStore: Sendable {
         }
     }
 
-    /// Appends one verdict line to its month file, among the usage deltas.
-    func append(_ verdict: BindingVerdict) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var payload = Data([Self.newline])
-        payload.append(try encoder.encode(verdict))
-        payload.append(Self.newline)
-        do {
-            try Self.appendBytes(
-                payload,
-                toFileAt: directory.appendingPathComponent(Self.fileName(month: String(verdict.day.prefix(7))))
-            )
-        } catch let failure as WriteFailure {
-            throw Self.posixError(failure.code)
+    /// Appends one line per verdict to its month file, among the usage deltas.
+    func append(_ verdicts: [BindingVerdict]) throws {
+        for (month, lines) in Dictionary(grouping: verdicts, by: { UsageStatisticsDay.month(ofDay: $0.day) }) {
+            do {
+                try appendLines(lines, month: month)
+            } catch let failure as WriteFailure {
+                throw Self.posixError(failure.code)
+            }
         }
     }
 
-    /// The stored verdicts, oldest first. Damaged lines are ignored.
+    /// The stored verdicts, in the order they were written. Lines that are undecodable, not `v1`,
+    /// with an invalid `day`, or with a `complexity` out of range are ignored.
     func loadVerdicts() throws -> [BindingVerdict] {
         // The keys are sorted, so only a verdict line starts like this: the others skip the decoder.
         let prefix = Data(#"{"accepted":"#.utf8)
         let decoder = JSONDecoder()
         var verdicts: [BindingVerdict] = []
-        for file in try monthFiles().reversed() {
+        try forEachLine { line in
+            guard line.starts(with: prefix),
+                  let verdict = try? decoder.decode(BindingVerdict.self, from: Data(line)),
+                  verdict.v == Self.lineVersion,
+                  Self.isValidDay(verdict.day),
+                  TaskRecord.complexityRange.contains(verdict.complexity) else {
+                return
+            }
+            verdicts.append(verdict)
+        }
+        return verdicts
+    }
+
+    /// Appends `lines` to the file of `month` with one `write`, creating the directory first.
+    private func appendLines(_ lines: [some Encodable], month: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var payload = Data([Self.newline])
+        for line in lines {
+            payload.append(try encoder.encode(line))
+            payload.append(Self.newline)
+        }
+        try Self.appendBytes(payload, toFileAt: directory.appendingPathComponent(Self.fileName(month: month)))
+    }
+
+    /// Calls `body` with every non-empty line of the month files, only those of `months` when
+    /// given, oldest month first. A file removed meanwhile is skipped.
+    private func forEachLine(months: ClosedRange<String>? = nil, _ body: (Data) -> Void) throws {
+        // `monthFiles()` lists the newest first; the newest line must be read last.
+        for file in try monthFiles().reversed() where months?.contains(file.month) ?? true {
             let data: Data
             do {
                 data = try Data(contentsOf: file.url)
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
                 continue
             }
-            verdicts += data.split(separator: Self.newline).compactMap { line in
-                guard line.starts(with: prefix) else { return nil }
-                return try? decoder.decode(BindingVerdict.self, from: Data(line))
-            }
+            data.split(separator: Self.newline).forEach(body)
         }
-        return verdicts
     }
 
     /// A failed `open` or `write`: its `errno`, and whether a `write` had already stored bytes.
@@ -308,28 +313,19 @@ public struct UsageStatisticsStore: Sendable {
     ) throws -> [UsageStatisticsKey: UsageStatisticsEntry] {
         var result: [UsageStatisticsKey: UsageStatisticsEntry] = [:]
         let decoder = JSONDecoder()
-        // `monthFiles()` lists the newest first; the newest line must be read last.
-        for file in try monthFiles().reversed() {
-            if let days, file.month < days.lowerBound.prefix(7) || file.month > days.upperBound.prefix(7) {
-                continue
+        let months = days.map {
+            UsageStatisticsDay.month(ofDay: $0.lowerBound)...UsageStatisticsDay.month(ofDay: $0.upperBound)
+        }
+        try forEachLine(months: months) { lineData in
+            guard let line = try? decoder.decode(Line.self, from: Data(lineData)),
+                  line.v == Self.lineVersion,
+                  Self.isValidDay(line.day),
+                  line.hasValidValues,
+                  days?.contains(line.day) ?? true else {
+                return
             }
-            let data: Data
-            do {
-                data = try Data(contentsOf: file.url)
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-                continue
-            }
-            for lineData in data.split(separator: Self.newline) {
-                guard let line = try? decoder.decode(Line.self, from: Data(lineData)),
-                      line.v == Self.lineVersion,
-                      Self.isValidDay(line.day),
-                      line.hasValidValues,
-                      days?.contains(line.day) ?? true else {
-                    continue
-                }
-                let entry = line.entry
-                result[line.key, default: UsageStatisticsEntry(providerName: entry.providerName)].add(entry)
-            }
+            let entry = line.entry
+            result[line.key, default: UsageStatisticsEntry(providerName: entry.providerName)].add(entry)
         }
         return result
     }

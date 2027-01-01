@@ -107,10 +107,16 @@ extension DirectSubAgentRuntime {
             )
         )
 
-    private static let closeDescriptor = DirectToolDescriptor(
+    /// The judgment arguments are offered only while usage statistics are collected.
+    private static var closeDescriptor: DirectToolDescriptor {
+        let judges = UsageStatisticsRecorder.current.isEnabled
+        let sentence = " Pass accepted, plus complexity for an agent without a task, to judge its result too; an already closed agent can be judged."
+        let properties = #","accepted":{"type":"boolean","description":"True if the result was used as it was; false if it was wrong, incomplete, or needed corrections by the sub-agent, you, or another agent."},"complexity":{"type":"integer","minimum":1,"maximum":10,"description":"With accepted, only for an agent without a task: the complexity you chose the binding by, not a later estimate."}"#
+        return DirectToolDescriptor(
             name: "agent.close",
-            description: "Closes a delegated sub-agent and cancels pending work. Pass accepted and complexity to judge its result too; an already closed agent can be judged.",
-            inputSchema: #"{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"task_id":{"type":"string"},"accepted":{"type":"boolean","description":"True if the result was used as it was; false if it was wrong, incomplete, or needed corrections by the sub-agent, you, or another agent."},"complexity":{"type":"integer","minimum":1,"maximum":10,"description":"With accepted: the complexity you chose the binding by, not a later estimate."}}}"#,
+            description: "Closes a delegated sub-agent and cancels pending work." + (judges ? sentence : ""),
+            inputSchema: #"{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"task_id":{"type":"string"}"#
+                + (judges ? properties : "") + "}}",
             presentation: ToolPresentationDefinition(
                 title: "Agent",
                 action: "Close",
@@ -120,6 +126,7 @@ extension DirectSubAgentRuntime {
                 summary: ToolPresentationSummaryDefinition(value: .resultSummary(), strategy: .firstLine, label: "summary")
             )
         )
+    }
 
     static let readOnlyToolDescriptors: [DirectToolDescriptor] = [
         listDescriptor,
@@ -127,12 +134,14 @@ extension DirectSubAgentRuntime {
         waitDescriptor
     ]
 
-    static let toolDescriptors: [DirectToolDescriptor] = [
-        createDescriptor,
-        listDescriptor,
-        getDescriptor,
-        messageDescriptor,
-        waitDescriptor,
-        closeDescriptor
-    ]
+    static var toolDescriptors: [DirectToolDescriptor] {
+        [
+            createDescriptor,
+            listDescriptor,
+            getDescriptor,
+            messageDescriptor,
+            waitDescriptor,
+            closeDescriptor
+        ]
+    }
 }

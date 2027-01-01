@@ -17,6 +17,8 @@ struct BindingVerdict: Codable, Equatable, Sendable {
     let day: String
     let model: String
     let profile: String
+    /// The line version, as in the usage deltas.
+    var v = UsageStatisticsStore.lineVersion
 }
 
 /// `/stats bindings`: whether the capability of each model binding is too high or too low.
@@ -28,15 +30,14 @@ enum BindingStatistics {
     /// A capability is too high once one judgment in this many, within it, is a rejection.
     static let rejectionDivisor = 4
 
-    /// The advice for a binding of `capability`, from its latest judgments (oldest first).
+    /// The advice for a binding of `capability`, from its latest judgments, at most ``window``.
     ///
     /// Judgments are grouped by the complexity of the work, not by the capability the binding had
     /// then: when a raise to K+1 fails and goes back to K, those rejections at K+1 still count at
     /// the limit and keep the raise from being advised again.
     static func advice(capability: Int, verdicts: [BindingVerdict]) -> String {
-        let latest = verdicts.suffix(window)
-        let within = latest.filter { $0.complexity <= capability }
-        let atLimit = latest.filter { $0.complexity >= capability }
+        let within = verdicts.filter { $0.complexity <= capability }
+        let atLimit = verdicts.filter { $0.complexity >= capability }
         if capability > TaskRecord.complexityRange.lowerBound, within.count >= minimumVerdicts,
            within.count(where: { !$0.accepted }) * rejectionDivisor >= within.count {
             return "lower to \(capability - 1)"
@@ -71,12 +72,12 @@ enum BindingStatistics {
                     let judged = verdicts.filter {
                         $0.profile == profile.name && AgentDelegationCatalog.lookupKey($0.model) == modelKey
                     }
-                    let latest = judged.suffix(window)
+                    let latest = Array(judged.suffix(window))
                     let accepted = latest.count(where: \.accepted)
                     return [
                         profile.name, binding.modelID, String(capability),
                         String(accepted), String(latest.count - accepted),
-                        advice(capability: capability, verdicts: judged)
+                        advice(capability: capability, verdicts: latest)
                     ]
                 }
         }

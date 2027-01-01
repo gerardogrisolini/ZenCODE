@@ -25,6 +25,7 @@ extension DirectSubAgentRuntime {
                     do {
                         _ = try await taskOrchestrator.interruptAttempt(
                             sessionID: record.rootSessionID,
+                            graphID: record.taskGraphID,
                             taskID: taskID,
                             attemptID: attemptID,
                             reason: "delegated backend shutdown interrupted execution"

@@ -3210,39 +3210,49 @@ them in memory, `UsageStatisticsStore` persists and reads them, and
 **Accumulation.** Each request whose stream completes calls
 `UsageStatisticsRecorder.current.record(...)` once, from the generation clients,
 so a round retried or cancelled afterwards still counts. `record` updates a
-lock-guarded dictionary keyed by day, provider id, and trimmed model id (no I/O).
+lock-guarded dictionary keyed by day, provider id, and trimmed model id (no I/O),
+and `recordVerdict` queues a binding verdict under the same lock.
 
-**Flush points.** `scheduleFlush()` hands the pending deltas to a detached
-utility task and never waits: it runs from a `defer` at the end of
+**Flush points.** `scheduleFlush()` hands the pending deltas and verdicts to one
+detached utility task and never waits: it runs from a `defer` at the end of
 `AgentCoreBackend.sendPrompt` and of each delegated turn in
 `DirectSubAgentRuntime+WorkLoop.swift`, whose backends skip `sendPrompt`.
 `flush()`, which waits for the writes in progress, runs in
-`AgentCoreSessionRunner.shutdown(keepingExternalTools:)` and in `/stats`. A failed
-append goes to `ZenLogger`; only the deltas that reached no file are put back, so
-a retry cannot count anything twice.
+`AgentCoreSessionRunner.shutdown(keepingExternalTools:)`, in `/stats`, and in
+`/stats bindings`. A failed append goes to `ZenLogger`; only the deltas that
+reached no file are put back, so a retry cannot count anything twice, and verdicts
+never are.
 
 **Persistence.** `<support>/usage/usage-YYYY-MM.jsonl`, by the day and month of
-`UsageStatisticsRecorder.dayCalendar`. Every line is a delta, not a total,
-versioned `"v":1` (fields in [zen.md](zen.md#usage-statistics)). The files are
-append-only and multiprocess: a flush is one `O_APPEND` `write` (mode `0600`) per
-month file, with no lock and no read-modify-write cycle, begun with a newline so
-a line cut short by a crash is not fused with the next. `load(days:)` sums the
-lines of each key at read time and skips damaged ones; only **Clean usage
-statistics** deletes whole months.
+`UsageStatisticsRecorder.dayCalendar`. Every line is a delta, not a total, or a
+binding verdict, versioned `"v":1` (fields in [zen.md](zen.md#usage-statistics)).
+The files are append-only and multiprocess: a flush is one `O_APPEND` `write`
+(mode `0600`) per month file for the deltas and one for the verdicts, with no
+lock and no read-modify-write cycle, begun with a newline so a line cut short by
+a crash is not fused with the next. `load(days:)` sums the lines of each key at
+read time and skips damaged ones; only **Clean usage statistics** deletes whole
+months.
 
 **Binding verdicts.** The coordinator judges a sub-agent as it closes it:
 `agent.close` takes the optional `accepted` and `complexity`, and
 `DirectSubAgentRuntime.closeAgent(arguments:rootSessionID:)` is the only place
 that records a verdict, after the close succeeded, for an agent on a model binding
 (`configuredModelID`) with a completed turn, with or without a task, and only
-while the collection is on. An agent already closed only takes the verdict: its
-close does not run again. A call with `accepted` answers without the agent's
-output, which `agent.wait` has already delivered.
-`TaskRecord.bindingVerdictPolicy` asks for it, added by
-`SystemPromptBuilder.collaborationSection` only while the collection is on. The
-line shares the month file without a `v`, so the delta reader skips it;
-`loadVerdicts()` picks verdict lines by their first sorted key, `accepted`. A
-failed write is logged and never fails the close. A verdict names the canonical
+while the collection is on. An agent takes one verdict (`AgentRecord.hasVerdict`,
+read on the live record). Its complexity is that of the claimed task
+(`TaskClaimReceipt.complexity`); the `complexity` argument counts only for an
+agent without a task. An agent already closed only takes the verdict: its close
+does not run again. A call with `accepted` answers without the agent's output,
+which `agent.wait` has already delivered. The two arguments, the sentence of the
+`agent.close` description that asks for them, and
+`TaskRecord.bindingVerdictPolicy`, added by
+`SystemPromptBuilder.collaborationSection`, exist only while the collection is
+on: turning it on adds that instruction to the coordinator's prompt. The line
+shares the month file and the `"v":1` of the deltas; the delta reader skips it,
+as it lacks their fields. `loadVerdicts()` picks verdict lines by their first
+sorted key, `accepted`, and ignores those with another `v`, an invalid `day`, or
+a `complexity` out of range. The write runs in the background flush: a failed one
+is logged and never reaches the `agent.close`. A verdict names the canonical
 model ID: `BindingStatistics.markdown` resolves each binding to it through
 `AgentDelegationCatalog` (falling back to its `modelID`) and never matches by the
 binding `id`, which outlives a change of model.

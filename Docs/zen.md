@@ -1314,11 +1314,11 @@ created with owner-only permissions. Each request line is an increment, not a to
 "inputTokens":…,"cachedInputTokens":…,"outputTokens":…,"requestSeconds":…,
 "firstTokenSeconds":…,"generationSeconds":…}`. Readers sum the lines of a day,
 provider id, and model id and ignore damaged ones, so several `zen` processes
-can write the same file. The totals are held in memory and written in the
-background at the end of every turn and at shutdown; a failed write never
-interrupts a turn. **Export backup** includes the folder, and **Clean usage
-statistics** in [Data Management](#data-management-backup-exportimport) deletes
-old months.
+can write the same file. The totals and the binding judgments (below) are held
+in memory and written in the background at the end of every turn, at shutdown,
+and by `/stats`; a failed write never interrupts a turn. **Export backup**
+includes the folder, and **Clean usage statistics** in
+[Data Management](#data-management-backup-exportimport) deletes old months.
 
 **`/stats [today|week|month|all]`** shows a Markdown table with one row per date
 (newest first), provider, and model: requests, input, cached, and output tokens,
@@ -1331,16 +1331,20 @@ runs, and with the collection off still shows what was stored, with a hint to
 enable it. The first-token time is stored, not shown.
 
 **`/stats bindings`** says whether the capability of a model binding is too high
-or too low. While the collection is on, the coordinator is asked to judge each
-sub-agent on a binding when it closes it: `agent.close` with `accepted` (the
-result was used as it was) and `complexity` (the one the binding was chosen by),
-with or without a task, in or out of `/goal` and `/plan`. Each judgment adds one
-line to the month file:
-`{"accepted":…,"complexity":…,"day":…,"model":…,"profile":…}`, with no task text.
-Agents without a model binding or without a completed turn count for nothing, as
-does a close without `accepted`, which the coordinator omits for provider
-failures and cancellations. For each binding of `agents.json` with a capability
-K, the last 20 judgments of that profile and model give the advice:
+or too low. Turning the collection on adds an instruction to the coordinator's
+prompt, to judge each sub-agent on a binding when it closes it, and gives
+`agent.close` the `accepted` and `complexity` arguments; with the collection off
+neither is there. The coordinator passes `accepted` (the result was used as it
+was), with or without a task, in or out of `/goal` and `/plan`. The complexity
+of a judgment is the task's for a sub-agent on a task; only without a task is it
+`complexity`, the one the binding was chosen by. A sub-agent is judged once: a
+later judgment records nothing. Each one adds a line to the month file:
+`{"accepted":…,"complexity":…,"day":…,"model":…,"profile":…,"v":1}`, with no task
+text. One that cannot be written is logged and lost. Agents without a model
+binding or without a completed turn count for nothing, as does a close without
+`accepted`, which the coordinator omits for provider failures and cancellations.
+For each binding of `agents.json` with a capability K, the last 20 judgments of
+that profile and model give the advice:
 
 | Advice | When |
 | --- | --- |

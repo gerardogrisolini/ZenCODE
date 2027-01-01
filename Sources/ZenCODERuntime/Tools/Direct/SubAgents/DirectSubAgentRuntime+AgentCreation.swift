@@ -242,16 +242,10 @@ extension DirectSubAgentRuntime {
         }
 
         guard let receipt else { return }
-        if let capability = payload.capability,
-           let taskView = try? await taskOrchestrator.task(
-               sessionID: batch.rootSessionID,
-               taskID: receipt.taskID,
-               graphID: receipt.graphID
-           ),
-           taskView.task.complexity > capability {
+        if let capability = payload.capability, receipt.complexity > capability {
             progress.advisories.append(Self.capabilityGapAdvisory(
                 taskID: receipt.taskID,
-                taskComplexity: taskView.task.complexity,
+                taskComplexity: receipt.complexity,
                 capability: capability,
                 payload: payload,
                 profile: item.profile
@@ -374,6 +368,7 @@ extension DirectSubAgentRuntime {
             // the batch nor skips the following receipts.
             _ = try? await taskOrchestrator.interruptAttempt(
                 sessionID: batch.rootSessionID,
+                graphID: receipt.graphID,
                 taskID: receipt.taskID,
                 attemptID: receipt.attemptID,
                 reason: "sub-agent batch creation failed: \(error.localizedDescription)"

@@ -34,7 +34,8 @@ extension DirectSubAgentRuntime {
     }
 
     /// Records the `accepted` judgment of a closed `agent` on a model binding with a completed turn,
-    /// and returns the line to add to the report, empty unless `complexity` is missing.
+    /// once per agent and with the complexity of its task when it has one, and returns the line to
+    /// add to the report, empty when there is nothing to say.
     private func recordVerdict(arguments: [String: JSONValue], of agent: AgentRecord) -> String {
         let recorder = UsageStatisticsRecorder.current
         guard recorder.isEnabled,
@@ -44,9 +45,15 @@ extension DirectSubAgentRuntime {
               let model = agent.configuredModelID else {
             return ""
         }
-        guard let complexity = DirectTodoRuntime.firstInt(["complexity"], in: arguments) else {
+        // The live record: another call may have judged the agent while this one was closing it.
+        if agents[agent.id]?.hasVerdict == true {
+            return "\nVerdict already recorded for this agent."
+        }
+        guard let complexity = agent.taskComplexity
+            ?? DirectTodoRuntime.firstInt(["complexity"], in: arguments) else {
             return "\nVerdict not recorded: call agent.close again with both accepted and complexity."
         }
+        mutateAgent(agent.id) { $0.hasVerdict = true }
         recorder.recordVerdict(
             accepted: accepted,
             complexity: TaskRecord.clampedComplexity(complexity),

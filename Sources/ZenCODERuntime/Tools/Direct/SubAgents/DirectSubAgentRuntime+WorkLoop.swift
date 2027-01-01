@@ -263,6 +263,7 @@ extension DirectSubAgentRuntime {
         do {
             return try await taskOrchestrator.markAttemptRunning(
                 sessionID: agent.rootSessionID,
+                graphID: agent.taskGraphID,
                 taskID: taskID,
                 attemptID: attemptID
             )
@@ -335,6 +336,7 @@ extension DirectSubAgentRuntime {
             do {
                 _ = try await taskOrchestrator.failAttempt(
                     sessionID: agent.rootSessionID,
+                    graphID: agent.taskGraphID,
                     taskID: taskID,
                     attemptID: attemptID,
                     error: error.localizedDescription,
@@ -392,6 +394,7 @@ extension DirectSubAgentRuntime {
             do {
                 _ = try await taskOrchestrator.cancelAttempt(
                     sessionID: agent.rootSessionID,
+                    graphID: agent.taskGraphID,
                     taskID: taskID,
                     attemptID: attemptID,
                     reason: "Delegated sub-agent cancelled."

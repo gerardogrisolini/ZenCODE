@@ -463,6 +463,7 @@ extension DirectSubAgentRuntime {
             do {
                 let didComplete = try await taskOrchestrator.completeAttempt(
                     sessionID: updatedAgent.rootSessionID,
+                    graphID: updatedAgent.taskGraphID,
                     taskID: taskID,
                     attemptID: attemptID,
                     output: updatedAgent.latestOutput,

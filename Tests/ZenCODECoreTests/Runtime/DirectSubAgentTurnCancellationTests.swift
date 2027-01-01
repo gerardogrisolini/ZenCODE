@@ -124,6 +124,28 @@ struct DirectSubAgentTurnCancellationTests {
         }
     }
 
+    // MARK: - Task agents
+
+    @Test func aCancelledTurnCancelsTheAttemptOfAGraphThatIsNoLongerCurrent() async throws {
+        try await StreamTestAgents.run { agents in
+            let graph = try await agents.orchestrator.createTasks(
+                sessionID: Self.root, tasks: [TaskDefinition(id: "a", title: "A")]
+            )
+            let turn = try await agents.start(["taskID": .string("a")])
+            let loop = await agents.runtime.agents[turn.agentID]?.runTask
+            _ = try await agents.orchestrator.createGraph(
+                sessionID: Self.root, id: "next", source: .manual,
+                tasks: [TaskDefinition(id: "b", title: "B")], archivePreviousCurrent: false
+            )
+
+            turn.fail(CancellationError())
+            await loop?.value
+
+            let task = try await agents.orchestrator.task(sessionID: Self.root, taskID: "a", graphID: graph.id).task
+            #expect(task.attempts.map(\.status) == [.cancelled])
+        }
+    }
+
     // MARK: - One outcome
 
     @Test func aResponseThatIsAlreadyThereWins() async throws {

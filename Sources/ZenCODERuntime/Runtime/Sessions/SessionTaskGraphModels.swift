@@ -460,6 +460,8 @@ public struct TaskClaimReceipt: Equatable, Sendable {
     public let attemptID: String
     public let ordinal: Int
     public let agentID: String?
+    /// The complexity of the claimed task.
+    public let complexity: Int
 }
 
 public struct TaskCancellation: Equatable, Sendable {

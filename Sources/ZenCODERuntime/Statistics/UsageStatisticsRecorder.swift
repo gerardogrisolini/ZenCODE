@@ -11,11 +11,12 @@ import Synchronization
 /// In-memory accumulator of the usage statistics, flushed to ``UsageStatisticsStore`` off the
 /// caller's path.
 ///
-/// Collection is optional and off by default. `record` only updates a dictionary under a lock: no
-/// I/O, no `await`, and while disabled it returns without taking the lock. `scheduleFlush` hands the
-/// deltas to a detached utility task that appends them to the store; if that fails, the task puts
-/// back only the deltas the store reports as unwritten and logs the failure. A month written in
-/// part is not put back: losing a line beats counting it twice.
+/// Collection is optional and off by default. `record` only updates a dictionary under a lock, and
+/// `recordVerdict` only queues a binding verdict: no I/O, no `await`, and while disabled they return
+/// without taking the lock. `scheduleFlush` hands both to a detached utility task that appends them
+/// to the store; if the deltas fail, the task puts back only those the store reports as unwritten
+/// and logs the failure. A month written in part is not put back, nor is a verdict: losing a line
+/// beats counting it twice.
 public final class UsageStatisticsRecorder: Sendable {
     /// Process-wide recorder, writing to ``UsageStatisticsStore/defaultDirectoryURL()``. Disabled
     /// until something calls ``setEnabled(_:)``.
@@ -37,6 +38,7 @@ public final class UsageStatisticsRecorder: Sendable {
 
     private struct State {
         var pending: [UsageStatisticsKey: UsageStatisticsEntry] = [:]
+        var verdicts: [BindingVerdict] = []
         var writers: [UUID: Task<Void, Never>] = [:]
     }
 
@@ -107,8 +109,8 @@ public final class UsageStatisticsRecorder: Sendable {
         }
     }
 
-    /// Stores one judgment of a sub-agent, only while the collection is on. A failed write is
-    /// logged and never fails the `agent.close` that gave the judgment.
+    /// Queues one judgment of a sub-agent for the next flush, only while the collection is on.
+    /// Synchronous and cheap, like ``record(providerID:providerName:modelID:stats:)``.
     func recordVerdict(accepted: Bool, complexity: Int, model: String, profile: String) {
         guard isEnabled else {
             return
@@ -120,25 +122,18 @@ public final class UsageStatisticsRecorder: Sendable {
             model: model,
             profile: profile
         )
-        let writeStore = store()
-        do {
-            try writeStore.append(verdict)
-        } catch {
-            ZenLogger.error(
-                .diagnostics,
-                "A binding verdict could not be written to \(writeStore.directory.path): \(error.localizedDescription)"
-            )
-        }
+        state.withLock { $0.verdicts.append(verdict) }
     }
 
-    /// Moves the pending deltas into a background write and returns at once.
+    /// Moves the pending deltas and verdicts into a background write and returns at once.
     public func scheduleFlush() {
-        let deltas = state.withLock { state -> [UsageStatisticsKey: UsageStatisticsEntry] in
-            let deltas = state.pending
+        let (deltas, verdicts) = state.withLock { state in
+            let taken = (state.pending, state.verdicts)
             state.pending = [:]
-            return deltas
+            state.verdicts = []
+            return taken
         }
-        guard !deltas.isEmpty else {
+        guard !deltas.isEmpty || !verdicts.isEmpty else {
             return
         }
         // Resolved here: `Task.detached` does not inherit the task-local support directory.
@@ -155,6 +150,15 @@ public final class UsageStatisticsRecorder: Sendable {
                     ZenLogger.error(
                         .diagnostics,
                         Self.writeFailureMessage(directory: writeStore.directory, error: error)
+                    )
+                }
+                do {
+                    try writeStore.append(verdicts)
+                } catch {
+                    ZenLogger.error(
+                        .diagnostics,
+                        "\(verdicts.count) binding verdict(s) could not be written to "
+                            + "\(writeStore.directory.path): \(error.localizedDescription)"
                     )
                 }
                 self.state.withLock { $0.writers[id] = nil }

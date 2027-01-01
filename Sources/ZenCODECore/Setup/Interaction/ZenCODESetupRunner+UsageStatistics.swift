@@ -17,7 +17,8 @@ extension ZenCODESetupRunner {
             TerminalCheckboxMenuItem(
                 value: true,
                 title: "Enabled",
-                detail: "record response times and token usage per date, provider and model; view them with /stats"
+                detail: "record response times and token usage per date, provider and model (/stats); "
+                    + "the coordinator also judges its sub-agents, and those verdicts are recorded (/stats bindings)"
             ),
             TerminalCheckboxMenuItem(value: false, title: "Disabled", detail: "record nothing (default)")
         ]
