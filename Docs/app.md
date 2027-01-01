@@ -322,8 +322,9 @@ them: 12 points (`ZenFonts.gutter`), and 11 in the details of a tool call
 (`ZenFonts.detailGutter`). The numbers of a block are as wide as each other, and
 so are the markers of a diff, so its code starts in one column.
 On a dark background the primary text is a light gray, as in a terminal profile,
-not pure white. The [status bar](#status-bar) and the composer's key hint above
-it are at 12 points (`ZenFonts.status`). The chat reader, the rest of the
+not pure white. The [status bar](#status-bar) is at 13 points
+(`ZenFonts.status`) and the composer's key hint above it at 12
+(`ZenFonts.keyHint`). The chat reader, the rest of the
 sidebars, the choice popovers, and the dialogs have the same size
 (`ZenFonts.text`), with 13 points for the secondary lines outside the
 conversation (`ZenFonts.small`), 15 for the text of their glass buttons
