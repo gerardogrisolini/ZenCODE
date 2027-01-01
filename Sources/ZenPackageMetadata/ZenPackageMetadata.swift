@@ -6,5 +6,5 @@
 //
 
 public enum ZenPackageMetadata {
-    public static let version = "13.0.0"
+    public static let version = "13.1.0"
 }
