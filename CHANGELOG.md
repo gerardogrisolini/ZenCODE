@@ -24,8 +24,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
   with a space around the slash: `0.0k / 1.0m`.
 - In the macOS app, the line numbers of code and diffs are two points smaller
   than the code beside them.
-- In the macOS app, the dots that separate the information in the status bar have
-  one more space on each side.
+- In the macOS app, the dots that separate pieces of information have one more
+  space on each side: in the status bar, the composer's key hint, the chat
+  reader, the sidebars, the cards, the headers of code blocks, the choice
+  popovers, and the consent sheet.
 - In the macOS app, the characters are a little further apart, except in the text
   you type.
 

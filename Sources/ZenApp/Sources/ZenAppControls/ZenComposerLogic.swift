@@ -11,6 +11,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import ZenAppTheme
 import ZenCODECore
 
 /// The pure rules behind ``ZenComposer``.
@@ -32,8 +33,8 @@ public enum ZenComposerLogic {
     /// The key hint under the field, in the terminal's words (``PromptKeyHint``,
     /// which the terminal's input panel shows too) for the keys of the composer
     /// and its window, listing, like the terminal, only the keys that do
-    /// something now, after the mode (`Prompt · `, or `Next prompt · ` while
-    /// busy).
+    /// something now, after the mode (`Prompt`, or `Next prompt` while busy).
+    /// Its separators are the app's (`ZenDotSeparator`).
     /// Ctrl+G is Session > Full Access and Ctrl+Y the chat reader, both menu
     /// key equivalents that also work from the field.
     struct KeyHint: Equatable {
@@ -50,7 +51,7 @@ public enum ZenComposerLogic {
     /// when the composer takes a prompt now (reading aloud included),
     /// `Next prompt` while a turn runs and the prompt is queued.
     static func keyHintMode(isBusy: Bool) -> String {
-        PromptKeyHint.mode(isProcessing: isBusy) + " · "
+        PromptKeyHint.mode(isProcessing: isBusy) + ZenDotSeparator.text
     }
 
     /// The hint for the composer's state, each form after its mode
@@ -72,7 +73,10 @@ public enum ZenComposerLogic {
             stopsBeforeDismissing: false,
             clearsDraft: false
         )
-        return KeyHint(full: mode + hint.full, compact: hint.compact.map { mode + $0 })
+        return KeyHint(
+            full: mode + ZenDotSeparator.widened(hint.full),
+            compact: hint.compact.map { mode + ZenDotSeparator.widened($0) }
+        )
     }
 
     /// A draft with something other than whitespace.

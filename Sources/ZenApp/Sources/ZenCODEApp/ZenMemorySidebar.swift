@@ -209,11 +209,11 @@ private struct ZenMemorySidebarHeader: View {
     @Environment(\.zenPalette) private var palette
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text("Memory")
                 .fontWeight(.bold)
                 .foregroundStyle(palette.fileSummaryHeader)
-            Text("· \(author)")
+            Text(ZenDotSeparator.text + author)
                 .foregroundStyle(palette.textMuted)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -330,7 +330,7 @@ private struct ZenMemoryEntryCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(ZenFonts.text)
-                Text(ZenMemoryEntryText.subtitle(of: entry, timeZone: .current))
+                Text(ZenDotSeparator.widened(ZenMemoryEntryText.subtitle(of: entry, timeZone: .current)))
                     .font(ZenFonts.small)
                     .foregroundStyle(palette.textMuted)
                     .lineLimit(1)

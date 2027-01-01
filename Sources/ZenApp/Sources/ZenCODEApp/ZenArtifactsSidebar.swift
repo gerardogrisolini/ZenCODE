@@ -221,11 +221,13 @@ struct ZenArtifactTurnHeader: View {
                 .rotationEffect(.degrees(disclosure.isExpanded ? 90 : 0))
                 .frame(width: 12)
                 .accessibilityHidden(true)
-            Text("Turn \(number)")
-                .fontWeight(.bold)
-                .foregroundStyle(palette.fileSummaryHeader)
-            Text("· \(Self.fileCountText(fileCount))")
-                .foregroundStyle(palette.textMuted)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("Turn \(number)")
+                    .fontWeight(.bold)
+                    .foregroundStyle(palette.fileSummaryHeader)
+                Text(ZenDotSeparator.text + Self.fileCountText(fileCount))
+                    .foregroundStyle(palette.textMuted)
+            }
             Spacer(minLength: 0)
         }
         .font(ZenFonts.transcript)

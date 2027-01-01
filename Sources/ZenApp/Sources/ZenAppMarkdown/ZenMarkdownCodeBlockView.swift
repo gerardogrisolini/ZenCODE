@@ -146,7 +146,7 @@ struct ZenMarkdownCodeBlockView: View {
 
     private func header(isDiff: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(ZenMarkdownCodePresentation.title(language: language, isDiff: isDiff))
+            Text(ZenDotSeparator.widened(ZenMarkdownCodePresentation.title(language: language, isDiff: isDiff)))
                 .font(codeFont.bold())
                 .foregroundStyle(palette.codeHeaderForeground)
             Spacer(minLength: 8)

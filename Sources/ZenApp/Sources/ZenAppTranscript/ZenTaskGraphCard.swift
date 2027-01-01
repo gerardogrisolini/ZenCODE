@@ -38,7 +38,7 @@ public struct ZenTaskGraphCard: View {
                     .foregroundStyle(palette.accent)
                 Spacer(minLength: 8)
                 if let percent = TaskPresentation.overallPercent(of: tasks) {
-                    ZenStateBadge(text: "\(graph.state.rawValue) · \(percent)%", color: stateColor)
+                    ZenStateBadge(text: "\(graph.state.rawValue)\(ZenDotSeparator.text)\(percent)%", color: stateColor)
                         .help("Graph state and overall completion")
                 } else {
                     ZenStateBadge(text: graph.state.rawValue, color: stateColor)
@@ -49,7 +49,7 @@ public struct ZenTaskGraphCard: View {
             Text(AttributedString.zen([
                 ZenTextRun(text: "graph ", color: palette.textMuted),
                 ZenTextRun(text: ZenTranscriptText.inline(graph.id, limit: 120) ?? graph.id, color: palette.inlineCodeForeground),
-                ZenTextRun(text: "  ·  revision ", color: palette.textMuted),
+                ZenTextRun(text: ZenDotSeparator.text + "revision ", color: palette.textMuted),
                 ZenTextRun(text: "\(graph.revision)", color: palette.inlineCodeForeground)
             ]))
             .font(ZenFonts.transcript)
@@ -138,7 +138,7 @@ struct ZenTaskRow: View {
         var runs: [ZenTextRun] = []
         for (index, part) in parts.enumerated() {
             if index > 0 {
-                runs.append(ZenTextRun(text: "  ·  ", color: palette.statusInactive))
+                runs.append(ZenTextRun(text: ZenDotSeparator.text, color: palette.statusInactive))
             }
             runs.append(contentsOf: part)
         }

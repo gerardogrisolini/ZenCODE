@@ -225,7 +225,7 @@ struct ZenCommandSuggestionList: View {
             Text(suggestion.title)
                 .font(ZenFonts.transcript.weight(.medium))
                 .foregroundStyle(palette.accent)
-            Text(suggestion.summary)
+            Text(ZenDotSeparator.widened(suggestion.summary))
                 .font(ZenFonts.text)
                 .foregroundStyle(palette.suggestion)
                 .lineLimit(1)

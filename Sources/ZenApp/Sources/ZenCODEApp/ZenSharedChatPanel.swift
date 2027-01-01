@@ -349,7 +349,7 @@ struct ZenSharedChatPanel: View {
     /// the composer.
     private func footerRow(_ message: ZenSharedChatPanelMessage, footer: String) -> some View {
         HStack(spacing: 8) {
-            Text(verbatim: footer)
+            Text(verbatim: ZenDotSeparator.widened(footer))
                 .font(ZenFonts.text)
                 .foregroundStyle(palette.chatBody)
                 .lineLimit(1)
@@ -373,7 +373,7 @@ struct ZenSharedChatPanel: View {
     }
 
     private func title(_ header: String) -> some View {
-        Text(verbatim: header)
+        Text(verbatim: ZenDotSeparator.widened(header))
             .font(ZenFonts.text.weight(.semibold))
             .foregroundStyle(palette.chatTitle)
             .lineLimit(1)

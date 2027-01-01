@@ -77,8 +77,8 @@ public struct ZenStatusBarState: Equatable, Sendable {
 /// the terminal's input panel. The caller places it (the composer aligns its
 /// footer with the field's text), so it has no padding of its own.
 ///
-/// The leading side lists the terminal UI's fragments joined by a dot with two
-/// spaces on each side (formatted by ``ZenStatusFormatting``): a red dot in
+/// The leading side lists the terminal UI's fragments joined by
+/// `ZenDotSeparator` (formatted by ``ZenStatusFormatting``): a red dot in
 /// full access, the app's voice indicator while voice mode is on (`mic.fill`
 /// listening, `mic.slash` paused, `waveform` reading aloud, with its tooltip,
 /// which says when live voice follows another session), a
@@ -117,7 +117,7 @@ public struct ZenStatusBar: View {
         return HStack(spacing: 0) {
             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                 if index > 0 {
-                    Text(ZenStatusFormatting.separator)
+                    Text(ZenDotSeparator.text)
                 }
                 fragmentView(fragment)
             }
@@ -164,7 +164,7 @@ public struct ZenStatusBar: View {
     private func styledText(_ runs: [ZenStatusRun]) -> Text {
         var text = AttributedString()
         for run in runs {
-            var part = AttributedString(ZenStatusFormatting.spaced(run.text))
+            var part = AttributedString(ZenDotSeparator.widened(run.text))
             part.foregroundColor = color(for: run.style)
             text.append(part)
         }

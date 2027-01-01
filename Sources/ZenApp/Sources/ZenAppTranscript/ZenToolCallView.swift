@@ -138,7 +138,7 @@ struct ZenToolCallDetailsView: View {
         let action = presentation.action.flatMap { ZenTranscriptText.inline($0) }
         let parts = [action, title == call.name ? nil : title].compactMap(\.self)
         if !parts.isEmpty {
-            Text(parts.joined(separator: " · "))
+            Text(parts.joined(separator: ZenDotSeparator.text))
                 .font(font.weight(.semibold))
                 .foregroundStyle(palette.toolLabel)
         }

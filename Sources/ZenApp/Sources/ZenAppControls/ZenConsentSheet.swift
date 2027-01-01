@@ -138,7 +138,7 @@ struct ZenConsentContent: Equatable {
         if !directory.isEmpty {
             metadata.append("⊙ " + PathPresentation.abbreviatedHome(directory, homeDirectory: homeDirectory))
         }
-        metadata.append(ChatConsentText.alwaysScopeText(for: request))
+        metadata.append(ZenDotSeparator.widened(ChatConsentText.alwaysScopeText(for: request)))
         self.metadata = metadata
     }
 }
@@ -314,7 +314,7 @@ public struct ZenConsentSheet: View {
     /// The key hint, then the buttons in the terminal's order.
     private var footer: some View {
         HStack(spacing: 8) {
-            Text("Return: \(focusedChoice.title) · Esc: Deny")
+            Text("Return: \(focusedChoice.title)\(ZenDotSeparator.text)Esc: Deny")
                 .font(ZenFonts.small)
                 .foregroundStyle(palette.permissionMetadata)
             Spacer(minLength: 12)

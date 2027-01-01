@@ -248,11 +248,11 @@ struct ZenSidebarProjectGroup: View {
             }
             HStack(spacing: 0) {
                 Text(summary.savedAt, format: .relative(presentation: .named))
-                Text(" · ")
+                Text(ZenDotSeparator.text)
                 Text(Self.messageCountText(summary.messageCount))
                     .foregroundStyle(palette.toolValue)
                 if let modelID = summary.modelID, !modelID.isEmpty {
-                    Text(" · ")
+                    Text(ZenDotSeparator.text)
                     Text(ZenStatusFormatting.modelDisplayName(modelID))
                 }
             }
@@ -346,7 +346,7 @@ private struct ZenOpenSessionRow: View {
             worktreeName.map { "Worktree \($0)" },
             showsIdentifier ? Self.identifier(of: session) : nil
         ].compactMap(\.self)
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: ZenDotSeparator.text)
     }
 
     private static func identifier(of session: ZenWindowSession) -> String {

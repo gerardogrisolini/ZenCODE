@@ -66,7 +66,7 @@ public struct ZenChoicePopover: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(state.title)
+            Text(ZenDotSeparator.widened(state.title))
                 .font(ZenFonts.title)
                 .foregroundStyle(palette.textPrimary)
             searchField
@@ -224,7 +224,7 @@ public struct ZenChoicePopover: View {
                     .font(ZenFonts.text)
                     .foregroundStyle(palette.textPrimary)
                 if let detail = item.detail, !detail.isEmpty {
-                    Text(detail)
+                    Text(ZenDotSeparator.widened(detail))
                         .font(ZenFonts.small)
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -270,7 +270,7 @@ public struct ZenChoicePopover: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Text(hint)
+            Text(ZenDotSeparator.widened(hint))
                 .font(ZenFonts.small)
                 .foregroundStyle(palette.textMuted)
                 .lineLimit(2)

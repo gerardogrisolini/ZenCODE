@@ -50,19 +50,8 @@ extension StatusLineVoiceIndicator {
 
 /// The formatting rules of the terminal UI's status bar, shared by
 /// ``ZenStatusBar``. Every function returns the same text as its
-/// `TerminalStatusBar` counterpart for the same input, except for the wider
-/// ``separator``.
+/// `TerminalStatusBar` counterpart for the same input.
 public enum ZenStatusFormatting {
-    /// The separator between fragments: the terminal's with one more space on
-    /// each side, since a space of the app's proportional font is narrow.
-    public static let separator = " \(StatusLine.separator) "
-
-    /// `text` with the terminal's separators inside it, such as the one between
-    /// the model and the thinking level, as wide as ``separator``.
-    static func spaced(_ text: String) -> String {
-        text.replacingOccurrences(of: StatusLine.separator, with: separator)
-    }
-
     // MARK: - Access mode
 
     /// What VoiceOver reads for the full-access dot.

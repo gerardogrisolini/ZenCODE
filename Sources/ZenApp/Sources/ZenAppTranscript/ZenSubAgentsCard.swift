@@ -288,7 +288,7 @@ struct ZenSubAgentRow: View {
             .map { parts in
                 var runs: [ZenTextRun] = []
                 for (index, part) in parts.enumerated() {
-                    if index > 0 { runs.append(ZenTextRun(text: " · ", color: palette.textMuted)) }
+                    if index > 0 { runs.append(ZenTextRun(text: ZenDotSeparator.text, color: palette.textMuted)) }
                     runs.append(contentsOf: part)
                 }
                 return runs

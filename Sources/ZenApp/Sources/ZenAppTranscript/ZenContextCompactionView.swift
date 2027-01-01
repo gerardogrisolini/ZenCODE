@@ -41,7 +41,7 @@ public struct ZenContextCompactionView: View {
                     GridRow {
                         Text(row.label)
                             .foregroundStyle(palette.textMuted)
-                        Text(row.value)
+                        Text(ZenDotSeparator.widened(row.value))
                             .foregroundStyle(row.isLoss ? palette.accent : palette.textPrimary)
                             .gridColumnAlignment(.leading)
                     }
@@ -70,7 +70,7 @@ public struct ZenContextCompactionView: View {
         var title = AttributedString(ZenContextCompactionFormatting.title)
         title.font = ZenFonts.transcript.bold()
         title.foregroundColor = palette.accent
-        var reason = AttributedString("  ·  \(ZenContextCompactionFormatting.reason(for: compaction.trigger))")
+        var reason = AttributedString(ZenDotSeparator.text + ZenContextCompactionFormatting.reason(for: compaction.trigger))
         reason.font = ZenFonts.transcript
         reason.foregroundColor = palette.textMuted
         title.append(reason)
