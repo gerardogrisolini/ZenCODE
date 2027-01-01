@@ -105,13 +105,10 @@ struct ZenDiffRowsView: View {
     private func gutter(of row: ZenTranscriptDiffRow?, width: Int) -> some View {
         switch lineNumbers {
         case .oldAndNew:
-            Text(zenGutter(row?.oldLineNumber, width: width))
-                .foregroundStyle(palette.codeGutter)
-            Text(zenGutter(row?.newLineNumber, width: width))
-                .foregroundStyle(palette.codeGutter)
+            ZenLineNumber(number: row?.oldLineNumber, width: width)
+            ZenLineNumber(number: row?.newLineNumber, width: width)
         case .source:
-            Text(zenGutter(row.flatMap(Self.sourceLineNumber(of:)), width: width))
-                .foregroundStyle(palette.codeGutter)
+            ZenLineNumber(number: row.flatMap(Self.sourceLineNumber(of:)), width: width)
         }
     }
 
@@ -258,8 +255,7 @@ struct ZenPatchLinesView: View {
 
     private func patchRow(_ line: ZenPatchLine, number: Int?, width: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(zenGutter(number, width: width))
-                .foregroundStyle(palette.codeGutter)
+            ZenLineNumber(number: number, width: width)
             lineText(line)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

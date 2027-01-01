@@ -12,7 +12,7 @@ import Foundation
 /// settings configure for it.
 ///
 /// ``ChatSessionController/statusModel()`` produces it, so every channel names
-/// the model and sizes the window the same way (the terminal's `0.0k/1.0m`).
+/// the model and sizes the window the same way (the terminal's `0.0k / 1.0m`).
 public struct ChatStatusModel: Sendable, Equatable {
     /// The model's name as a status bar shows it: the provider's model id
     /// (`claude-opus-5-5`), not the settings manifest's id

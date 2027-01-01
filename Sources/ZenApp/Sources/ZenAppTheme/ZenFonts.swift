@@ -46,6 +46,11 @@ public enum ZenFonts {
     /// one point under ``transcript``; the `Thinking` title and the name of the
     /// tool keep ``transcript``, in bold.
     public static let detail: Font = font(.regular, size: 13)
+    /// The line numbers of code and diffs, two points under ``transcript``.
+    public static let gutter: Font = font(.regular, size: 12)
+    /// The line numbers in the details of a tool call, two points under
+    /// ``detail``.
+    public static let detailGutter: Font = font(.regular, size: 11)
     /// The status bar and the composer's key hint: smaller.
     public static let status: Font = font(.regular, size: 12)
     /// Secondary lines outside the conversation.
@@ -75,4 +80,7 @@ extension EnvironmentValues {
     /// ``ZenFonts/transcript`` by default. A reasoning block and the details of
     /// a tool call set ``ZenFonts/detail`` for what they contain.
     @Entry public var zenTranscriptFont: Font = ZenFonts.transcript
+    /// The font of the line numbers beside that code, ``ZenFonts/gutter`` by
+    /// default. The details of a tool call set ``ZenFonts/detailGutter``.
+    @Entry public var zenGutterFont: Font = ZenFonts.gutter
 }

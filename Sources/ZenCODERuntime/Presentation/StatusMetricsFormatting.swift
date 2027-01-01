@@ -13,7 +13,7 @@ import Foundation
 
 /// The channel-neutral text of the status metrics.
 public enum StatusMetricsFormatting {
-    /// `"used/max"`: the used tokens (`usedTokens`, else `metricUsedTokens`)
+    /// `"used / max"`: the used tokens (`usedTokens`, else `metricUsedTokens`)
     /// and the context window, with `"0.0k"` without a used count and `"--"`
     /// without a positive maximum.
     public static func tokenWindowText(
@@ -24,9 +24,9 @@ public enum StatusMetricsFormatting {
         let resolvedUsedTokens = usedTokens ?? metricUsedTokens
         let usedText = resolvedUsedTokens.map(contextTokenCountText) ?? "0.0k"
         guard let maxTokens, maxTokens > 0 else {
-            return "\(usedText)/--"
+            return "\(usedText) / --"
         }
-        return "\(usedText)/\(contextTokenCountText(maxTokens))"
+        return "\(usedText) / \(contextTokenCountText(maxTokens))"
     }
 
     /// A context-window size or the tokens used in it: `%.1fm` from a

@@ -251,6 +251,23 @@ func zenGutter(_ number: Int?, width: Int) -> String {
     return String(repeating: "\u{2007}", count: max(0, width - text.count)) + text
 }
 
+/// A line number of code or a diff in `codeGutter`, smaller than the line
+/// beside it (`zenGutterFont`); without a number, the empty column.
+struct ZenLineNumber: View {
+    let number: Int?
+    /// The digits of the widest number of the block.
+    let width: Int
+
+    @Environment(\.zenPalette) private var palette
+    @Environment(\.zenGutterFont) private var font
+
+    var body: some View {
+        Text(zenGutter(number, width: width))
+            .font(font)
+            .foregroundStyle(palette.codeGutter)
+    }
+}
+
 /// Source lines with `codeGutter` line numbers on the code background,
 /// bounded with a "Show more" toggle.
 struct ZenCodeLinesView: View {
@@ -269,8 +286,7 @@ struct ZenCodeLinesView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(bounded.lines.enumerated()), id: \.offset) { index, line in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(zenGutter(index + 1, width: width))
-                            .foregroundStyle(palette.codeGutter)
+                        ZenLineNumber(number: index + 1, width: width)
                         Text(line)
                             .foregroundStyle(palette.codeForeground)
                             .frame(maxWidth: .infinity, alignment: .leading)

@@ -27,7 +27,7 @@ public struct ZenWindowStatus: Equatable, Sendable {
     public var metrics: DirectAgentGenerationMetrics?
     /// The context window of the session: the one the runtime reports once a
     /// turn has run, until then the one the settings configure for the model
-    /// (no tokens used), so the status bar shows `0.0k/<max>` from the start.
+    /// (no tokens used), so the status bar shows `0.0k / <max>` from the start.
     public var contextWindow: DirectAgentContextWindowStatus?
     /// The subscription usage of the account.
     public var subscriptionUsage: DirectAgentSubscriptionUsageStatus?

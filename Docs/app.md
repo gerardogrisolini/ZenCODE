@@ -312,8 +312,10 @@ suggests.
 The text of the reasoning and the target and details of a tool call are at 13
 points (`ZenFonts.detail`), beside and under a `Thinking` title and a tool name
 that are bold and in the size of the rest, so the closed lines of the two look
-alike. The line numbers and the markers of a diff are as wide as each other, so
-its code starts in one column.
+alike. The line numbers of code and diffs are two points under the code beside
+them: 12 points (`ZenFonts.gutter`), and 11 in the details of a tool call
+(`ZenFonts.detailGutter`). The numbers of a block are as wide as each other, and
+so are the markers of a diff, so its code starts in one column.
 On a dark background the primary text is a light gray, as in a terminal profile,
 not pure white. The [status bar](#status-bar) and the composer's key hint above
 it are at 12 points (`ZenFonts.status`). The chat reader, the rest of the
@@ -321,11 +323,11 @@ sidebars, the choice popovers, and the dialogs have the same size
 (`ZenFonts.text`), with 13 points for the secondary lines outside the
 conversation (`ZenFonts.small`), 15 for the text of their glass buttons
 (`ZenFonts.button`), and larger titles. The only smaller characters are the
-reasoning, the target and details of a tool call, the status bar, the key hint,
-the number on a toolbar badge, and the glyphs of the small controls. The fonts
-are in `ZenFonts` alone. What macOS draws has its own font: the menu bar,
-context menus, the title of the window, tooltips, and alerts and confirmation
-dialogs.
+reasoning, the target and details of a tool call, the line numbers, the status
+bar, the key hint, the number on a toolbar badge, and the glyphs of the small
+controls. The fonts are in `ZenFonts` alone. What macOS draws has its own font:
+the menu bar, context menus, the title of the window, tooltips, and alerts and
+confirmation dialogs.
 
 The transcript shows what the terminal shows:
 
@@ -1208,9 +1210,9 @@ indicator after the first one, drawn with an SF Symbol for each state:
 - the selected agent's name, the model, and the thinking level, with a spinner
   while a turn runs; the model is named as in the terminal, by the provider's
   model id (`claude-opus-5-5`, not the settings' `claude:claude-opus-5-5`);
-- the context window, `used/max`, with a small gauge. It shows from the start
+- the context window, `used / max`, with a small gauge. It shows from the start
   of the session, with the limit configured for the model in the settings
-  (`0.0k/<max>`), until the first turn reports the window of the runtime;
+  (`0.0k / <max>`), until the first turn reports the window of the runtime;
   without a configured limit it appears with that first report;
 - the elapsed time of the turn, live, then the duration of the last response;
 - the token counts (`c:` cached, `p:` prompt, `g:` generated);

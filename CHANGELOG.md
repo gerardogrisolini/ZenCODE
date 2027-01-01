@@ -10,6 +10,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Changed
+
+- The status bar, in the terminal and in the macOS app, shows the context window
+  with a space around the slash: `0.0k / 1.0m`.
+- In the macOS app, the line numbers of code and diffs are two points smaller
+  than the code beside them.
+
 ## [13.0.0] - 2027-01-01
 
 ### Breaking

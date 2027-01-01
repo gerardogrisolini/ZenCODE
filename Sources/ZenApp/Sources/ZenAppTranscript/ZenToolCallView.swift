@@ -62,6 +62,7 @@ public struct ZenToolCallView: View {
             if isExpanded {
                 ZenToolCallDetailsView(call: call, result: result)
                     .environment(\.zenTranscriptFont, ZenFonts.detail)
+                    .environment(\.zenGutterFont, ZenFonts.detailGutter)
                     .padding(.leading, 18)
                     .transition(.opacity)
             }
