@@ -10,8 +10,21 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+## [13.0.0] - 2027-01-01
+
 ### Breaking
 
+- **The local DS4 runtime is removed, with no migration.** `zen` no longer runs a
+  DS4 model in its own process. **Before you update, remove by hand from
+  `settings.json` the DS4 provider (`"id": "ds4"`) and its models
+  (`"providerID": "ds4"`):** otherwise the whole file can no longer be read. Also
+  delete the `.ds4kv` files in the session folders
+  (`~/.zencode/sessions/<project key>/`), which `zen` would otherwise read whole
+  when it lists the sessions, and the `~/.zencode/ds4` folder. The `tok/s` counter
+  of the status bar, in the terminal and in the macOS app, and the preview of a
+  tool call while the model writes it are gone too, since only DS4 fed them.
+  **Embedders:** the public Swift APIs that served DS4 and these two features are
+  removed.
 - **The commands of `local.exec` run in a sandbox of the operating system, in the
   foreground and in the background.** It applies in every mode, full access
   included, and nothing turns it off. Approvals do not change. A command can read
@@ -36,36 +49,6 @@ Release tags follow the strict `vX.Y.Z` contract described in
   commands.", because the helper entry point of the sandbox is not public. On
   macOS they work, in the sandbox, `DirectExecJobRuntime.startBackgroundJob`
   included. See "Command Sandbox" in `Docs/embedding.md`.
-
-### Changed
-
-- **macOS app:** the app is all in Nunito instead of the system fonts: the
-  conversation with its code, diffs, and tool output, the composer, the status
-  bar, the sidebars, the popovers, and the dialogs. The fonts are included in the
-  app, with their license (SIL Open Font License 1.1).
-  Nothing is monospaced any more, so code and output in columns no longer line up
-  as in a terminal; the line numbers and the markers of a diff still do. What
-  macOS draws, such as the menus and the alerts, keeps its own font.
-- **macOS app:** the text is about two points larger everywhere: 14 points in the
-  conversation, the composer, and the sidebars, 13 in the reasoning, the details
-  of a tool call, and the secondary lines, 12 in the status bar and the key hint.
-  What macOS draws keeps its own size.
-
-## [13.0.0] - 2026-12-31
-
-### Breaking
-
-- **The local DS4 runtime is removed, with no migration.** `zen` no longer runs a
-  DS4 model in its own process. **Before you update, remove by hand from
-  `settings.json` the DS4 provider (`"id": "ds4"`) and its models
-  (`"providerID": "ds4"`):** otherwise the whole file can no longer be read. Also
-  delete the `.ds4kv` files in the session folders
-  (`~/.zencode/sessions/<project key>/`), which `zen` would otherwise read whole
-  when it lists the sessions, and the `~/.zencode/ds4` folder. The `tok/s` counter
-  of the status bar, in the terminal and in the macOS app, and the preview of a
-  tool call while the model writes it are gone too, since only DS4 fed them.
-  **Embedders:** the public Swift APIs that served DS4 and these two features are
-  removed.
 
 ### Added
 
@@ -263,23 +246,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
   `zen --setup` > **Agents**, edit it, add **Sessions** to its tools, and choose
   `Use recommended instructions`, which replaces only the instructions. See
   "Assistant" in `Docs/agents.md`.
-- **macOS app:** the conversation has one text size, 12 points as in Terminal by
-  default, for everything it shows: prompts, answers with their headings, code,
-  tool calls, cards, labels, and the composer. The text of the reasoning, the
-  command or file of a tool call, and its details are one size smaller; the
-  `Thinking` title and the name of the tool are not, and both are bold. The
-  sidebars, the popovers, and the dialogs use the same size, with 11 points for
-  their secondary lines. The status bar and the composer's key hint above it have
-  10.
-- **macOS app:** the whole transcript is monospaced, as in the terminal, no
-  longer only its code and tool calls: prompts, answers with their headings and
-  tables, reasoning, and cards, in the tab of a sub-agent and in the tasks and
-  artifacts sidebars too. So is the composer, no longer only its key hint. The
-  rest of the app, except the status bar, has the system font, now also the chat
-  reader and the dialogs.
+- **macOS app:** the app is all in Nunito instead of the system fonts: the
+  conversation with its code, diffs, and tool output, the composer, the status
+  bar, the sidebars, the popovers, and the dialogs. The fonts are included in the
+  app, with their license (SIL Open Font License 1.1).
+  Nothing is monospaced any more, so code and output in columns no longer line up
+  as in a terminal; the line numbers and the markers of a diff still do. What
+  macOS draws, such as the menus and the alerts, keeps its own font.
+- **macOS app:** the conversation has one text size, 14 points, for everything it
+  shows: prompts, answers with their headings, code, tool calls, cards, labels,
+  and the composer. The text of the reasoning, the command or file of a tool
+  call, and its details have 13; the `Thinking` title and the name of the tool do
+  not, and both are bold. The sidebars, the popovers, and the dialogs use the
+  same size, with 13 points for their secondary lines. The status bar and the
+  composer's key hint above it have 12. What macOS draws keeps its own size.
 - **macOS app:** on a dark background the primary text is a light gray, as in the
-  terminal, no longer pure white, and the monospaced characters are exactly 7.5
-  points wide, so on a Retina display the same letter always looks the same.
+  terminal, no longer pure white.
 - **macOS app:** the reasoning in a `Thinking` block has the muted colors of the
   terminal for inline code, headings, links, and code blocks, instead of one
   gray, and is no longer in italics, here and in the sub-agent card.
