@@ -424,13 +424,17 @@ struct AgentCreateBatchTests {
 
             let store = recorder.store()
             try await UsageStatisticsRecorder.$current.withValue(recorder) {
-                _ = try await runtime.closeAgent(arguments: target, rootSessionID: "root")
+                let report = try await runtime.closeAgent(arguments: target, rootSessionID: "root")
+                #expect(report.contains("latest_output:"))
                 #expect(try store.loadVerdicts().isEmpty)
-                // An agent already closed can still be judged.
-                _ = try await runtime.closeAgent(
+                let closed = try #require(await runtime.snapshots(for: [agentID]).first)
+                // An agent already closed can still be judged, without closing it again.
+                let judged = try await runtime.closeAgent(
                     arguments: target.merging(["accepted": .bool(false), "complexity": .number(7)]) { id, _ in id },
                     rootSessionID: "root"
                 )
+                #expect(!judged.contains("latest_output"))
+                #expect(await runtime.snapshots(for: [agentID]).first?.updatedAt == closed.updatedAt)
             }
             await runtime.shutdown()
 
@@ -468,6 +472,70 @@ struct AgentCreateBatchTests {
         #expect(advice(verdicts(4, complexity: 6)) == "not enough data (4/5)")
         // Raised to 7, rejected there and back to 6: those rejections block the next raise.
         #expect(advice(verdicts(12, complexity: 6) + verdicts(2, complexity: 7, accepted: false)) == "keep")
+    }
+
+    @Test
+    func aBindingTakesTheVerdictsOfTheModelItRefersToNow() {
+        let models = ["haiku", "sonnet"].map { name in
+            AgentSettingsModelManifest(
+                id: "claude:\(name)", kind: .remoteAPI, modelID: name,
+                provider: AgentRemoteProvider(id: "claude", modelID: name)
+            )
+        }
+        // The binding kept the ID of its previous model and names the new one by an alias.
+        let profile = AgentProfile(
+            id: "developer", name: "Developer", role: .developer,
+            modelBindings: [AgentModelBinding(id: "claude:haiku", modelID: "Sonnet", capability: 3)]
+        )
+        func verdicts(_ count: Int, model: String, accepted: Bool) -> [BindingVerdict] {
+            Array(repeating: BindingVerdict(
+                accepted: accepted, complexity: 3, day: "2026-12-20",
+                model: model, profile: "Developer"
+            ), count: count)
+        }
+
+        let markdown = BindingStatistics.markdown(
+            profiles: [profile],
+            models: models,
+            verdicts: verdicts(5, model: "claude:haiku", accepted: false)
+                + verdicts(2, model: "claude:sonnet", accepted: true),
+            isRecordingEnabled: true
+        )
+
+        #expect(markdown.contains("| Developer | Sonnet | 3 | 2 | 0 |"))
+    }
+
+    @Test func closingAnAgentWhoseGraphIsNoLongerCurrentCancelsItsAttempt() async throws {
+        try await Self.withWorkspace { workspace in
+            let orchestrator = SessionTaskOrchestrator()
+            let graph = try await orchestrator.createTasks(
+                sessionID: "default",
+                tasks: [TaskDefinition(id: "a", title: "A")]
+            )
+            let probe = BatchBackendProbe()
+            let runtime = Self.makeRuntime(probe)
+            await runtime.installTaskOrchestrator(orchestrator)
+            _ = try await runtime.createAgents(
+                arguments: Self.batch([Self.item("alpha", ["taskID": .string("a")])]),
+                workingDirectory: workspace,
+                parentAllowedToolNames: nil
+            )
+            let agentID = try #require(probe.backends.first?.agentID)
+            // Another graph becomes current while the agent's attempt is active.
+            _ = try await orchestrator.createGraph(
+                sessionID: "default",
+                id: "next",
+                source: .manual,
+                tasks: [TaskDefinition(id: "b", title: "B")],
+                archivePreviousCurrent: false
+            )
+
+            _ = try await runtime.closeAgent(arguments: ["id": .string(agentID)], rootSessionID: "default")
+
+            let task = try await orchestrator.task(sessionID: "default", taskID: "a", graphID: graph.id).task
+            #expect(task.attempts.map(\.status) == [.cancelled])
+            await runtime.shutdown()
+        }
     }
 
     // MARK: - Support

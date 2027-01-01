@@ -10,27 +10,36 @@ import ToolCore
 
 extension DirectSubAgentRuntime {
     /// Closes the agent of `rootSessionID` that `arguments` name, as
-    /// `agent.close` does, and records the verdict they may carry.
+    /// `agent.close` does, and records the verdict they may carry. An agent
+    /// already closed only takes the verdict: its close does not run again.
     public func closeAgent(
         arguments: [String: JSONValue],
         rootSessionID: String
     ) async throws -> String {
-        let id = try resolveCloseTargetID(arguments: arguments, rootSessionID: rootSessionID)
-        // Read before the close, which may prune the record.
-        let agent = id.flatMap { agents[$0] }
-        guard let id, let output = try await closeRecord(id, where: { $0.rootSessionID == rootSessionID }) else {
+        guard let id = try resolveCloseTargetID(arguments: arguments, rootSessionID: rootSessionID) else {
             throw DirectSubAgentRuntimeError.missingArgument("id")
         }
-        return output + recordVerdict(arguments: arguments, of: agent)
+        if let agent = agents[id], agent.status == .closed {
+            return "Delegated sub-agent \(id) is already closed." + recordVerdict(arguments: arguments, of: agent)
+        }
+        guard let agent = try await closeRecord(id, where: { $0.rootSessionID == rootSessionID }) else {
+            throw DirectSubAgentRuntimeError.missingArgument("id")
+        }
+        // A call that judges the result comes after `agent.wait` has delivered it.
+        let report = Self.renderSnapshots(
+            [snapshot(from: agent)],
+            includeLatestOutput: Self.firstBool(["accepted"], in: arguments) == nil
+        )
+        return "Closed delegated sub-agent.\n" + report + recordVerdict(arguments: arguments, of: agent)
     }
 
     /// Records the `accepted` judgment of a closed `agent` on a model binding with a completed turn,
     /// and returns the line to add to the report, empty unless `complexity` is missing.
-    private func recordVerdict(arguments: [String: JSONValue], of agent: AgentRecord?) -> String {
+    private func recordVerdict(arguments: [String: JSONValue], of agent: AgentRecord) -> String {
         let recorder = UsageStatisticsRecorder.current
         guard recorder.isEnabled,
               let accepted = Self.firstBool(["accepted"], in: arguments),
-              let agent, agent.completedExecutionRevision > 0,
+              agent.completedExecutionRevision > 0,
               let profile = agent.profileName,
               let model = agent.configuredModelID else {
             return ""
@@ -75,10 +84,10 @@ extension DirectSubAgentRuntime {
         }
     }
 
-    /// Closes the agent `id` and returns what `agent.close` reports; `nil`,
-    /// changing nothing, when there is none or `predicate` rejects its record,
-    /// read in the same step that closes it.
-    private func closeRecord(_ id: String, where predicate: (AgentRecord) -> Bool) async throws -> String? {
+    /// Closes the agent `id` and returns its closed record; `nil`, changing
+    /// nothing, when there is none or `predicate` rejects its record, read in
+    /// the same step that closes it.
+    private func closeRecord(_ id: String, where predicate: (AgentRecord) -> Bool) async throws -> AgentRecord? {
         guard let closing = mutateAgent(id, where: predicate, { agent in
             let task = agent.revokeWorkLoop()
             agent.pendingPrompts.removeAll()
@@ -102,6 +111,7 @@ extension DirectSubAgentRuntime {
             do {
                 _ = try await taskOrchestrator.cancelAttempt(
                     sessionID: agent.rootSessionID,
+                    graphID: agent.taskGraphID,
                     taskID: taskID,
                     attemptID: attemptID,
                     reason: "Delegated sub-agent closed."
@@ -125,8 +135,7 @@ extension DirectSubAgentRuntime {
         if let taskCancellationError {
             throw taskCancellationError
         }
-        return "Closed delegated sub-agent.\n"
-            + Self.renderSnapshots([snapshot(from: agent)], includeLatestOutput: true)
+        return agent
     }
 
     /// Ends the backend and the session of the stopped `agent`, the last step

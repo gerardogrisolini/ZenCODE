@@ -3235,11 +3235,17 @@ statistics** deletes whole months.
 `DirectSubAgentRuntime.closeAgent(arguments:rootSessionID:)` is the only place
 that records a verdict, after the close succeeded, for an agent on a model binding
 (`configuredModelID`) with a completed turn, with or without a task, and only
-while the collection is on. `TaskRecord.bindingVerdictPolicy` asks for it, added
-by `SystemPromptBuilder.collaborationSection` only while the collection is on. The
+while the collection is on. An agent already closed only takes the verdict: its
+close does not run again. A call with `accepted` answers without the agent's
+output, which `agent.wait` has already delivered.
+`TaskRecord.bindingVerdictPolicy` asks for it, added by
+`SystemPromptBuilder.collaborationSection` only while the collection is on. The
 line shares the month file without a `v`, so the delta reader skips it;
 `loadVerdicts()` picks verdict lines by their first sorted key, `accepted`. A
-failed write is logged and never fails the close.
+failed write is logged and never fails the close. A verdict names the canonical
+model ID: `BindingStatistics.markdown` resolves each binding to it through
+`AgentDelegationCatalog` (falling back to its `modelID`) and never matches by the
+binding `id`, which outlives a change of model.
 
 **Process settings.** `AgentRuntimeSettingsApplication` (`Agent/Settings/Store`)
 is the one place that applies the saved settings that govern process-wide state:

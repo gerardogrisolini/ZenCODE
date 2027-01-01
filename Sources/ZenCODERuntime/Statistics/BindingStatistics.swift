@@ -50,9 +50,11 @@ enum BindingStatistics {
     }
 
     /// The report as Markdown: one row per binding with a capability, in the order of `profiles`
-    /// and then by capability. `verdicts` are oldest first.
+    /// and then by capability. A binding takes the verdicts of the model of `models` it refers to
+    /// now. `verdicts` are oldest first.
     static func markdown(
         profiles: [AgentProfile],
+        models: [AgentSettingsModelManifest],
         verdicts: [BindingVerdict],
         isRecordingEnabled: Bool
     ) -> String {
@@ -61,8 +63,13 @@ enum BindingStatistics {
                 .compactMap { binding in binding.capability.map { (binding: binding, capability: $0) } }
                 .sorted { $0.capability < $1.capability }
                 .map { binding, capability in
+                    // A verdict stores the canonical model ID, which the binding may name by an
+                    // alias; the binding `id` may still name a model it referred to before.
+                    let modelID = (try? AgentDelegationCatalog.catalogModel(for: binding, in: models).get().id)
+                        ?? binding.modelID
+                    let modelKey = AgentDelegationCatalog.lookupKey(modelID)
                     let judged = verdicts.filter {
-                        $0.profile == profile.name && ($0.model == binding.modelID || $0.model == binding.id)
+                        $0.profile == profile.name && AgentDelegationCatalog.lookupKey($0.model) == modelKey
                     }
                     let latest = judged.suffix(window)
                     let accepted = latest.count(where: \.accepted)

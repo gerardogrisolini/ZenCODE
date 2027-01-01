@@ -55,11 +55,13 @@ extension ChatSessionController {
         let store = recorder.store()
         do {
             let profiles = try AgentProfileStore.loadRequired()
+            let models = AgentDelegationCatalog.liveSnapshot().models
             let verdicts = try await Task.detached(priority: .utility) {
                 try store.loadVerdicts()
             }.value
             let markdown = BindingStatistics.markdown(
                 profiles: profiles,
+                models: models,
                 verdicts: verdicts,
                 isRecordingEnabled: recorder.isEnabled
             )

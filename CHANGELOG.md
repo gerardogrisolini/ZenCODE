@@ -31,6 +31,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - In the macOS app, the characters are a little further apart, except in the text
   you type.
 
+### Fixed
+
+- `agent.close` now closes a sub-agent whose task graph is no longer the current
+  one. Before, it failed and left the task attempt active.
+
 ## [13.0.0] - 2027-01-01
 
 ### Breaking
