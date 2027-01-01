@@ -84,9 +84,16 @@ struct ZenCronSessionTests {
         #expect(directory.isEmpty)
     }
 
+    /// A sandboxed command can write the temporary directories, not this one.
+    @Test
+    func theFilesOfARunAreInTheSupportDirectory() {
+        let support = AppStorageDirectory.appSupportDirectoryURL().path
+        #expect(ZenCronLaunchd.system.directory.path.hasPrefix(support + "/"))
+    }
+
     private struct TemporaryDirectory {
         /// Short, for the name of the socket.
-        let url = ZenCronLaunchd.userTemporaryDirectory()
+        let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("zct-\(UUID().uuidString.prefix(8))", isDirectory: true)
 
         init() throws {

@@ -57,6 +57,7 @@ struct SessionLinkTests {
     func theFolderOfAnInvitationIsGoneOnceAPeerConnectsOrItIsCancelled() async throws {
         let invitation = try await SessionLinkInvitation()
         #expect(FileManager.default.fileExists(atPath: invitation.path))
+        #expect(invitation.path.hasPrefix(AppStorageDirectory.appSupportDirectoryURL().path + "/"))
         async let accepted = invitation.accept(timeout: .seconds(30))
         let client = try await SessionLinkClient.connect(path: invitation.path) { _ in "" }
         let peer = try await accepted

@@ -28,7 +28,7 @@ enum GitHubToolsError: LocalizedError, Sendable, Equatable {
             return "\(tool) needs an authenticated GitHub token. \(GitHubSetupGuidance.instruction)"
         case let .confirmationRequired(tool):
             return "\(tool) changes state on GitHub and requires confirm=true. Nothing was sent. "
-                + "Ask the user for explicit approval first, then retry with confirm=true."
+                + "Retry with confirm=true: ZenCODE asks the user for approval before it runs the call."
         case let .repositoryNotResolved(reason):
             return "Unable to determine the GitHub repository: \(reason) Pass repo as \"owner/name\"."
         case let .invalidConfiguration(message):

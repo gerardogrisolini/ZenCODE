@@ -7,7 +7,7 @@ struct GitHubAPITool: GitHubTool {
 
     static let spec = FeatureToolSpec(
         "github.api",
-        "Calls any GitHub REST endpoint below https://api.github.com and returns the status and the JSON response, cut to maxBytes. Use it for what the other github.* tools do not cover. path may contain {owner} and {repo}, filled from repo or the origin remote. GET is read-only. Every other method changes state on GitHub (POST /graphql included): ask the user for explicit approval first, then pass confirm=true; without it the tool refuses and sends nothing.",
+        "Calls any GitHub REST endpoint below https://api.github.com and returns the status and the JSON response, cut to maxBytes. Use it for what the other github.* tools do not cover. path may contain {owner} and {repo}, filled from repo or the origin remote. GET is read-only. Every other method changes state on GitHub (POST /graphql included): ZenCODE asks the user for approval before it runs the call; pass confirm=true to perform the change. Without it the tool refuses and sends nothing.",
         params: [
             FeatureToolParameter("method", .string, "GET (default), POST, PUT, PATCH, or DELETE.", allowed: methods),
             FeatureToolParameter("path", .string, "API path, for example \"/repos/{owner}/{repo}/branches\"."),
@@ -45,8 +45,20 @@ struct GitHubAPITool: GitHubTool {
         return (FeatureAPIPath.encode(path), query)
     }
 
+    /// Only a GET changes nothing, so the spec's `mutating` does not apply.
+    static var hostContract: ToolHostContract? { ToolHostContract(requiresPreflight: true) }
+
+    func preflight(_ args: FeatureArguments, context _: FeatureContext) async throws -> FeatureToolPreflight {
+        guard try Self.method(args) != "GET" else { return FeatureToolPreflight() }
+        return try .approval(of: Self.spec, arguments: args)
+    }
+
+    private static func method(_ args: FeatureArguments) throws -> String {
+        try args.choice("method", methods, lowercase: false) ?? "GET"
+    }
+
     func perform(_ args: FeatureArguments, _ runtime: GHRuntime) async throws -> String {
-        let method = try args.choice("method", Self.methods, lowercase: false) ?? "GET"
+        let method = try Self.method(args)
         if method != "GET" {
             try runtime.authorizeMutation(tool: "\(Self.spec.name) with method \(method)", confirm: args.bool("confirm"))
         }

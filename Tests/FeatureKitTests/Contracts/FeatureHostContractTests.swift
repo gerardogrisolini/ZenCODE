@@ -215,6 +215,48 @@ struct FeatureHostContractTests {
         }
     }
 
+    // MARK: - Spec tools
+
+    private static func sampleSpec(mutating: Bool) -> FeatureToolSpec {
+        FeatureToolSpec(
+            name: "sample.write", description: "D", mutating: mutating,
+            title: "Sample", action: "Write", kind: .other
+        )
+    }
+
+    private struct MutatingSpecTool: FeatureSpecTool {
+        static let spec = sampleSpec(mutating: true)
+
+        func run(_: FeatureArguments, context _: FeatureContext) async throws -> String { "ok" }
+    }
+
+    private struct ReadingSpecTool: FeatureSpecTool {
+        static let spec = sampleSpec(mutating: false)
+
+        func run(_: FeatureArguments, context _: FeatureContext) async throws -> String { "ok" }
+    }
+
+    /// The model writes `confirm` itself: only the host's request is consent.
+    @Test
+    func aMutatingSpecToolAsksForTheUsersApproval() async throws {
+        let arguments = Data(#"{"title":"a/b","number":3,"confirm":true}"#.utf8)
+        let context = FeatureContext(workingDirectory: URL(fileURLWithPath: "/tmp/work"), environment: [:])
+
+        let mutating = AnyFeatureTool(MutatingSpecTool())
+        #expect(mutating.descriptor.hostContract == ToolHostContract(requiresPreflight: true))
+        #expect(
+            try await mutating.preflight(inputData: arguments, context: context) == FeatureToolPreflight(
+                authorization: .operation(
+                    title: "Sample", command: #"sample.write {"number":3,"title":"a/b"}"#, destructive: true
+                )
+            )
+        )
+
+        let reading = AnyFeatureTool(ReadingSpecTool())
+        #expect(reading.descriptor.hostContract == nil)
+        #expect(try await reading.preflight(inputData: arguments, context: context) == FeatureToolPreflight())
+    }
+
     // MARK: - Verification
 
     @Test

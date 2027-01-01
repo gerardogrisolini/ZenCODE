@@ -7,7 +7,7 @@ struct GitLabAPITool: GitLabTool {
 
     static let spec = FeatureToolSpec(
         "gitlab.api",
-        "Calls any GitLab REST endpoint of the instance in use and returns the status and the JSON response, cut to maxBytes. Use it for what the other gitlab.* tools do not cover. path is relative to /api/v4 (for example \"/projects/{project}/repository/branches\"); {project} is replaced with the URL-encoded id of project or of the origin remote. The path \"/graphql\" calls the GraphQL endpoint (/api/graphql). GET is read-only. Every other method changes state on GitLab (POST /graphql included): ask the user for explicit approval first, then pass confirm=true; without confirm=true a non-GET call refuses and sends nothing (a cooperative, feature-level gate).",
+        "Calls any GitLab REST endpoint of the instance in use and returns the status and the JSON response, cut to maxBytes. Use it for what the other gitlab.* tools do not cover. path is relative to /api/v4 (for example \"/projects/{project}/repository/branches\"); {project} is replaced with the URL-encoded id of project or of the origin remote. The path \"/graphql\" calls the GraphQL endpoint (/api/graphql). GET is read-only. Every other method changes state on GitLab (POST /graphql included): ZenCODE asks the user for approval before it runs the call; pass confirm=true to perform the change. Without confirm=true a non-GET call refuses and sends nothing.",
         params: [
             FeatureToolParameter("method", .string, "GET (default), POST, PUT, PATCH, or DELETE.", allowed: methods),
             FeatureToolParameter("path", .string, "API path relative to /api/v4, for example \"/projects/{project}/repository/branches\"."),
@@ -66,8 +66,20 @@ struct GitLabAPITool: GitLabTool {
         return Target(root: .rest, path: FeatureAPIPath.encode(path), query: query)
     }
 
+    /// Only a GET changes nothing, so the spec's `mutating` does not apply.
+    static var hostContract: ToolHostContract? { ToolHostContract(requiresPreflight: true) }
+
+    func preflight(_ args: FeatureArguments, context _: FeatureContext) async throws -> FeatureToolPreflight {
+        guard try Self.method(args) != "GET" else { return FeatureToolPreflight() }
+        return try .approval(of: Self.spec, arguments: args)
+    }
+
+    private static func method(_ args: FeatureArguments) throws -> String {
+        try args.choice("method", methods, lowercase: false) ?? "GET"
+    }
+
     func perform(_ args: FeatureArguments, _ runtime: GLRuntime) async throws -> String {
-        let method = try args.choice("method", Self.methods, lowercase: false) ?? "GET"
+        let method = try Self.method(args)
         if method != "GET" {
             try runtime.authorizeMutation(tool: "\(Self.spec.name) with method \(method)", confirm: args.bool("confirm"))
         }

@@ -10,6 +10,33 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Security
+
+- The socket of a session link, and on macOS the files of a run that cron
+  started, are now in the support directory (`~/.zencode/links` and
+  `~/.zencode/cron`) instead of the temporary directory. A command in the sandbox
+  could replace them there, and so answer the consent requests of the guided
+  session, or start a job in your login session.
+- The GitHub and GitLab tools that change remote state, and `github.api` and
+  `gitlab.api` with a method other than GET, now ask for your approval before
+  they run, like `git.push`. Until now `confirm=true`, which the model sets
+  itself, was enough. **Update your installed features with `zen --setup`:** one
+  that is not updated still runs these calls without asking. A tool of a feature
+  of your own declared with `mutating: true` asks too, once you rebuild it.
+- `/cron add` now refuses a folder whose path contains a line break. Such a path
+  would have added lines to your crontab.
+- A `zen` installed with the `curl` installer no longer looks for its sources in
+  the temporary checkout it was built in. A command in the sandbox could put a
+  package there, and installing a feature would have compiled it.
+
+### Fixed
+
+- Linux: setup downloads the speech recognition model of Telegram voice messages
+  again. The Parakeet TDT 0.6B v3 archive was replaced upstream (from 487,211,443
+  to 488,140,948 bytes), so the pinned size and SHA-256 no longer matched and the
+  download was refused. To complete the installation, run `zen --setup` >
+  Telegram remote control > Download voice-message files.
+
 ## [13.0.0] - 2027-01-01
 
 ### Breaking

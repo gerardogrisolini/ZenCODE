@@ -202,9 +202,10 @@ private final class SupportDirectoryOverride: Sendable {
 
 /// Lazily resolved, process-stable sandbox for test harnesses.
 ///
-/// The path embeds the process id and one UUID so two concurrent or successive
-/// test processes never share state, while every call inside one process
-/// returns the same directory.
+/// The path embeds the process id and part of one UUID so two concurrent or
+/// successive test processes never share state, while every call inside one
+/// process returns the same directory. The name is short because sockets live
+/// under the folder, and the path of a socket is limited.
 private final class TestHarnessSandbox: Sendable {
     private let value = Mutex<URL?>(nil)
 
@@ -215,7 +216,7 @@ private final class TestHarnessSandbox: Sendable {
             }
             let resolved = FileManager.default.temporaryDirectory
                 .appendingPathComponent(
-                    "zencode-test-support-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
+                    "zts-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString.prefix(8))",
                     isDirectory: true
                 )
                 .standardizedFileURL

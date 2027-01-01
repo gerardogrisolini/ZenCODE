@@ -16,7 +16,8 @@ struct ChatFixture {
 
     /// Runs `body` with the support directory scoped to a new folder, removed afterwards.
     static func run<T>(_ body: (ChatFixture) async throws -> T) async throws -> T {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString)")
+        // Short: sockets live below the support directory, and their path is limited to 103 bytes.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString.prefix(8))")
         let fixture = ChatFixture(support: root.appendingPathComponent("support"), workspace: root.appendingPathComponent("workspace"))
         try FileManager.default.createDirectory(at: fixture.support, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: fixture.workspace, withIntermediateDirectories: true)

@@ -33,8 +33,8 @@ extension FeatureToolSpec {
         kind: ToolPresentationKind? = nil,
         target: [String] = []
     ) {
-        let confirmNotice = " This tool changes state on GitLab: ask the user for explicit approval first, "
-            + "then pass confirm=true. Without confirm=true it refuses and sends nothing (a cooperative, feature-level gate)."
+        let confirmNotice = " This tool changes state on GitLab: ZenCODE asks the user for approval before it "
+            + "runs the call; pass confirm=true to perform the change. Without confirm=true it refuses and sends nothing."
         self.init(
             name: name,
             description: mutating ? summary + confirmNotice : summary,
@@ -95,9 +95,9 @@ struct GLRuntime: Sendable {
         )
     }
 
-    /// Feature-level, cooperative gate for state-changing calls: an explicit
-    /// confirm=true first, then a token. Both are checked before any network
-    /// access. It is not the host's permission gate.
+    /// Feature-level gate for state-changing calls: an explicit confirm=true
+    /// first, then a token. Both are checked before any network access. The
+    /// user's approval is the host's, asked through the tool's preflight.
     func authorizeMutation(tool: String, confirm: Bool?) throws {
         guard confirm == true else { throw GitLabToolsError.confirmationRequired(tool: tool) }
         guard try credential().token != nil else { throw GitLabToolsError.authenticationRequired(tool: tool) }

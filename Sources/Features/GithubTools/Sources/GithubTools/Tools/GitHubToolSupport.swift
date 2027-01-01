@@ -22,8 +22,8 @@ extension FeatureToolSpec {
         kind: ToolPresentationKind? = nil,
         target: [String] = []
     ) {
-        let confirmNotice = " This tool changes state on GitHub: ask the user for explicit approval first, "
-            + "then pass confirm=true. Without confirm=true it refuses and sends nothing."
+        let confirmNotice = " This tool changes state on GitHub: ZenCODE asks the user for approval before it "
+            + "runs the call; pass confirm=true to perform the change. Without confirm=true it refuses and sends nothing."
         self.init(
             name: name,
             description: mutating ? summary + confirmNotice : summary,
@@ -63,7 +63,8 @@ struct GHRuntime: Sendable {
     }
 
     /// Feature-level gate for state-changing calls: an explicit confirm=true
-    /// first, then a token. Both are checked before any network access.
+    /// first, then a token. Both are checked before any network access. The
+    /// user's approval is the host's, asked through the tool's preflight.
     func authorizeMutation(tool: String, confirm: Bool?) throws {
         guard confirm == true else { throw GitHubToolsError.confirmationRequired(tool: tool) }
         guard client.isAuthenticated else { throw GitHubToolsError.authenticationRequired(tool: tool) }

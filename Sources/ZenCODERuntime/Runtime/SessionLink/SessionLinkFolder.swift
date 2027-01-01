@@ -19,8 +19,10 @@ import CDispatch
 import Glibc
 #endif
 
-/// `<temporary>/zen-link-<pid>-<random>`, which only the user can open. The
-/// names are short because the path of a socket is limited.
+/// `<support directory>/links/zen-link-<pid>-<random>`, which only the user can
+/// open. The sandbox of the commands can write the temporary directories, not
+/// the support directory. The names are short because the path of a socket is
+/// limited.
 struct SessionLinkFolder: Sendable {
     private static let namePrefix = "zen-link-"
     private static let socketName = "s"
@@ -29,9 +31,17 @@ struct SessionLinkFolder: Sendable {
 
     var socketPath: String { path + "/" + Self.socketName }
 
+    /// Holds the folders of the invitations.
+    private static var basePath: String {
+        AppStorageDirectory.appSupportDirectoryURL().appendingPathComponent("links").path
+    }
+
     /// Creates a folder for this process, whose socket path fits an address.
     init() throws {
-        let template = FileManager.default.temporaryDirectory.path + "/\(Self.namePrefix)\(getpid())-XXXXXX"
+        try FileManager.default.createDirectory(
+            atPath: Self.basePath, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        let template = Self.basePath + "/\(Self.namePrefix)\(getpid())-XXXXXX"
         var characters = Array(template.utf8CString)
         let created = characters.withUnsafeMutableBufferPointer { buffer in
             buffer.baseAddress.flatMap { mkdtemp($0) }.map { String(cString: $0) }
@@ -60,8 +70,8 @@ struct SessionLinkFolder: Sendable {
 
     /// Removes the folders that processes of the user ended without removing.
     static func removeLeftovers() {
-        let temporaryPath = FileManager.default.temporaryDirectory.path
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: temporaryPath)) ?? []
+        let basePath = Self.basePath
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: basePath)) ?? []
         for name in names where name.hasPrefix(namePrefix) {
             guard let processID = name.dropFirst(namePrefix.count).split(separator: "-").first.flatMap({ pid_t($0) }),
                   processID > 0,
@@ -69,7 +79,7 @@ struct SessionLinkFolder: Sendable {
                   errno == ESRCH else {
                 continue
             }
-            let folder = SessionLinkFolder(path: temporaryPath + "/" + name)
+            let folder = SessionLinkFolder(path: basePath + "/" + name)
             if ownFolderMode(folder.path) != nil {
                 folder.remove()
             }

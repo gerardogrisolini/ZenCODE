@@ -145,8 +145,8 @@ public final class ChannelCronCommand {
             await writer.failure(TerminalChat.cronUsageMessage)
             return
         }
-        // Schedule, prompt, prompt file, and agent are validated before the
-        // crontab is read, so a rejected command never touches it.
+        // Schedule, prompt, prompt file, agent, and directories are validated
+        // before the crontab is read, so a rejected command never touches it.
         let schedule = try ZenCronSchedule(parsing: parsed.schedule)
         // With `-f` the prompt is an optional instruction; without it, required.
         let prompt: String?
@@ -178,10 +178,11 @@ public final class ChannelCronCommand {
         }
         let job = ZenCronJobCommand(
             executable: ZenCronJobCommand.zenExecutable,
-            supportDirectory: ProcessInfo.processInfo
-                .environment[AppStorageDirectory.supportDirectoryEnvironmentKey]?.nilIfBlank,
+            supportDirectory: try ProcessInfo.processInfo
+                .environment[AppStorageDirectory.supportDirectoryEnvironmentKey]?.nilIfBlank
+                .map(TerminalChat.validatedCronDirectory),
             agentName: agentName,
-            workingDirectory: controller.workingDirectory.path,
+            workingDirectory: try TerminalChat.validatedCronDirectory(controller.workingDirectory.path),
             outputFormat: parsed.outputFormat,
             promptFile: promptFile,
             prompt: prompt

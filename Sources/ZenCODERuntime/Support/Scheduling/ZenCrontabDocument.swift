@@ -410,8 +410,9 @@ package struct ZenCrontabDocument: Sendable, Equatable {
 
     /// Appends a new scheduled prompt, creating the block when absent.
     ///
-    /// The caller must have validated that `job.prompt` and `job.promptFile`
-    /// are single lines; this method does not reject line breaks.
+    /// The caller must have validated that `job.prompt`, `job.promptFile`,
+    /// `job.agentName`, `job.workingDirectory`, and `job.supportDirectory` are
+    /// single lines; this method does not reject line breaks.
     package mutating func appendEntry(schedule: ZenCronSchedule, job: ZenCronJobCommand) {
         let id = UUID()
         let createdAt = Date.now

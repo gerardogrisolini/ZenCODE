@@ -27,7 +27,7 @@ public struct FeatureToolParameter: Sendable {
     }
 
     public static let confirm = FeatureToolParameter(
-        "confirm", .boolean, "Must be true to perform the change. Ask the user for explicit approval before setting it."
+        "confirm", .boolean, "Must be true to perform the change. ZenCODE asks the user for approval before it runs the call."
     )
     public static let limit = FeatureToolParameter("limit", .integer, "Maximum results per page, 1-100 (default 30).")
     public static let page = FeatureToolParameter("page", .integer, "Result page, starting at 1.")
@@ -39,7 +39,8 @@ public struct FeatureToolSpec: Sendable {
     public let name: String
     public let description: String
     public let required: [String]
-    /// The call changes remote state, so it needs `confirm=true`.
+    /// The call changes remote state: the host asks the user to approve it
+    /// before it runs, and the feature performs it only with `confirm=true`.
     public let mutating: Bool
     /// Byte limit of the output.
     public let outputCeiling: Int
@@ -84,4 +85,32 @@ public extension FeatureSpecTool {
     static var description: String { spec.description }
     static var inputSchema: String { spec.inputSchema }
     static var presentation: ToolPresentationDefinition { spec.presentation }
+    static var hostContract: ToolHostContract? {
+        spec.mutating ? ToolHostContract(requiresPreflight: true) : nil
+    }
+
+    /// Asks the user to approve every call of a `mutating` tool. A tool that
+    /// changes something only for some arguments declares its own
+    /// `hostContract` and `preflight`.
+    func preflight(_ input: FeatureArguments, context _: FeatureContext) async throws -> FeatureToolPreflight {
+        guard Self.spec.mutating else { return FeatureToolPreflight() }
+        return try .approval(of: Self.spec, arguments: input)
+    }
+}
+
+public extension FeatureToolPreflight {
+    /// The request for the user's approval of a call of the tool of `spec`.
+    /// The command is the whole call without `confirm`, which the model sets
+    /// itself: it is what the user approves, and what an "always" decision
+    /// remembers literally.
+    static func approval(of spec: FeatureToolSpec, arguments: FeatureArguments) throws -> FeatureToolPreflight {
+        var values = arguments.values
+        values["confirm"] = nil
+        let json = try JSONValue.object(values).jsonData(outputFormatting: [.sortedKeys, .withoutEscapingSlashes])
+        return FeatureToolPreflight(authorization: .operation(
+            title: spec.presentation.title ?? spec.name,
+            command: "\(spec.name) \(String(decoding: json, as: UTF8.self))",
+            destructive: true
+        ))
+    }
 }

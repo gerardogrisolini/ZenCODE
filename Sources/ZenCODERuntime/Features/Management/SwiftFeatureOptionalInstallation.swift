@@ -380,8 +380,8 @@ extension SwiftFeatureRuntime {
     /// rewritten `.package(name: "ZenCODE", path:)` dependency.
     ///
     /// Resolution order: explicit argument, the checkout this binary was built
-    /// from, the persistent installer copy under the support directory, then the
-    /// current working directory.
+    /// from (unless it was in a temporary directory), the persistent installer
+    /// copy under the support directory, then the current working directory.
     public static func zenCODESourceCheckoutURL(
         explicitURL: URL? = nil,
         fileManager: FileManager = .default

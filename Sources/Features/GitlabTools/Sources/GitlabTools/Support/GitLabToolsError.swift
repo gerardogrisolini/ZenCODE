@@ -30,7 +30,7 @@ enum GitLabToolsError: LocalizedError, Sendable, Equatable {
             return "\(tool) needs an authenticated GitLab token. \(GitLabSetupGuidance.instruction)"
         case let .confirmationRequired(tool):
             return "\(tool) changes state on GitLab and requires confirm=true. Nothing was sent. "
-                + "Ask the user for explicit approval first, then retry with confirm=true."
+                + "Retry with confirm=true: ZenCODE asks the user for approval before it runs the call."
         case let .projectNotResolved(reason):
             return "Unable to determine the GitLab project: \(reason) Pass project as \"group/subgroup/name\" or a numeric id."
         case let .invalidInstanceURL(message):

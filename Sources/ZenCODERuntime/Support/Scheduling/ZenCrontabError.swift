@@ -30,6 +30,9 @@ package enum ZenCrontabError: LocalizedError, Equatable {
     /// line. A file that is missing, unreadable or empty is reported by
     /// `ZenCODEPromptFileError` instead.
     case invalidPromptFile(reason: String)
+    /// A directory of the job (the session's working directory or the support
+    /// directory) cannot be stored on a single crontab line.
+    case invalidDirectory(reason: String)
     /// The `MAILTO` value is not acceptable.
     case invalidMailTo(String)
 
@@ -56,6 +59,8 @@ package enum ZenCrontabError: LocalizedError, Equatable {
         case let .invalidPromptFile(reason):
             return "The prompt file cannot be scheduled: \(reason). "
                 + "Use an absolute path to a readable, non-empty UTF-8 text file and retry."
+        case let .invalidDirectory(reason):
+            return "The directory cannot be scheduled: \(reason). Rename the folder and retry."
         case let .invalidMailTo(value):
             return "Invalid MAILTO value '\(value)'. Use a plain e-mail address, or /cron mailto none to disable cron mail."
         }

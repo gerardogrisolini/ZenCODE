@@ -6,6 +6,7 @@
 import Foundation
 import Synchronization
 import Testing
+@testable import ZenCODECore
 @testable import ZenCODERuntime
 
 /// Stands in for the crontab of the user.
@@ -70,6 +71,35 @@ struct ZenCrontabSafetyTests {
         try reread.removeItem(number: 1)
         reread.setMailTo(nil)
         #expect(reread.render() == text(before + after))
+    }
+
+    /// The folder of the session is written on the job's line: a line break in
+    /// its name would add lines to the crontab.
+    @Test
+    func aWorkingDirectoryWithALineBreakIsNeverWritten() async throws {
+        try await ChatFixture.run { fixture in
+            let folder = fixture.workspace.appendingPathComponent("a\n* * * * * id")
+            let controller = try ChatFixture(support: fixture.support, workspace: folder).makeController()
+            let crontab = InMemoryCrontab()
+            let command = ChannelCronCommand(
+                crontabClient: crontab,
+                jobRunner: SystemCronJobRunner(),
+                zenLocator: { _ in "/usr/local/bin/zen" },
+                zenWarning: { _ in nil }
+            )
+            let (outputs, sink) = AsyncStream.makeStream(of: ChannelCommandOutput.self)
+
+            await command.run("/cron add @daily hello", controller: controller) { sink.yield($0) }
+            sink.finish()
+
+            var received: [ChannelCommandOutput] = []
+            for await output in outputs {
+                received.append(output)
+            }
+            let refusal = ZenCrontabError.invalidDirectory(reason: "its path contains a line break")
+            #expect(received == [.failure("ZenCODE: \(refusal.localizedDescription)")])
+            #expect(crontab.writes == 0)
+        }
     }
 
     /// Earlier versions wrote lines that run ZenCRON: only that word of them

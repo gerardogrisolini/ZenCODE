@@ -64,9 +64,9 @@ There is no `git credential fill` fallback. The token is sent (`Authorization: B
 
 ## Confirmation gate
 
-The 16 mutating tools, and `gitlab.api` with any method other than GET (`POST /graphql` included), require
-`confirm=true`; without it they refuse before any network access. This is a cooperative, feature-level
-barrier (the model is told to ask the user first), not the host's permission gate.
+ZenCODE asks the user for approval before it runs a call of the 16 mutating tools, or of `gitlab.api` with any
+method other than GET (`POST /graphql` included). The request shows the tool and its arguments. These calls also
+require `confirm=true`; without it the feature refuses before any network access.
 
 ## Limits
 

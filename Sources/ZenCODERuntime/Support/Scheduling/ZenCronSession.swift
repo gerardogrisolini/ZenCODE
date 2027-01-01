@@ -243,12 +243,11 @@ package struct ZenCronLaunchd: Sendable {
     /// Removes the job `label` with its processes, if it exists.
     var remove: @Sendable (_ label: String) -> Void
 
-    /// The directory is the temporary one of the user, that macOS creates for
-    /// this user alone, whatever `TMPDIR` says: the name of a socket has to be
-    /// short.
+    /// The directory is in the support directory: the sandbox of the commands
+    /// can write the temporary directories, not that one.
     package static let system = ZenCronLaunchd(
         labelPrefix: "com.zencode.cron.",
-        directory: userTemporaryDirectory().appendingPathComponent("zencode-cron", isDirectory: true),
+        directory: AppStorageDirectory.appSupportDirectoryURL().appendingPathComponent("cron", isDirectory: true),
         sessionExists: { launchctl(["print", domain]).status == 0 },
         start: { url in
             let result = launchctl(["bootstrap", domain, url.path])
@@ -269,15 +268,6 @@ package struct ZenCronLaunchd: Sendable {
     )
 
     private static var domain: String { "gui/\(getuid())" }
-
-    static func userTemporaryDirectory() -> URL {
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &path, path.count) > 0 else {
-            return FileManager.default.temporaryDirectory
-        }
-        let bytes = path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
-        return URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self), isDirectory: true)
-    }
 
     /// Runs `launchctl`, for at most 30 seconds, and returns its status and the
     /// last line of what it says of an error.

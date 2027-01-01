@@ -14,6 +14,13 @@ enum PackageRootResolver {
         forSourceFilePath sourceFilePath: String,
         fileManager: FileManager = .default
     ) -> URL? {
+        // `#filePath` outlives the installer's temporary checkout, and a
+        // sandboxed command can write there: a package found from it would be
+        // compiled outside the sandbox.
+        guard !isInTemporaryDirectory(sourceFilePath) else {
+            return nil
+        }
+
         var directoryURL = sourceDirectory(forSourceFilePath: sourceFilePath)
 
         while true {
@@ -31,24 +38,29 @@ enum PackageRootResolver {
         }
     }
 
-    /// Returns the source file's ancestor, stopping at the filesystem root.
-    /// Used only to retain a legacy fallback when no source package is present.
-    static func sourceDirectory(
-        forSourceFilePath sourceFilePath: String,
-        ancestorCount: Int = 0
-    ) -> URL {
-        var directoryURL = URL(fileURLWithPath: sourceFilePath)
+    /// The directory of the source file, where the search starts.
+    private static func sourceDirectory(forSourceFilePath sourceFilePath: String) -> URL {
+        URL(fileURLWithPath: sourceFilePath)
             .deletingLastPathComponent()
             .standardizedFileURL
+    }
 
-        for _ in 0..<max(ancestorCount, 0) {
-            let parentURL = directoryURL.deletingLastPathComponent()
-            guard parentURL.path != directoryURL.path else {
-                return directoryURL
+    /// Whether `path` is, or lies below, a temporary directory. The comparison
+    /// is textual: a build path usually no longer exists.
+    static func isInTemporaryDirectory(
+        _ path: String,
+        temporaryDirectory: String = NSTemporaryDirectory()
+    ) -> Bool {
+        // On macOS `/private/var` and `/private/tmp` are `/var` and `/tmp`.
+        func normalized(_ path: String) -> String {
+            var path = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+            while path.count > 1, path.hasSuffix("/") {
+                path.removeLast()
             }
-            directoryURL = parentURL
+            return path
         }
-
-        return directoryURL
+        let path = normalized(path)
+        let roots = ["/tmp", "/var/tmp", "/var/folders", normalized(temporaryDirectory)]
+        return roots.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 }

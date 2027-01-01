@@ -116,31 +116,12 @@ extension SwiftFeatureRuntime {
         return sensitiveSuffixes.contains { normalized.hasSuffix($0) }
     }
 
+    /// The `ZenCODE` dependency of a scaffold that names none. It is compiled as
+    /// written, so it follows the same search as the feature installs; without
+    /// any checkout it names the installer copy.
     static func defaultPackagePath(fileManager: FileManager) -> String {
-        let sourceURL = PackageRootResolver.packageRoot(
-            forSourceFilePath: #filePath,
-            fileManager: fileManager
-        ) ?? PackageRootResolver.sourceDirectory(
-            forSourceFilePath: #filePath,
-            ancestorCount: 4
-        )
-        if fileManager.fileExists(
-            atPath: sourceURL.appendingPathComponent("Package.swift").path
-        ) {
-            return sourceURL.path
-        }
-
-        let workingDirectoryURL = URL(
-            fileURLWithPath: fileManager.currentDirectoryPath,
-            isDirectory: true
-        ).standardizedFileURL
-        if fileManager.fileExists(
-            atPath: workingDirectoryURL.appendingPathComponent("Package.swift").path
-        ) {
-            return workingDirectoryURL.path
-        }
-
-        return sourceURL.path
+        (try? zenCODESourceCheckoutURL(fileManager: fileManager))?.path
+            ?? supportSourceCheckoutURL(fileManager: fileManager).path
     }
 
     static func stringArrayArgument(

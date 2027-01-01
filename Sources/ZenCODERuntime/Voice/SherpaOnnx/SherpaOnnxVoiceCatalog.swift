@@ -78,8 +78,8 @@ package enum SherpaOnnxVoiceCatalog {
         title: "speech recognition model (Parakeet TDT 0.6B v3)",
         baseURL: modelDownloadBaseURL,
         name: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
-        sha256: "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
-        byteCount: 487_211_443
+        sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+        byteCount: 488_140_948
     )
 
     static let recognizerEncoderFileName = "encoder.int8.onnx"

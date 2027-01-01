@@ -156,8 +156,9 @@ package enum ZenAppInstallation {
     // MARK: - Source
 
     /// The checkouts searched for the package, in order: the checkout this
-    /// `zen` was built from, then the installer copy (`~/.zencode/source`).
-    /// The current directory is deliberately not a candidate.
+    /// `zen` was built from (unless it was in a temporary directory), then the
+    /// installer copy (`~/.zencode/source`). The current directory is
+    /// deliberately not a candidate.
     static func defaultSourceCheckouts() -> [URL] {
         [
             SwiftFeatureRuntime.sourcePackageRootURL(fileManager: FileManager.default),

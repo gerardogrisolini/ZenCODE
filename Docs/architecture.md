@@ -1952,8 +1952,10 @@ build succeeds. The installer retains its source checkout at
 `~/.zencode/source/` (or under `ZENCODE_SUPPORT_DIRECTORY`) when it was
 bootstrapped from a temporary URL checkout, so later installs can resolve the
 root package; an installer launched from a local checkout continues to use that
-checkout. Existing user-created Builder packages keep the same discovery,
-manifest, and selection contracts.
+checkout. The checkout a binary was compiled from (`#filePath`) is ignored when
+it lay in a temporary directory (`PackageRootResolver`), where a sandboxed
+command could put a package of its own. Existing user-created Builder packages
+keep the same discovery, manifest, and selection contracts.
 
 The task control plane follows the same compatibility rule: `SessionTaskOrchestrator` is the sole mutable owner, task checkpoint schema 1 is written atomically per project/session, and saved-session v4 embeds the checkpoint tree (`SessionCheckpointTree`) alongside the current graph. Schema-1 task graphs may carry additive optional `TaskGraphSavedPlan` metadata: `/plan save` writes a draft graph into a stable project plan-library logical session, preserving the goal and complete plan text beside the existing todo-derived tasks while checkpoints without that field remain decodable. Keeping that library separate from the live chat session lets a logical chat reset delete its own execution checkpoint without deleting explicitly saved plans. `/plan load` requires that no plan is active, reads the library metadata of the oldest saved plan that is not completed into a new unapproved plan, and does not take over previous execution state. `/plan save` may write several draft graphs in one checkpoint commit when the Planner authored a sequence of plans, in sequence order, a plan already in the library keeping its original position; saved sessions keep their current version and may carry an optional ordered list of queued plans beside `activePlan`, so sessions saved earlier still decode. Approval materializes every plan into the current session's graph; a text-only legacy plan receives one stable task rather than an inferred task breakdown. Sessions saved before v4 are not loadable. Backend replacement may rebuild transient model state but must not discard the graph; only a logical session reset deletes its checkpoint. Startup recovery identifies work by the pair `sessionID + graphID`, not by session alone: the selected graph is moved into the current session, which keeps its id, where it must become active/current, and the current session's checkpoint is written before the graph is removed from the old one, so it is never lost (in the terminal this happens before backend creation). A checkpoint's formerly current graph must never replace a different graph explicitly selected by the operator.
 
@@ -2296,7 +2298,8 @@ keychain is locked, and macOS cannot ask for a privacy permission. So on macOS a
   SSH, launchd, `/cron run`, or a script that cron did not start runs where it
   is, and so does the chat in a terminal. `--setup` and `--ui` never move.
 - **How.** The `zen` of cron (`ZenCronSession.run`) creates a job directory in
-  the temporary directory of the user and a Unix socket, and starts a launchd job
+  `<support directory>/cron`, not in a temporary directory, which a sandboxed
+  command can write. There it opens a Unix socket, and starts a launchd job
   in `gui/<uid>` with `launchctl bootstrap`. That job is
   `zen --cron-session <socket>` (`ZenCronSessionHost`, internal and not listed by
   `--help`), which reads no settings and starts only its own executable. The
@@ -3084,6 +3087,11 @@ times out, or cannot be decoded stops the call. An output that conforms to
 `FeatureInvocationVerificationProviding` adds `verification` to the invocation
 envelope (what was verified, whether it succeeded, and a summary); it is
 advisory, ignored when it cannot be decoded, and never persisted.
+A `FeatureSpecTool` whose spec is `mutating` declares `requiresPreflight` by
+default, and its preflight asks the user to approve the call: the tool name and
+its arguments as JSON with sorted keys, without `confirm`, which the model sets
+itself. `github.api` and `gitlab.api` declare their own, to ask for every method
+but GET.
 
 **Per feature, the `host` block** of `feature-distribution.json`, copied into
 the catalog (`SwiftFeatureHostDeclaration`):
@@ -3732,12 +3740,14 @@ invitation and starts such a `zen` in a new tab (see **Tabs** below).
   host (`channelHost`). What the session asks that host is then both on the
   terminal and in the snapshot, and the first answer or refusal wins.
 - **Permissions.** The user account is the trust boundary; the link has no other
-  authentication. The socket is in a folder `zen-link-<pid>-<random>` of the
-  temporary directory that only the user can open (mode 0700). The folder and the
-  socket are removed when the peer greets, or when the invitation is cancelled,
-  times out, fails, or is released, and a new invitation removes the folders that
-  ended processes left behind. The invited `zen` connects only to such a folder of
-  its own user, and neither side passes the socket to child processes. A call
+  authentication. The socket is in a folder `zen-link-<pid>-<random>` of
+  `<support directory>/links` that only the user can open (mode 0700). It is not
+  in a temporary directory, where a sandboxed command could replace it. The
+  folder and the socket are removed when the peer greets, or when the invitation
+  is cancelled, times out, fails, or is released, and a new invitation removes the
+  folders that ended processes left behind. The invited `zen` connects only to
+  such a folder of its own user, and neither side passes the socket to child
+  processes. A call
   can answer (see `SessionToolAnswer` above) a menu or a question only of a turn
   that the panel loop runs, also one the user started, or of a command that the
   link sent (`ChatRequestOrigin.allowsSessionTools`): those of the user's

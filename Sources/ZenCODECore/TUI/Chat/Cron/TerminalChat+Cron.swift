@@ -212,6 +212,16 @@ extension TerminalChat {
         return path
     }
 
+    /// A directory of the job as it will be stored: on a single line. Nobody
+    /// types it in the command, but a folder name can hold a line break, which
+    /// would add lines to the crontab.
+    nonisolated static func validatedCronDirectory(_ path: String) throws -> String {
+        guard !path.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" }) else {
+            throw ZenCrontabError.invalidDirectory(reason: "its path contains a line break")
+        }
+        return path
+    }
+
     // MARK: - Rendering
 
     /// Lines of standard error quoted at the end of a `/cron run` report.
