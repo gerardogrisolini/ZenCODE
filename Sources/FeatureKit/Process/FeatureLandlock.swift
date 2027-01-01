@@ -43,8 +43,8 @@ enum FeatureLandlock {
         if let reason = unavailabilityReason() {
             throw Failure(errorDescription: reason)
         }
-        // `struct landlock_ruleset_attr`, up to its first field: the network and
-        // the other scopes stay free.
+        // `struct landlock_ruleset_attr`, up to its first field: the network is
+        // for ``FeatureNetworkNamespace``, and the other scopes stay free.
         var handledAccess = Access.write
         let ruleset = withUnsafePointer(to: &handledAccess) { attributes in
             systemCall(.createRuleset, Int(bitPattern: attributes), MemoryLayout<UInt64>.size, 0)
@@ -203,10 +203,10 @@ enum FeatureLandlock {
     // `syscall` and `prctl` have variable arguments, which Swift does not import.
     // On Linux integers are passed to them as to any other function.
     private typealias SystemCall = @Sendable @convention(c) (Int, Int, Int, Int, Int) -> Int
-    private typealias ProcessControl = @Sendable @convention(c) (Int32, UInt, UInt, UInt, UInt) -> Int32
+    typealias ProcessControl = @Sendable @convention(c) (Int32, UInt, UInt, UInt, UInt) -> Int32
 
     private static let rawSystemCall = unsafeBitCast(dlsym(nil, "syscall")!, to: SystemCall.self)
-    private static let processControl = unsafeBitCast(dlsym(nil, "prctl")!, to: ProcessControl.self)
+    static let processControl = unsafeBitCast(dlsym(nil, "prctl")!, to: ProcessControl.self)
 
     private static func systemCall(_ call: Call, _ arguments: Int...) -> Int {
         let padded = arguments + Array(repeating: 0, count: 4 - arguments.count)

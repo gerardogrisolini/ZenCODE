@@ -31,9 +31,10 @@ standalone SwiftPM package `Sources/ZenApp`.
   start the app again.
 - The app is not sandboxed. It has the access of the user who starts it, as
   `zen` does, so the workspace access of the Chat API is granted without
-  asking. The commands of `local.exec` are the exception: as in the terminal,
-  they run in a [command sandbox](zen.md#command-sandbox) that limits what they
-  write.
+  asking. The commands of `local.exec` that you did not approve are the
+  exception: as in the terminal, they run in a
+  [command sandbox](zen.md#command-sandbox) that limits what they write and
+  takes their network away.
 
 ## Run and build
 
@@ -1474,8 +1475,9 @@ live voice is paused), enabled while live voice is on, runs `/voice pause` or
 **Full Access** (⌃G) is the terminal's Ctrl+G: while it is checked,
 `local.exec` and the destructive tools run without the consent sheet. It
 bypasses the same approvals as the terminal (see [zen.md](zen.md)), and it
-does not enable disabled tools, bypass the permissions of macOS, or lift the
-[command sandbox](zen.md#command-sandbox) of `local.exec`. The mode
+does not enable disabled tools or bypass the permissions of macOS. The commands
+of `local.exec` then run without the
+[command sandbox](zen.md#command-sandbox). The mode
 is app-wide: one switch applies to every session, also to a turn that runs,
 from its next tool call. Every open session shows it, with a red dot as the
 first fragment of its status bar and the terminal's message in its

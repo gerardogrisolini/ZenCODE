@@ -10,9 +10,16 @@ import Musl
 
 /// What every ``FeatureProcessSandbox`` may write besides the workspace.
 enum FeatureSandboxSharedPaths {
+    /// Resolved once for the process, when its first sandbox is created and so
+    /// before its first command. Resolved again for a later sandbox, they would
+    /// follow a link that a command put meanwhile in the place of a cache.
+    static let all = paths().map(FeatureSandboxPath.init)
+
     /// The one `TMPDIR` names is the last, because it can lie in any of the
     /// others (``FeatureSandboxPolicy``).
-    static func all(environment: [String: String] = ProcessInfo.processInfo.environment) -> [String] {
+    private static func paths(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String] {
         let configured = [environment["TMPDIR"]].compactMap(\.self).filter { $0.hasPrefix("/") }
         return temporaryDirectories() + toolCaches() + configured
     }

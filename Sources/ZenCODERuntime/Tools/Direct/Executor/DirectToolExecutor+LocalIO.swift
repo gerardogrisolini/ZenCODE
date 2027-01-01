@@ -9,6 +9,9 @@ import Foundation
 import FeatureKit
 
 extension DirectToolExecutor {
+    /// Asks for the consent a command needs to run without a sandbox, and returns
+    /// what the model reads when it is not given; `nil` when the command may run.
+    /// `local.exec` itself asks only for the commands that do not run in one.
     public func deniedLocalExecOutputIfNeeded(
         sessionID: String?,
         toolCall: DirectAgentToolCall,
@@ -41,12 +44,14 @@ extension DirectToolExecutor {
     /// the parser proves the command safe. Shared by `local.exec` and by the
     /// tools of a feature whose preflight says that the call runs a shell command
     /// (`FeatureToolAuthorization.shellCommand`), so both routes use the same
-    /// analysis, cache keys, and persisted approvals.
+    /// analysis, cache keys, and persisted approvals. `leavesSandbox` changes only
+    /// the title, which then says that the command runs outside the sandbox.
     static func localExecAuthorizationRequest(
         sessionID: String?,
         toolCallID: String,
         command: String,
         cwd: URL,
+        leavesSandbox: Bool = false,
         delegatedIdentity: AgentToolAuthorizationRequest.DelegatedIdentity?
     ) -> AgentToolAuthorizationRequest? {
         let analysis = LocalExecCommandParser.authorizationAnalysis(in: command)
@@ -72,7 +77,7 @@ extension DirectToolExecutor {
             sessionID: sessionID,
             toolCallID: toolCallID,
             toolName: "local.exec",
-            title: localExecAuthorizationTitle(for: candidates),
+            title: localExecAuthorizationTitle(for: candidates) + (leavesSandbox ? " outside the sandbox" : ""),
             kind: "execute",
             command: command,
             workingDirectory: cwd.path,
@@ -99,7 +104,7 @@ extension DirectToolExecutor {
         return "Run \(visibleIdentities)"
     }
 
-    private func deniedLocalExecOutput(command: String, cwd: URL) -> String {
+    func deniedLocalExecOutput(command: String, cwd: URL) -> String {
         return """
         Command execution cancelled.
         The user did not approve this `local.exec` request, so no shell command was run.

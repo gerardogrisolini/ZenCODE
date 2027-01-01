@@ -46,7 +46,6 @@ let products: [Product] = [
 
 let zenCODEDependencies: [Target.Dependency] = [
     "ZenCODECore",
-    "FeatureKit",
     "ZenPackageMetadata"
 ]
 

@@ -28,6 +28,10 @@ import ToolCore
 /// gate of the tool executor found that the call needs consent, so every request
 /// is asked, whatever tool it names, unless an earlier decision covers it.
 ///
+/// A request that only asks whether it is already approved
+/// (``AgentToolAuthorizationContext/preapprovalCheck``) is answered from the
+/// earlier decisions alone: no host is asked and nothing is written.
+///
 /// Every outcome other than an explicit approval is a refusal: callers must
 /// never treat `unavailable` or `cancelled` as consent.
 public actor ChatToolConsentAuthorizer {
@@ -111,6 +115,9 @@ public actor ChatToolConsentAuthorizer {
     public func authorizationOutcome(
         for request: AgentToolAuthorizationRequest
     ) async -> AuthorizationOutcome {
+        if let check = AgentToolAuthorizationContext.preapprovalCheck {
+            return answer(check, for: request)
+        }
         let ownerSessionID = Self.ownerSessionID(for: request)
         let sessionGeneration = sessionGenerations[ownerSessionID, default: 0]
         let currentGeneration = generation
@@ -230,6 +237,9 @@ public actor ChatToolConsentAuthorizer {
     public func nonInteractiveOutcome(
         for request: AgentToolAuthorizationRequest
     ) -> AuthorizationOutcome {
+        if let check = AgentToolAuthorizationContext.preapprovalCheck {
+            return answer(check, for: request)
+        }
         if let remembered = rememberedOutcome(for: request, askedWith: consentHost(for: request).capabilities) {
             return remembered
         }
@@ -237,6 +247,17 @@ public actor ChatToolConsentAuthorizer {
             LocalExecPermissionPolicy.nonInteractiveConsentMessage(for: request)
         )
         return .unavailable
+    }
+
+    /// Answers `check` with the earlier decision on `request`: a remembered
+    /// rejection is as good as none.
+    private func answer(
+        _ check: AgentToolPreapprovalCheck,
+        for request: AgentToolAuthorizationRequest
+    ) -> AuthorizationOutcome {
+        let remembered = rememberedOutcome(for: request, askedWith: consentHost(for: request).capabilities)
+        check.answer(isApproved: remembered?.isApproved == true)
+        return remembered ?? .unavailable
     }
 
     /// Returns `true` when this request needs no dialog because a previous

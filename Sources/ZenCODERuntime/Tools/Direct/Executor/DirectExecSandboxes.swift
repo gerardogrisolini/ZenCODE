@@ -7,6 +7,7 @@
 
 import FeatureKit
 import Foundation
+import Synchronization
 
 /// The sandboxes of the commands that `local.exec` starts for one executor: one
 /// for each session and the workspace it has.
@@ -30,9 +31,34 @@ struct DirectExecSandboxes {
     private let helperExecutable: URL?
 
     /// - Parameter helperExecutable: The one of ``FeatureProcessSandbox``, `nil`
-    ///   but in the tests, which on Linux do not run in `zen`.
+    ///   but in the tests, which do not run in `zen`.
     init(helperExecutable: URL?) {
         self.helperExecutable = helperExecutable
+    }
+
+    /// The sandbox of a command of `sessionID`, whose working directory is
+    /// `workingDirectory`, or `nil` when no command can be confined now: the
+    /// settings turn the sandbox off
+    /// (``AgentSettingsManifest/commandSandboxEnabled``), or the system has none
+    /// that works. The diagnostic log gets each reason once for the process.
+    mutating func usableSandbox(sessionID: String?, workingDirectory: URL) -> FeatureProcessSandbox? {
+        guard AgentSettingsManifestStore.load()?.commandSandboxEnabled != false else {
+            Self.log("commandSandboxEnabled is false in \(AgentSettingsManifestStore.settingsFilename).")
+            return nil
+        }
+        let sandbox = sandbox(sessionID: sessionID, workingDirectory: workingDirectory)
+        if let reason = sandbox.unavailabilityReason() {
+            Self.log(reason)
+            return nil
+        }
+        return sandbox
+    }
+
+    private static let loggedReasons = Mutex<Set<String>>([])
+
+    private static func log(_ reason: String) {
+        guard loggedReasons.withLock({ $0.insert(reason).inserted }) else { return }
+        ZenLogger.warning(.diagnostics, "The commands of local.exec run without a sandbox. \(reason)")
     }
 
     /// The sandbox of a command of `sessionID`, whose working directory is
@@ -59,5 +85,34 @@ struct DirectExecSandboxes {
 
     mutating func removeAll() {
         sandboxes.removeAll()
+    }
+}
+
+/// What `Process` starts for a command of `local.exec`: the shell that runs it,
+/// or the helper that becomes that shell in the sandbox.
+struct DirectExecLaunch {
+    let executableURL: URL
+    let arguments: [String]
+    /// `nil` is the one of this process.
+    let environment: [String: String]?
+
+    init(
+        command: String,
+        shellPath: String,
+        environment: [String: String]?,
+        sandbox: FeatureProcessSandbox?
+    ) throws {
+        let shell = URL(fileURLWithPath: shellPath)
+        let shellArguments = ["-lc", command]
+        if let sandbox {
+            let launch = try sandbox.launch(executableURL: shell, arguments: shellArguments)
+            executableURL = launch.executableURL
+            arguments = launch.arguments
+            self.environment = FeatureProcessSandbox.launchEnvironment(environment)
+        } else {
+            executableURL = shell
+            arguments = shellArguments
+            self.environment = environment
+        }
     }
 }

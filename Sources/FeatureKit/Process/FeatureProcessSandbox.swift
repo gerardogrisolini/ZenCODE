@@ -2,20 +2,29 @@ import Foundation
 
 /// What a process started by a tool, with everything it starts, may write:
 /// the workspace, the Git directory it uses, the temporary directories, the
-/// caches of the build tools, and the terminal. Reading and the network stay
-/// free.
+/// caches of the build tools, and the terminal. Reading stays free. There is no
+/// network, only the local sockets that have a path (`AF_UNIX`) and, on Linux, a
+/// loopback that the processes of one command share with nobody else.
 ///
-/// It turns a command into the command that runs it inside the sandbox of the
-/// system: Seatbelt (`sandbox-exec`) on macOS, Landlock on Linux. Both replace
-/// themselves with the command, so its process identifier and process group are
-/// those of the process that was started. There is no way to run a command
-/// without the sandbox: where it is not available, ``launch(executableURL:arguments:)``
-/// throws, or the started process ends with ``failureExitStatus`` without
-/// running the command.
+/// It turns a command into one that starts this program again as its helper
+/// (``FeatureProcessSandboxHelper``). The helper confines itself with the sandbox
+/// of the system, which is Seatbelt on macOS, and on Linux a network namespace,
+/// Landlock, and a seccomp filter. Then it becomes the command, whose process
+/// identifier and process group are therefore those of the process that was
+/// started. There is no way to run a command without the sandbox, or with the
+/// network: where the sandbox is not available, ``unavailabilityReason()`` says
+/// why, and ``launch(executableURL:arguments:)`` throws it. A process that fails
+/// to enter it ends with ``failureExitStatus`` without running the command.
 ///
-/// The paths are resolved here, once. Keep the value for the commands that share
-/// a workspace, instead of creating one for each: what was replaced with a link
-/// in the meantime would be followed.
+/// The paths are resolved here, once, and those that every sandbox shares once
+/// for the process (``FeatureSandboxSharedPaths``). Keep the value for the
+/// commands that share a workspace, instead of creating one for each: what was
+/// replaced with a link in the meantime would be followed.
+///
+/// On macOS the helper starts from its path, so no command can write its file or
+/// replace a name on the way to it, also in the workspace: there a command cannot
+/// build again the program that runs it. The same holds for the libraries of that
+/// program that are not of the system.
 ///
 /// What it does not do:
 /// - What a command writes can run later outside the sandbox: the caches hold
@@ -23,13 +32,18 @@ import Foundation
 ///   the hooks and what the configuration of its directory names.
 /// - A program that accepts requests, already running (a Docker daemon, a `tmux`
 ///   server, a user `systemd` on Linux) or started by the system when one
-///   arrives, works with its own permissions.
+///   arrives, works with its own permissions and its own network. On Linux this
+///   can be a service that resolves names.
+/// - A socket that the started process inherits stays usable.
 /// - A command cannot type in the terminal of this process, but can read what is
 ///   typed there.
-/// - Sandboxes of macOS do not nest: a command that uses one itself fails, such
-///   as `swift build` without `--disable-sandbox`. Programs that change user,
-///   such as `sudo`, `ps`, and `crontab`, do not start on macOS, and on Linux
-///   run without that change.
+/// - Sandboxes do not nest: a command that uses one itself fails, such as
+///   `swift build` without `--disable-sandbox` on macOS, and on Linux what needs
+///   a user namespace. Programs that change user, such as `sudo`, `ps`, and
+///   `crontab`, do not start on macOS, and on Linux run without that change.
+/// - On Linux a command knows only its own user and group: the others appear as
+///   `nobody` and `nogroup`, and it cannot give them a file. So root has no power
+///   over the files of other users.
 /// - Landlock does not cover the metadata of a file (mode, owner, times, and
 ///   extended attributes), which Seatbelt does.
 /// - On Linux a directory that contains the support directory is writable only
@@ -45,8 +59,8 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
     }
 
     /// The exit status of a process that could not enter the sandbox, or could
-    /// not start the command in it: the one `sandbox-exec` uses. The reason is on
-    /// its standard error.
+    /// not start the command in it: `EX_OSERR`. The reason is on its standard
+    /// error.
     package static let failureExitStatus: Int32 = 71
 
     let policy: FeatureSandboxPolicy
@@ -59,8 +73,8 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
     ///   - supportDirectory: The ZenCODE support directory. It is never writable,
     ///     not even when another path here contains it, except for a workspace
     ///     inside it, such as a worktree.
-    ///   - helperExecutable: Linux only. A program whose `main` calls
-    ///     `FeatureProcessSandboxHelper.runIfRequested()`, as `zen` does; by
+    ///   - helperExecutable: A program whose `main` calls
+    ///     ``FeatureProcessSandboxHelper/runIfRequested()``, as `zen` does; by
     ///     default the running one, if it does.
     package init(
         workspaceRoots: [URL],
@@ -70,7 +84,7 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
         self.init(
             workspaceRoots: workspaceRoots,
             supportDirectory: supportDirectory,
-            sharedPaths: FeatureSandboxSharedPaths.all(),
+            sharedPaths: FeatureSandboxSharedPaths.all,
             helperExecutable: helperExecutable
         )
     }
@@ -80,7 +94,7 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
     init(
         workspaceRoots: [URL],
         supportDirectory: URL,
-        sharedPaths: [String],
+        sharedPaths: [FeatureSandboxPath],
         helperExecutable: URL?
     ) {
         policy = FeatureSandboxPolicy(
@@ -91,9 +105,43 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
         self.helperExecutable = helperExecutable
     }
 
+    /// Why a command cannot be confined now, or `nil` when it can. To be asked
+    /// before every command: no command runs, and only the first answer on Linux
+    /// takes the time to start the helper once
+    /// (``FeatureProcessSandboxHelper/unavailabilityReason(of:policy:)``).
+    ///
+    /// ``launch(executableURL:arguments:)`` fails with this same reason. With `nil`
+    /// the helper can still fail where only it can know, and then ends with
+    /// ``failureExitStatus``.
+    package func unavailabilityReason() -> String? {
+        #if os(macOS) || os(Linux)
+        guard let helper else {
+            return "This program cannot start sandboxed commands."
+        }
+        #if os(macOS)
+        // An update can have moved it.
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else {
+            return "\(helper.path) is no longer there. Restart ZenCODE."
+        }
+        return FeatureSeatbelt.unavailabilityReason()
+        #else
+        return FeatureProcessSandboxHelper.unavailabilityReason(of: helper, policy: policy)
+        #endif
+        #else
+        return "This system has no supported sandbox."
+        #endif
+    }
+
+    #if os(macOS) || os(Linux)
+    private var helper: URL? {
+        helperExecutable ?? FeatureProcessSandboxHelper.registeredExecutable
+    }
+    #endif
+
     /// The command that runs `executableURL` with `arguments` in the sandbox. The
-    /// working directory, the environment, and the standard streams are those the
-    /// caller gives to the process it starts.
+    /// working directory and the standard streams are those the caller gives to the
+    /// process it starts, and so is the environment, which comes from
+    /// ``launchEnvironment(_:)``.
     package func launch(
         executableURL: URL,
         arguments: [String]
@@ -102,31 +150,35 @@ package struct FeatureProcessSandbox: Sendable, Equatable {
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
             throw .notExecutable(executableURL.path)
         }
-        #if os(macOS)
-        guard FileManager.default.isExecutableFile(atPath: FeatureSeatbelt.executable) else {
-            throw .unavailable("\(FeatureSeatbelt.executable) is missing.")
-        }
-        return Launch(
-            executableURL: URL(fileURLWithPath: FeatureSeatbelt.executable),
-            arguments: FeatureSeatbelt.arguments(
-                policy: policy,
-                controllingTerminal: try FeatureSeatbelt.controllingTerminal()
-            ) + [executableURL.path] + arguments
-        )
-        #elseif os(Linux)
-        if let reason = FeatureLandlock.unavailabilityReason() {
+        #if os(macOS) || os(Linux)
+        if let reason = unavailabilityReason() {
             throw .unavailable(reason)
         }
-        guard let helper = helperExecutable ?? FeatureProcessSandboxHelper.registeredExecutable else {
-            throw .unavailable("This program cannot start sandboxed commands.")
-        }
+        #if os(Linux)
         FeatureSandboxSharedPaths.createUserCache()
+        #endif
         return Launch(
-            executableURL: helper,
+            // There is one: without it there is a reason.
+            executableURL: helper!,
             arguments: try FeatureProcessSandboxHelper.arguments(policy: policy) + [executableURL.path] + arguments
         )
         #else
         throw .unavailable("This system has no supported sandbox.")
+        #endif
+    }
+
+    /// The environment to start a ``Launch`` with, for a command that is to have
+    /// `environment`. `nil` is the one of this process.
+    ///
+    /// On macOS it has no `DYLD_` variable. The helper would load the libraries
+    /// that these name, which a command can have written, while it is still
+    /// outside the sandbox. Nothing changes for the commands: the programs of the
+    /// system, as the shells are, discard these variables anyway.
+    package static func launchEnvironment(_ environment: [String: String]?) -> [String: String]? {
+        #if os(macOS)
+        (environment ?? ProcessInfo.processInfo.environment).filter { !$0.key.hasPrefix("DYLD_") }
+        #else
+        environment
         #endif
     }
 }
@@ -167,7 +219,7 @@ struct FeatureSandboxPolicy: Sendable, Equatable, Codable {
     /// be renamed or replaced: that would put another directory in its place.
     let supportDirectoryEntries: [String]
 
-    init(workspaceRoots: [String], supportDirectory: String, sharedPaths: [String]) {
+    init(workspaceRoots: [String], supportDirectory: String, sharedPaths: [FeatureSandboxPath]) {
         let support = FeatureSandboxPath(supportDirectory)
         self.supportDirectory = support.real
         supportDirectoryEntries = support.entries
@@ -188,7 +240,7 @@ struct FeatureSandboxPolicy: Sendable, Equatable, Codable {
                 addWritable(FeatureSandboxPath(gitDirectory))
             }
         }
-        for path in sharedPaths.map(FeatureSandboxPath.init) where !isProtected(path.real) {
+        for path in sharedPaths where !isProtected(path.real) {
             #if os(Linux)
             // A command can put a link in the place of a name in a writable
             // directory. What is really in there is writable already.

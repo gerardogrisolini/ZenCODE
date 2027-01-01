@@ -29,7 +29,7 @@ extension ZenDoctor {
                     title: "local.exec allowlist",
                     status: .ok,
                     detail: count == 0
-                        ? "No commands are pre-approved for local.exec; each run asks for consent."
+                        ? "No commands are pre-approved for local.exec."
                         : "\(count) command pattern(s) are pre-approved for local.exec.",
                     remedy: nil
                 )
@@ -74,7 +74,7 @@ extension ZenDoctor {
                     id: "permissions.localExec",
                     title: "local.exec allowlist",
                     status: .info,
-                    detail: "No permissions.json yet; local.exec asks for consent on first use.",
+                    detail: "No permissions.json yet: no commands are pre-approved for local.exec.",
                     remedy: nil
                 )
             )

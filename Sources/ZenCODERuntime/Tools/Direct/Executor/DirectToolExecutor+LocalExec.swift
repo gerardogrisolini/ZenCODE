@@ -36,16 +36,13 @@ extension DirectToolExecutor {
             arguments.string("workingDirectory") ?? ".",
             cwd: workingDirectory
         )
-        // Of the session's workspace: `cwd` is only where the command starts.
-        let sandbox = execSandboxes.sandbox(sessionID: sessionID, workingDirectory: workingDirectory)
-        if let deniedOutput = await deniedLocalExecOutputIfNeeded(
+        let sandbox = try await authorizedSandbox(
             sessionID: sessionID,
             toolCall: toolCall,
             command: command,
-            cwd: cwd
-        ) {
-            throw DirectToolExecutorError.authorizationDenied(deniedOutput)
-        }
+            cwd: cwd,
+            workingDirectory: workingDirectory
+        )
         // Clamp so a mistyped timeout can neither block the session for hours
         // nor drop below one second. Background jobs manage their own lifetime.
         let timeout = min(max(TimeInterval(arguments.int("timeoutSeconds", "timeout") ?? 120), 1), 3_600)
@@ -69,18 +66,71 @@ extension DirectToolExecutor {
             )
             return DirectToolExecutionOutput(output: launch.summary, execJobRecordID: launch.recordID)
         }
-        let launch = try sandbox.launch(
-            executableURL: URL(fileURLWithPath: Self.defaultShellPath()),
-            arguments: ["-lc", command]
+        let launch = try DirectExecLaunch(
+            command: command,
+            shellPath: Self.defaultShellPath(),
+            environment: DeveloperToolEnvironment.processEnvironment(),
+            sandbox: sandbox
         )
         let result = await runProcess(
             executable: launch.executableURL.path,
             arguments: launch.arguments,
             cwd: cwd,
-            environment: DeveloperToolEnvironment.processEnvironment(),
+            environment: launch.environment,
             timeout: timeout
         )
-        return DirectToolExecutionOutput(output: renderProcessResult(result))
+        var output = renderProcessResult(result)
+        // The status of a command that did not start is negative.
+        if sandbox != nil, result.status > 0 {
+            output += "\n" + Self.sandboxFailureNote
+        }
+        return DirectToolExecutionOutput(output: output)
+    }
+
+    /// What the model reads under the output of a sandboxed command that failed.
+    private static let sandboxFailureNote =
+        "[This command ran in the sandbox. If it failed because of that, run it again with unsandboxed=true.]"
+
+    /// The sandbox that `command` has to run in, or `nil` when it runs without one.
+    ///
+    /// The sandbox takes the place of the consent: a command that is not approved
+    /// runs in it and nobody is asked. The user is asked only when the command has
+    /// to run without it, because the call says so (`unsandboxed`) or because there
+    /// is none to use. Throws when the command must not run at all.
+    private func authorizedSandbox(
+        sessionID: String?,
+        toolCall: DirectAgentToolCall,
+        command: String,
+        cwd: URL,
+        workingDirectory: URL
+    ) async throws -> FeatureProcessSandbox? {
+        // Of the session's workspace: `cwd` is only where the command starts.
+        let sandbox = execSandboxes.usableSandbox(sessionID: sessionID, workingDirectory: workingDirectory)
+        let leavesSandbox = sandbox != nil && toolCall.argumentsObject.bool("unsandboxed") == true
+        guard let authorizationHandler,
+              let request = Self.localExecAuthorizationRequest(
+                  sessionID: sessionID,
+                  toolCallID: toolCall.id,
+                  command: command,
+                  cwd: cwd,
+                  leavesSandbox: leavesSandbox,
+                  delegatedIdentity: delegatedAuthorizationIdentity
+              ) else {
+            return leavesSandbox ? nil : sandbox
+        }
+        // A command that can stay in the sandbox only asks whether it is approved.
+        // A handler that does not answer the check decides as for any request.
+        let check = sandbox == nil || leavesSandbox ? nil : AgentToolPreapprovalCheck()
+        let isApproved = await AgentToolAuthorizationContext.$preapprovalCheck.withValue(check) {
+            await authorizationHandler(request)
+        }
+        if check?.isApproved == false {
+            return sandbox
+        }
+        guard isApproved else {
+            throw DirectToolExecutorError.authorizationDenied(deniedLocalExecOutput(command: command, cwd: cwd))
+        }
+        return nil
     }
 
     private static func defaultShellPath() -> String {

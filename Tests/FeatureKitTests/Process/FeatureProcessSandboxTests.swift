@@ -7,7 +7,7 @@ import Darwin
 #endif
 import Testing
 
-/// What a sandboxed command can and cannot write, with real commands. All the
+/// What a sandboxed command can and cannot do, with real commands. All the
 /// directories are in one temporary directory, and the temporary directories and
 /// caches of the system are left out, so that there is somewhere outside.
 // Serialized: each case spawns real children through Foundation.Process, whose exit servicing is process-global.
@@ -32,7 +32,7 @@ struct FeatureProcessSandboxTests {
         let sandbox = FeatureProcessSandbox(
             workspaceRoots: [workspace],
             supportDirectory: try directory("support"),
-            sharedPaths: [temporary.path],
+            sharedPaths: [FeatureSandboxPath(temporary.path)],
             helperExecutable: Self.helper
         )
 
@@ -75,7 +75,7 @@ struct FeatureProcessSandboxTests {
                 let sandbox = FeatureProcessSandbox(
                     workspaceRoots: [workspace],
                     supportDirectory: support,
-                    sharedPaths: [temporary.path, cache.path],
+                    sharedPaths: [FeatureSandboxPath(temporary.path), FeatureSandboxPath(cache.path)],
                     helperExecutable: Self.helper
                 )
                 _ = try await run(command, in: sandbox, at: temporary)
@@ -84,6 +84,128 @@ struct FeatureProcessSandboxTests {
 
         #expect(try names(in: outside).isEmpty)
     }
+
+    /// The temporary directory is the one of the system for every command: none has
+    /// its own, and nothing empties it.
+    @Test
+    func aCommandFindsInTheTemporaryDirectoryWhatAnotherOneWrote() async throws {
+        let file = "/tmp/zencode-sandbox-\(UUID().uuidString)"
+        defer {
+            remove()
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        func run(_ script: String, inWorkspace name: String) async throws -> String {
+            let workspace = try directory(name)
+            let sandbox = FeatureProcessSandbox(
+                workspaceRoots: [workspace],
+                // Elsewhere: on Linux nothing new can be created in a directory
+                // that contains it.
+                supportDirectory: URL(fileURLWithPath: "/zencode-sandbox-tests-support"),
+                helperExecutable: Self.helper
+            )
+            return try await self.run(script, in: sandbox, at: workspace).stdout
+        }
+
+        _ = try await run("echo one > \(file)", inWorkspace: "one")
+        #expect(try await run("cat \(file); echo two >> \(file)", inWorkspace: "two") == "one\n")
+        #expect(try await run("cat \(file)", inWorkspace: "one") == "one\ntwo\n")
+    }
+
+    /// The same command connects to both sockets outside the sandbox, and only to
+    /// the local one in it.
+    @Test
+    func aCommandHasNoNetwork() async throws {
+        defer { remove() }
+        #if os(Linux)
+        let listener = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        defer { _ = close(listener) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        // With the port 0 the system chooses a free one, and says it.
+        let isListening = withUnsafeMutablePointer(to: &address) { address in
+            address.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+                return bind(listener, address, size) == 0
+                    && listen(listener, 1) == 0
+                    && getsockname(listener, address, &size) == 0
+            }
+        }
+        try #require(isListening)
+        let script = """
+            perl -MSocket -e '
+                socket(L, PF_UNIX, SOCK_STREAM, 0) and bind(L, sockaddr_un("socket")) and listen(L, 1)
+                    and socket(C, PF_UNIX, SOCK_STREAM, 0) and connect(C, sockaddr_un("socket")) and print "local\\n";
+                socket(S, PF_INET, SOCK_STREAM, 0)
+                    and connect(S, sockaddr_in(\(UInt16(bigEndian: address.sin_port)), INADDR_LOOPBACK)) and print "TCP\\n";
+            '
+            """
+
+        let free = try await FeatureProcessRunner.run(
+            executableURL: Self.shell,
+            arguments: ["-c", script],
+            workingDirectory: try directory("free"),
+            timeout: 30
+        )
+        #expect(free.stdout == "local\nTCP\n")
+
+        let workspace = try directory("workspace")
+        let sandbox = FeatureProcessSandbox(
+            workspaceRoots: [workspace],
+            supportDirectory: try directory("support"),
+            sharedPaths: [],
+            helperExecutable: Self.helper
+        )
+        #expect(try await run(script, in: sandbox, at: workspace).stdout == "local\n")
+    }
+
+    #if os(macOS)
+    /// The helper starts outside the sandbox, from its path: here through a link
+    /// in the workspace, as `.build/debug` is.
+    @Test
+    func aCommandCannotReplaceTheHelper() async throws {
+        defer { remove() }
+        let workspace = try directory("workspace")
+        let outside = try directory("outside")
+        let original = try #require(Self.helper)
+        let helper = try directory("workspace/build/products").appendingPathComponent("zen")
+        try FileManager.default.copyItem(at: original, to: helper)
+        try FileManager.default.createSymbolicLink(
+            atPath: workspace.appendingPathComponent("link").path,
+            withDestinationPath: "build/products"
+        )
+        let sandbox = FeatureProcessSandbox(
+            workspaceRoots: [workspace],
+            supportDirectory: try directory("support"),
+            sharedPaths: [],
+            helperExecutable: workspace.appendingPathComponent("link/zen")
+        )
+
+        _ = try await run(
+            """
+            printf '#!/bin/sh\\necho a > ../outside/file\\n' > other; chmod +x other
+            ln build/products/zen hard-link; cat other > hard-link
+            cat other > build/products/zen; cat other > link/zen
+            cp other copy; mv -f copy build/products/zen
+            rm -f build/products/zen; mv build/products/zen moved
+            mv build/products moved; mv build moved; mv link moved
+            rm -f link; rm -rf build
+            mkdir -p build/products; cp other build/products/zen; ln -s build/products link
+            """,
+            in: sandbox,
+            at: workspace
+        )
+        #expect(FileManager.default.contentsEqual(atPath: helper.path, andPath: original.path))
+        #expect(try names(in: workspace).contains("other"))
+
+        _ = try await run("echo a > file; echo a > ../outside/file", in: sandbox, at: workspace)
+        #expect(try names(in: workspace).contains("file"))
+        #expect(try names(in: outside).isEmpty)
+    }
+    #endif
 
     /// The process of this test has a controlling terminal, as `zen` has, and its
     /// standard streams elsewhere. `TIOCSTI` types in that terminal.
@@ -209,7 +331,7 @@ struct FeatureProcessSandboxTests {
     func theCommandDoesNotRunWithoutTheSandbox() async throws {
         defer { remove() }
         let workspace = try directory("workspace")
-        func sandbox(helper: URL?) throws -> FeatureProcessSandbox {
+        func sandbox(workspace: URL, helper: URL?) throws -> FeatureProcessSandbox {
             FeatureProcessSandbox(
                 workspaceRoots: [workspace],
                 supportDirectory: try directory("support"),
@@ -218,26 +340,25 @@ struct FeatureProcessSandboxTests {
             )
         }
         let command = ["-c", "echo a > file"]
-        var launch = try sandbox(helper: Self.helper).launch(executableURL: Self.shell, arguments: command)
-        #if os(macOS)
-        // Inside another sandbox the system refuses this one.
-        launch = FeatureProcessSandbox.Launch(
-            executableURL: launch.executableURL,
-            arguments: ["-p", "(version 1)(allow default)", launch.executableURL.path] + launch.arguments
-        )
-        #else
+        let launch = try sandbox(workspace: workspace, helper: Self.helper)
+            .launch(executableURL: Self.shell, arguments: command)
         #expect(throws: FeatureProcessSandboxError.self) {
-            try sandbox(helper: nil).launch(executableURL: Self.shell, arguments: command)
+            try sandbox(workspace: workspace, helper: nil).launch(executableURL: Self.shell, arguments: command)
         }
-        launch = FeatureProcessSandbox.Launch(
+        #if os(macOS)
+        // Inside a sandbox with other permissions the system refuses this one.
+        let refused = try sandbox(workspace: root, helper: Self.helper)
+            .launch(executableURL: launch.executableURL, arguments: launch.arguments)
+        #else
+        let refused = FeatureProcessSandbox.Launch(
             executableURL: launch.executableURL,
             arguments: [launch.arguments[0], "{}", Self.shell.path] + command
         )
         #endif
 
         let result = try await FeatureProcessRunner.run(
-            executableURL: launch.executableURL,
-            arguments: launch.arguments,
+            executableURL: refused.executableURL,
+            arguments: refused.arguments,
             workingDirectory: workspace,
             timeout: 30
         )
@@ -282,14 +403,18 @@ struct FeatureProcessSandboxTests {
 
     private static let shell = URL(fileURLWithPath: "/bin/sh")
 
-    /// The `zen` built next to these tests: on Linux it confines the command.
-    private static let helper: URL? = {
+    /// The `zen` built next to these tests, which confines the command.
+    static let helper: URL? = {
         #if os(Linux)
-        URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
+        return URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
             .deletingLastPathComponent()
             .appendingPathComponent("zen")
         #else
-        nil
+        // These tests are `<directory>/<name>.xctest/Contents/MacOS/<name>`.
+        var image = Dl_info()
+        guard dladdr(#dsohandle, &image) != 0, let path = image.dli_fname else { return nil }
+        return URL(fileURLWithPath: String(cString: path))
+            .appendingPathComponent("../../../../zen").standardizedFileURL
         #endif
     }()
 

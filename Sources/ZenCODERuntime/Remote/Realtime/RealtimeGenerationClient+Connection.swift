@@ -72,6 +72,17 @@ extension RealtimeGenerationClient {
     Follow the requested response language.
     """
 
+    /// Keeps a live model from ending its turn on an announcement: it tends to
+    /// say what it is about to do and stop there without calling the tool, and
+    /// nothing makes it go on until the next prompt.
+    static let liveToolUseInstruction = """
+    Tools in a live conversation: saying that you will do something does not do it, and when your turn ends \
+    nothing more happens until you are spoken to again. When a request needs a tool and you have what it takes \
+    to call it, call it in this same turn, before you speak or right after one short phrase, and go on until \
+    the request is done. Never end your turn with only an announcement such as "I'll check now". If the action \
+    needs the user's consent or a missing detail, ask for it instead of announcing the action.
+    """
+
     /// Tells a live model that can delegate that its sub-agents need a text
     /// model.
     static let liveDelegationInstruction = """
@@ -148,8 +159,9 @@ extension RealtimeGenerationClient {
     }
 
     /// The connection instructions: the system prompt, the dynamic context, the
-    /// live delegation instruction only when the session's active tools include
-    /// `agent.create` (the canonical name, not the wire name), and the voice style.
+    /// live tool use instruction only when the session has active tools, the
+    /// live delegation instruction only when they include `agent.create` (the
+    /// canonical name, not the wire name), and the voice style.
     static func instructions(
         systemPrompt: String?,
         dynamicContext: String?,
@@ -159,6 +171,7 @@ extension RealtimeGenerationClient {
         return [
             systemPrompt,
             dynamicContext,
+            descriptors.isEmpty ? nil : Self.liveToolUseInstruction,
             canDelegate ? Self.liveDelegationInstruction : nil,
             Self.voiceStyleInstruction
         ]

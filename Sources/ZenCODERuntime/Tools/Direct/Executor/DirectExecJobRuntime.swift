@@ -20,7 +20,7 @@ import Glibc
 
 /// Owns background shell jobs started by `local.exec` with background=true.
 /// Job launch stays behind the `local.exec` authorization gate; `exec.job`
-/// only manages processes that were already approved and started.
+/// only manages processes that gate let start, sandboxed or approved.
 public actor DirectExecJobRuntime {
     public static let toolName = "exec.job"
     /// How the line of a poll that precedes the new output starts.
@@ -132,8 +132,8 @@ public actor DirectExecJobRuntime {
     // MARK: - Launch
 
     /// Starts `command` as a background job and returns a rendered launch
-    /// summary for the model. The caller is responsible for authorization. The
-    /// job runs in a sandbox whose only workspace is `workingDirectory`.
+    /// summary for the model. The caller is responsible for authorization, so the
+    /// job is one the user approved: it does not run in a sandbox.
     public func startBackgroundJob(
         command: String,
         shellPath: String,
@@ -145,10 +145,7 @@ public actor DirectExecJobRuntime {
             command: command,
             shellPath: shellPath,
             workingDirectory: workingDirectory,
-            sandbox: FeatureProcessSandbox(
-                workspaceRoots: [workingDirectory],
-                supportDirectory: AppStorageDirectory.appSupportDirectoryURL()
-            ),
+            sandbox: nil,
             environment: environment,
             timeout: timeout,
             owner: nil
@@ -156,13 +153,13 @@ public actor DirectExecJobRuntime {
     }
 
     /// ``startBackgroundJob(command:shellPath:workingDirectory:environment:timeout:)``
-    /// in `sandbox`, for `owner`: the registry of this runtime knows the job from
-    /// its start.
+    /// for `owner`, in `sandbox` when there is one: the registry of this runtime
+    /// knows the job from its start.
     func launchBackgroundJob(
         command: String,
         shellPath: String,
         workingDirectory: URL,
-        sandbox: FeatureProcessSandbox,
+        sandbox: FeatureProcessSandbox?,
         environment: [String: String]?,
         timeout: TimeInterval?,
         owner: JobOwner?
@@ -171,9 +168,11 @@ public actor DirectExecJobRuntime {
         guard runningCount < maxRunningJobs else {
             throw DirectExecJobError.tooManyJobs(limit: maxRunningJobs)
         }
-        let launch = try sandbox.launch(
-            executableURL: URL(fileURLWithPath: shellPath),
-            arguments: ["-lc", command]
+        let launch = try DirectExecLaunch(
+            command: command,
+            shellPath: shellPath,
+            environment: environment,
+            sandbox: sandbox
         )
 
         let jobID = "job-\(nextJobNumber)"
@@ -183,7 +182,7 @@ public actor DirectExecJobRuntime {
         process.executableURL = launch.executableURL
         process.arguments = launch.arguments
         process.currentDirectoryURL = workingDirectory
-        if let environment {
+        if let environment = launch.environment {
             process.environment = environment
         }
 
@@ -277,12 +276,15 @@ public actor DirectExecJobRuntime {
             }
         }
 
-        let summary = """
+        var summary = """
         Started background job \(jobID) (pid \(process.processIdentifier)).
         command: \(command)
         working directory: \(workingDirectory.path)
         Use exec.job {"action":"poll","id":"\(jobID)"} to read incremental output and exec.job {"action":"kill","id":"\(jobID)"} to stop it.
         """
+        if sandbox != nil {
+            summary += "\nIt runs in the sandbox. If it fails because of that, start it again with unsandboxed=true."
+        }
         return JobLaunch(summary: summary, recordID: job.record?.id)
     }
 
@@ -476,7 +478,7 @@ public actor DirectExecJobRuntime {
         command: String,
         shellPath: String,
         workingDirectory: URL,
-        sandbox: FeatureProcessSandbox,
+        sandbox: FeatureProcessSandbox?,
         environment: [String: String]?,
         timeout: TimeInterval?,
         owner: JobOwner?

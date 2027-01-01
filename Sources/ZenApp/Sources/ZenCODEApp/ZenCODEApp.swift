@@ -13,15 +13,18 @@ import AppKit
 import Foundation
 import SwiftUI
 import ZenAppSession
+import ZenCODECore
 
 /// The entry point: `ZenCODE --write-app-icon PATH` writes the icon of the
 /// `ZenCODE.app` bundle (``ZenAppIconExport``) and exits; any other command
 /// line starts the app, whose output goes to its log when it runs from the
-/// bundle (``ZenAppLog``).
+/// bundle (``ZenAppLog``). Before anything else, the app is also the helper that
+/// starts the sandboxed commands of its sessions.
 @main
 enum ZenCODEMain {
     @MainActor
     static func main() {
+        CommandSandboxHelper.runIfRequested()
         if let status = ZenAppIconExport.run(arguments: CommandLine.arguments) {
             exit(status)
         }

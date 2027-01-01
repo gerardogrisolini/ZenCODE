@@ -29,6 +29,10 @@ public enum AgentLocalExecAccessMode: CaseIterable, Equatable, Sendable {
 /// request to the prompt that initiated it.
 public enum AgentToolAuthorizationContext {
     @TaskLocal public static var turnID: UUID? = nil
+    /// Set while a request only asks whether it is already approved
+    /// (``AgentToolPreapprovalCheck``); `nil` for a request that the operator is
+    /// to answer.
+    @TaskLocal public static var preapprovalCheck: AgentToolPreapprovalCheck? = nil
 }
 
 public struct AgentToolAuthorizationRequest: Sendable, Equatable {

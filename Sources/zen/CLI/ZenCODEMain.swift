@@ -5,7 +5,6 @@
 //  Created by Gerardo Grisolini on 26/05/26.
 //
 
-import FeatureKit
 import Foundation
 import ZenCODECore
 import ZenCODERuntime
@@ -14,11 +13,9 @@ import ZenPackageMetadata
 @main
 struct ZenCODEMain {
     static func main() async {
-        #if os(Linux)
-        // `zen --sandbox-exec …`, that `FeatureProcessSandbox` starts in place of
-        // a command of a tool: it confines itself and becomes that command.
-        FeatureProcessSandboxHelper.runIfRequested()
-        #endif
+        // `zen --sandboxed-command …`, that `FeatureProcessSandbox` starts in place
+        // of a command of a tool: it confines itself and becomes that command.
+        CommandSandboxHelper.runIfRequested()
 
         #if os(macOS)
         // `zen --cron-session <socket>`, that launchd starts for whatever cron

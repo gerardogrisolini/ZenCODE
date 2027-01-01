@@ -10,11 +10,78 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Breaking
+
+- **The sandbox of `local.exec` now takes the place of the consent.** Before,
+  every command ran in the sandbox, after the usual consent. Now:
+  - a command that you did not approve runs in the sandbox without asking, and
+    can change or delete anything in the workspace. This holds also with nobody
+    to answer, as in `zen -p` and scheduled prompts, where it was refused, and in
+    ACP editors, which get no request for it;
+  - **a command that you approved runs outside the sandbox**, as does every
+    command in Full access. This holds for the **Always** approvals that you
+    already saved: check them in `permissions.json` before you update;
+  - a command in the sandbox has no network, so `git fetch` or `npm install`
+    fail there until they run outside of it.
+
+  To keep a consent request for every command that is not approved, without the
+  sandbox, set `"commandSandboxEnabled": false` in `settings.json`. See "Command
+  Sandbox" in `Docs/zen.md`.
+- **Integrators: a program that uses `local.exec` has the sandbox only if it
+  calls `CommandSandboxHelper.runIfRequested()` first in its `main`.** Without
+  the call there is no error: the authorization handler is asked as for any
+  tool, and an approved command runs unconfined; a `DirectToolExecutor` without
+  a handler runs every command unconfined. On macOS such a program, which needed
+  no call, loses the sandbox; on Linux, where only `zen` could run commands,
+  they now run. With the sandbox, an approval of your handler, also an automatic
+  one, runs the command outside of it.
+  `DirectExecJobRuntime.startBackgroundJob` no longer confines its job:
+  authorize it before you call it. See "Command Sandbox" in `Docs/embedding.md`.
+
+### Added
+
+- `local.exec` takes `unsandboxed: true`, with which the model asks to run a
+  command outside the sandbox. When a command fails in the sandbox, its output
+  tells the model so.
+- The `commandSandboxEnabled` key of `settings.json` turns the sandbox off.
+- **Integrators:** `CommandSandboxHelper`, which also gives the sandbox to a
+  program other than `zen` on Linux; `AgentToolPreapprovalCheck` and
+  `AgentToolAuthorizationContext.preapprovalCheck`, with which the executor asks
+  whether a command is already approved; and
+  `AgentSettingsManifest.commandSandboxEnabled`.
+
+### Changed
+
+- Where the sandbox cannot be used, `local.exec` now asks for consent for a
+  command that is not approved, and runs it without the sandbox. Before, it ran
+  nothing on Linux, and inside another sandbox of macOS every command ended with
+  exit status 71. The diagnostic log, when on, says why.
+- The sandbox on Linux also needs unprivileged user and network namespaces, and
+  an arm64 or x86_64 processor. In it, other users and groups appear as `nobody`
+  and `nogroup`, `ping` does not work, programs that create their own user
+  namespace fail, and `io_uring` is refused.
+- On macOS the commands of `local.exec` no longer go through `sandbox-exec`: the
+  program starts itself again, enters the Seatbelt sandbox, and becomes the
+  command, as `zen` already did on Linux with Landlock. The internal entry for
+  this is now `--sandboxed-command`, on both systems.
+- On macOS, a command in the sandbox can no longer change, move, or delete the
+  program that runs it (`zen` or the app) and its libraries that are not of the
+  system, nor move or delete a folder on the way to them. So a `swift build`
+  there cannot build a running `zen` again in `.build`: run it outside the
+  sandbox, or use the `swift.build` tool or a terminal. If an update moved the
+  running program, there is no sandbox until ZenCODE restarts.
+
 ### Fixed
 
 - A tool still running when the height of the terminal window changes, for
   example because `sessions.open` opens a tab and the tab bar appears, is no
   longer shown twice.
+- A link that a command of `local.exec` puts in the place of a cache or temporary
+  folder is no longer followed by the sandbox of a later session: where these
+  folders lead is now worked out once per process, at its first command.
+- Live models are now told to call a tool in the same turn in which they say what
+  they are about to do. Before, they could announce an action, end the turn, and
+  do it only when asked again.
 
 ## [13.1.0] - 2027-01-01
 

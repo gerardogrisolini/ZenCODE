@@ -25,6 +25,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         case memoryEmbedding
         case usageStatisticsEnabled
         case diagnosticLogLevel
+        case commandSandboxEnabled
     }
 
     /// v15: providers are identified by stable string keys (`openrouter`,
@@ -65,6 +66,11 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
     /// Minimum level of the opt-in diagnostic log (`nil` is off). Additive key,
     /// written as the lowercase level name; an unknown value decodes as `nil`.
     public package(set) var diagnosticLogLevel: ZenLogLevel?
+    /// Whether the commands of `local.exec` that nobody approved run in a sandbox;
+    /// without it the user is asked for each of them. Additive key, written only
+    /// while `false`; a missing or mistyped value decodes as `true`. It is read
+    /// when a command starts.
+    public package(set) var commandSandboxEnabled: Bool
 
     public init(
         version: Int = Self.currentVersion,
@@ -82,7 +88,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         responseLanguage: String? = nil,
         memoryEmbedding: AgentMemoryEmbeddingSettingsManifest? = nil,
         usageStatisticsEnabled: Bool = false,
-        diagnosticLogLevel: ZenLogLevel? = nil
+        diagnosticLogLevel: ZenLogLevel? = nil,
+        commandSandboxEnabled: Bool = true
     ) {
         let normalizedProviders = Self.normalizedProviders(
             providers,
@@ -131,6 +138,7 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
         }
         self.usageStatisticsEnabled = usageStatisticsEnabled
         self.diagnosticLogLevel = diagnosticLogLevel
+        self.commandSandboxEnabled = commandSandboxEnabled
     }
 
     /// A copy with `changes` applied and every other setting kept, normalized as
@@ -154,7 +162,8 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
             responseLanguage: copy.responseLanguage,
             memoryEmbedding: copy.memoryEmbedding,
             usageStatisticsEnabled: copy.usageStatisticsEnabled,
-            diagnosticLogLevel: copy.diagnosticLogLevel
+            diagnosticLogLevel: copy.diagnosticLogLevel,
+            commandSandboxEnabled: copy.commandSandboxEnabled
         )
     }
 
@@ -211,10 +220,11 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
                 AgentMemoryEmbeddingSettingsManifest.self,
                 forKey: .memoryEmbedding
             ),
-            // Both keys are optional and additive: a wrong type or unknown value is
+            // These keys are optional and additive: a wrong type or unknown value is
             // absent, never an error that would make settings.json unreadable.
             usageStatisticsEnabled: (try? container.decodeIfPresent(Bool.self, forKey: .usageStatisticsEnabled)) ?? false,
-            diagnosticLogLevel: (try? container.decodeIfPresent(String.self, forKey: .diagnosticLogLevel)).flatMap(ZenLogLevel.parse)
+            diagnosticLogLevel: (try? container.decodeIfPresent(String.self, forKey: .diagnosticLogLevel)).flatMap(ZenLogLevel.parse),
+            commandSandboxEnabled: (try? container.decodeIfPresent(Bool.self, forKey: .commandSandboxEnabled)) ?? true
         )
     }
 
@@ -258,6 +268,9 @@ public struct AgentSettingsManifest: Codable, Equatable, Sendable, SensitiveVers
             try container.encode(true, forKey: .usageStatisticsEnabled)
         }
         try container.encodeIfPresent(diagnosticLogLevel?.settingsName, forKey: .diagnosticLogLevel)
+        if !commandSandboxEnabled {
+            try container.encode(false, forKey: .commandSandboxEnabled)
+        }
     }
 
     /// The API key stored for `providerID` (a stable provider key), or `nil`.

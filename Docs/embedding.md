@@ -61,7 +61,9 @@ imports `ZenCODECore`, because it uses public helpers of the terminal UI:
 
 ## Composition
 
-Compose a session in this order.
+Compose a session in this order. Before all of it, the `main` of a program whose
+sessions run `local.exec` makes the program the helper of its sandboxed commands
+(see [Command Sandbox](#command-sandbox)).
 
 1. Set the support directory with
    `AppStorageDirectory.configureSupportDirectoryURL(_:)` before anything
@@ -1490,8 +1492,8 @@ same switch through the runner of its host (`sessionHost.runner`):
 - While it is `.fullAccess`, the runner admits every gated tool call
   (`local.exec`, the destructive tools, and the calls a feature wants approved)
   without calling the tool authorization handler, so the host's consent is not
-  asked for them. It does not enable disabled tools, and it does not lift the
-  [command sandbox](#command-sandbox) of `local.exec`.
+  asked for them. It does not enable disabled tools. The commands of
+  `local.exec` then run without the [command sandbox](#command-sandbox).
 - `ChatSessionNoticeText.localExecAccessModeChangeText(_:)` is the message the
   terminal writes after a switch, trailing newline included; show it wherever
   the change applies.
@@ -1503,26 +1505,73 @@ let message = ChatSessionNoticeText.localExecAccessModeChangeText(mode)
 
 ## Command Sandbox
 
-This is the sandbox that ZenCODE puts around the commands of `local.exec`, in
-every host. For an app that is itself sandboxed, see
-[Sandbox Contract](#sandbox-contract).
+This is the sandbox that ZenCODE puts around the commands of `local.exec` that
+nobody approved, in every host. For an app that is itself sandboxed, see
+[Sandbox Contract](#sandbox-contract). The rules, what a sandboxed command can
+write and reach, and the limits are in the
+[ZenCODE guide](zen.md#command-sandbox).
 
-`ZenCODERuntime` runs every command of `local.exec`, in the foreground or in the
-background, in a sandbox of the operating system. A host has no option to turn
-it off. The workspace a command can write is the working directory of its
-session, with the additional roots of an ACP session. The other writable paths
-and the limits are in the [ZenCODE guide](zen.md#command-sandbox).
+A process can confine only itself, so for each sandboxed command ZenCODE starts
+the host program again as the helper, which enters the sandbox and becomes the
+command. To have the sandbox, a program calls
+`CommandSandboxHelper.runIfRequested()` first in its `main`, before it reads its
+configuration, writes anything, or creates a thread. **Without the call there is
+no sandbox, and no error:** the authorization handler is asked for every
+command, as for any tool that needs consent, and an approved command runs
+unconfined. A `DirectToolExecutor` built without a handler then runs every
+command unconfined.
 
-- **macOS.** Commands run in a host that is not itself sandboxed, through
-  `sandbox-exec`. The public `DirectExecJobRuntime.startBackgroundJob` runs its
-  job in the sandbox too, with `workingDirectory` as the only workspace.
-- **Linux: breaking change.** Only `zen` can run `local.exec` and its
-  background jobs. In any other program that uses `ZenCODERuntime`, also through
-  `ZenCODECore`, they run nothing and fail with `The command was not run,
-  because the process sandbox is not available. This program cannot start
-  sandboxed commands.` The sandbox is applied by a helper entry point of `zen`
-  that is not public, so a host cannot provide it. Leave the `shell` tool group
-  (`local.exec` and `exec.job`) out of the tools of such a host.
+The type is public in `ZenCODERuntime`, which `ZenCODECore` re-exports, so
+either import sees it. In a SwiftUI app, `@main` moves from the `App` to a type
+that makes the call and then starts the app:
+
+```swift
+import SwiftUI
+import ZenCODECore  // or ZenCODERuntime
+
+@main
+enum AppEntryPoint {
+    @MainActor
+    static func main() {
+        // Returns only when the program was not started as the helper.
+        CommandSandboxHelper.runIfRequested()
+        MyApp.main()  // the `App` of the host, without `@main`
+    }
+}
+```
+
+**Consent.** For a command that can stay in the sandbox, the executor only has
+to know whether it is already approved, without asking anybody. It calls the
+authorization handler with `AgentToolAuthorizationContext.preapprovalCheck` set
+to an `AgentToolPreapprovalCheck`. `ChatToolConsentAuthorizer` answers it from
+the earlier decisions, without asking its host, and a command that is not
+approved runs in the sandbox. A handler of your own that remembers decisions can call
+`answer(isApproved:)` and return the same value at once: `false` runs the
+command in the sandbox, `true` runs it without. A handler that does not answer
+decides as for any request: an approval runs the command without the sandbox,
+and a refusal runs nothing. Once the check has an answer, the handler has
+nothing left to decide. So a handler that calls `ChatToolConsentAuthorizer`
+must return its result as it is while the check is set, and not ask the user
+itself afterwards: the command would run in the sandbox whatever the user
+says. A call with `unsandboxed` is an ordinary request,
+whose title ends with `outside the sandbox`; a `DirectToolExecutor` without a
+handler runs it unconfined.
+
+- The workspace a sandboxed command can write is the working directory of its
+  session, with the additional roots of an ACP session.
+- `commandSandboxEnabled` in `settings.json` turns the sandbox off
+  (`AgentSettingsManifest.commandSandboxEnabled`).
+- The public `DirectExecJobRuntime.startBackgroundJob` runs its job without a
+  sandbox: authorizing it is up to the caller.
+- **macOS.** A host that is itself sandboxed has no command sandbox. The helper
+  starts from the path of the running program, so no sandboxed command can write
+  or replace that executable and its libraries that are not of the system, nor
+  move or replace a folder on the way to them. If an update moved it, there is no
+  sandbox until the program restarts. Sandboxed commands get no `DYLD_`
+  variable.
+- **Linux.** It needs Linux 6.2 or later with Landlock enabled, unprivileged
+  user and network namespaces, and an arm64 or x86_64 processor. The helper
+  starts through `/proc/<pid>/exe`, which an update does not change.
 
 ## Sandbox Contract
 
@@ -1539,8 +1588,9 @@ switch.
   settings.
 - **No `local.exec`.** Leave the `shell` tool group (`local.exec` and
   `exec.job`) out of the tools of the hosted agent profiles and out of
-  `selectTools(keys:)`. Sandboxes of macOS do not nest, so `local.exec` could
-  not start its [command sandbox](#command-sandbox) there.
+  `selectTools(keys:)`. Sandboxes of macOS do not nest, so `local.exec` has no
+  [command sandbox](#command-sandbox) there: an approved command runs with the
+  limits of the app alone.
 - **No feature runtime.** Pass `featureRuntime: nil` to
   `ChatSessionEnvironment`: the tool catalog lists no optional feature.
 - **No tool consent.** Declare a host without `.toolConsent`. The host is then

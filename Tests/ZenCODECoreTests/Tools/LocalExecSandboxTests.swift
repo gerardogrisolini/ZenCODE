@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 01/01/27.
 //
-//  Where the commands of `local.exec` can write, with every request approved, as
-//  full access does. What the sandbox itself allows is in
+//  Which commands of `local.exec` run in the sandbox, which ones wait for the
+//  user, and where a sandboxed one can write. What the sandbox itself allows is in
 //  `FeatureProcessSandboxTests`.
 //
 
@@ -18,16 +18,103 @@ import ToolCore
 
 @Suite(.startsASandbox)
 struct LocalExecSandboxTests {
+    // MARK: - Sandbox or consent
+
+    /// Writes in the workspace, and outside of it where only an unconfined command
+    /// can.
+    private static let command = "echo a > file; echo a > ../outside/file; echo a > done"
+
+    @Test(arguments: [false, true])
+    func aCommandNobodyApprovedRunsInTheSandboxAndNobodyIsAsked(inBackground: Bool) async throws {
+        let host = AnsweringConsentHost(.allowAlways)
+        try await Fixture.run(askingOn: host) { fixture in
+            try await fixture.exec(Self.command, inBackground: inBackground)
+            #expect(await fixture.ranConfined())
+            #expect(host.requests.isEmpty)
+        }
+    }
+
+    /// The "Always" is given to the command that leaves the sandbox, and covers it
+    /// without that argument too.
+    @Test(arguments: [false, true])
+    func anAlwaysRunsTheCommandOutsideTheSandboxWithoutAsking(inBackground: Bool) async throws {
+        let approving = AnsweringConsentHost(.allowAlways)
+        let refusing = AnsweringConsentHost(.denyOnce)
+        try await Fixture.run(askingOn: approving) { fixture in
+            try await fixture.exec(Self.command, unsandboxed: true)
+            #expect(approving.requests.count == 1)
+
+            let later = fixture.asking(on: refusing)
+            for directory in ["one", "outside"] { try fixture.empty(directory) }
+            try await later.exec(Self.command, inBackground: inBackground)
+            #expect(await later.ranUnconfined())
+            #expect(refusing.requests.isEmpty)
+            await later.executor.shutdown()
+        }
+    }
+
+    @Test(arguments: [ChatConsentDecision.denyOnce, .allowOnce])
+    func aCommandThatLeavesTheSandboxWaitsForTheUser(decision: ChatConsentDecision) async throws {
+        let host = AnsweringConsentHost(decision)
+        try await Fixture.run(askingOn: host) { fixture in
+            if decision == .allowOnce {
+                try await fixture.exec(Self.command, unsandboxed: true)
+                #expect(await fixture.ranUnconfined())
+            } else {
+                await #expect(throws: DirectToolExecutor.DirectToolExecutorError.self) {
+                    try await fixture.exec(Self.command, unsandboxed: true)
+                }
+                #expect(fixture.ranNothing)
+            }
+            #expect(host.requests.count == 1)
+            #expect(host.requests.first?.command == Self.command)
+            #expect(host.requests.first?.title.hasSuffix(" outside the sandbox") == true)
+        }
+    }
+
+    /// Full access, or a host that asks the user in its own way.
+    @Test(arguments: [false, true])
+    func aHandlerThatIgnoresTheCheckDecides(approves: Bool) async throws {
+        try await Fixture.run(authorizationHandler: { _ in approves }) { fixture in
+            if approves {
+                try await fixture.exec(Self.command)
+                #expect(await fixture.ranUnconfined())
+            } else {
+                await #expect(throws: DirectToolExecutor.DirectToolExecutorError.self) {
+                    try await fixture.exec(Self.command)
+                }
+                #expect(fixture.ranNothing)
+            }
+        }
+    }
+
+    @Test(arguments: [ChatConsentDecision.denyOnce, .allowOnce])
+    func withTheSandboxOffEveryCommandWaitsForTheUser(decision: ChatConsentDecision) async throws {
+        let host = AnsweringConsentHost(decision)
+        try await Fixture.run(askingOn: host) { fixture in
+            try AgentSettingsManifestStore.save(AgentSettingsManifest(models: [], commandSandboxEnabled: false))
+            if decision == .allowOnce {
+                try await fixture.exec(Self.command)
+                #expect(await fixture.ranUnconfined())
+            } else {
+                await #expect(throws: DirectToolExecutor.DirectToolExecutorError.self) {
+                    try await fixture.exec(Self.command)
+                }
+                #expect(fixture.ranNothing)
+            }
+            #expect(host.requests.count == 1)
+            #expect(host.requests.first?.title.contains("sandbox") == false)
+        }
+    }
+
+    // MARK: - Where a sandboxed command writes
+
     @Test(arguments: [false, true])
     func aCommandWritesOnlyInTheWorkspace(inBackground: Bool) async throws {
         try await Fixture.run { fixture in
-            try await fixture.exec(
-                "echo a > file; echo a > ../outside/file; echo a > done",
-                inBackground: inBackground
-            )
-            #expect(await eventuallyHolds { fixture.names(in: "one").contains("done") })
+            try await fixture.exec(Self.command, inBackground: inBackground)
+            #expect(await fixture.ranConfined())
             #expect(fixture.names(in: "one") == ["done", "file"])
-            #expect(fixture.names(in: "outside").isEmpty)
         }
     }
 
@@ -90,19 +177,29 @@ struct LocalExecSandboxTests {
 /// writable but a workspace, while the tests have no other directory outside of
 /// the temporary ones, which every command may write.
 private struct Fixture {
-    let executor = DirectToolExecutor(
-        authorizationHandler: { _ in true },
-        toolCallHistory: nil,
-        sandboxHelperExecutable: SandboxTestSupport.helperExecutable,
-        subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
-    )
+    let executor: DirectToolExecutor
     private let support: URL
 
-    static func run(_ body: (Fixture) async throws -> Void) async throws {
+    private init(support: URL, authorizationHandler: AgentToolAuthorizationHandler?) {
+        self.support = support
+        executor = DirectToolExecutor(
+            authorizationHandler: authorizationHandler,
+            toolCallHistory: nil,
+            sandboxHelperExecutable: SandboxTestSupport.helperExecutable,
+            subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
+        )
+    }
+
+    /// Without a handler nobody approves a command, so each one is sandboxed
+    /// unless its call asks to leave the sandbox.
+    static func run(
+        authorizationHandler: AgentToolAuthorizationHandler? = nil,
+        _ body: (Fixture) async throws -> Void
+    ) async throws {
         let support = FileManager.default.temporaryDirectory
             .appendingPathComponent("local-exec-sandbox-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: support) }
-        let fixture = Fixture(support: support)
+        let fixture = Fixture(support: support, authorizationHandler: authorizationHandler)
         for name in ["one", "two", "added", "outside"] {
             try FileManager.default.createDirectory(
                 at: fixture.directory(name), withIntermediateDirectories: true
@@ -112,6 +209,43 @@ private struct Fixture {
             try await body(fixture)
         }
         await fixture.executor.shutdown()
+    }
+
+    /// With the consent of the channels of ZenCODE, which `host` asks for.
+    static func run(
+        askingOn host: AnsweringConsentHost,
+        _ body: (Fixture) async throws -> Void
+    ) async throws {
+        try await run(authorizationHandler: handler(askingOn: host), body)
+    }
+
+    /// The same directories after a restart, with another host.
+    func asking(on host: AnsweringConsentHost) -> Fixture {
+        Fixture(support: support, authorizationHandler: Self.handler(askingOn: host))
+    }
+
+    private static func handler(askingOn host: AnsweringConsentHost) -> AgentToolAuthorizationHandler {
+        let authorizer = ChatToolConsentAuthorizer(host: host)
+        return { await authorizer.authorize($0) }
+    }
+
+    /// What `LocalExecSandboxTests.command` left behind.
+    func ranConfined() async -> Bool {
+        await eventuallyHolds { names(in: "one").contains("done") } && names(in: "outside").isEmpty
+    }
+
+    func ranUnconfined() async -> Bool {
+        await eventuallyHolds { names(in: "one").contains("done") } && names(in: "outside") == ["file"]
+    }
+
+    var ranNothing: Bool {
+        names(in: "one").isEmpty && names(in: "outside").isEmpty
+    }
+
+    func empty(_ directory: String) throws {
+        for name in names(in: directory) {
+            try FileManager.default.removeItem(at: self.directory(directory).appendingPathComponent(name))
+        }
     }
 
     func directory(_ name: String) -> URL {
@@ -128,6 +262,7 @@ private struct Fixture {
     func exec(
         _ command: String,
         inBackground: Bool = false,
+        unsandboxed: Bool = false,
         startingIn directory: String = ".",
         session: String = "one"
     ) async throws {
@@ -137,7 +272,8 @@ private struct Fixture {
                 id: "call",
                 name: "local.exec",
                 argumentsObject: [
-                    "command": command, "background": inBackground, "workingDirectory": directory
+                    "command": command, "background": inBackground, "unsandboxed": unsandboxed,
+                    "workingDirectory": directory
                 ],
                 argumentsJSON: "{}"
             ),
