@@ -131,7 +131,8 @@ enum MacOSAction: String, CaseIterable, Sendable {
     }
 
     /// Actions that destroy user data or send something on the user's behalf.
-    /// They are refused unless the caller passes `confirm=true`.
+    /// They are refused unless the caller passes `confirm=true`, and the
+    /// preflight of the tool asks for the user's approval of them.
     var requiresConfirmation: Bool {
         switch self {
         case .calendarDeleteEvent, .remindersDelete, .contactsDelete,

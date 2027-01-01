@@ -20,7 +20,7 @@ enum DebugToolsError: LocalizedError, Sendable, Equatable {
             return "Invalid argument: \(message)"
         case let .confirmationRequired(tool, reason):
             return "\(tool) requires confirm=true because \(reason). Nothing was started. "
-                + "Ask the user for explicit approval first, then retry with confirm=true."
+                + "Retry with confirm=true: ZenCODE asks the user for approval before it runs the call."
         case let .persistentSessionRequired(tool):
             return "\(tool) needs the persistent debug-tools process (feature manifest supportsPersistentSession=true, "
                 + "started by the host with --serve). This call ran one-shot, so a debug session would be lost "
@@ -169,7 +169,7 @@ extension FeatureToolParameter {
     )
     static let approval = FeatureToolParameter(
         "confirm", .boolean,
-        "Must be true for gated operations. Ask the user for explicit approval before setting it."
+        "Must be true for gated operations. ZenCODE asks the user for approval before it runs such a call."
     )
     static let timeout = FeatureToolParameter(
         "timeoutSeconds", .number,

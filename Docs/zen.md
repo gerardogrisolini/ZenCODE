@@ -1905,7 +1905,7 @@ Full access bypasses every approval prompt: `local.exec`, the destructive tools,
 
 What can make an approved executable run something else is part of what you approve. An environment assignment before the command counts (`GIT_PAGER=cat git log` asks for `GIT_PAGER=cat git`, which `git` alone does not cover), except for the ones that only change language, time zone, colors, or terminal size (`LC_ALL`, `TZ`, `NO_COLOR`, `CI`, …). So do the options `-c`, `--config-env`, and `--exec-path` of `git`. The name of an executable is compared ignoring letter case, the rest exactly. A plain shell variable (`x=1; cmd $x`) does not count, unless it is one that programs or the shell obey, such as `PATH`, `IFS`, `HOME`, `EDITOR`, `GIT_*`, or `LD_*`.
 
-When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. A `local.exec` tool call asks at most once, with the full command; all its executables take part in the check.
+When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. It is also the case when a redirection writes a file, in any part of the command (`ls | sort > names.txt`, `echo x >> ~/.zshrc`): the shell writes it, not an executable you approved. `/dev/null`, `/dev/stdout`, `/dev/stderr`, descriptors (`2>&1`), and redirections that only read do not count. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. A `local.exec` tool call asks at most once, with the full command; all its executables take part in the check.
 
 **Always** is saved in `permissions.json` and is not asked again: it holds in
 every session, folder, and channel (terminal, macOS app, and Telegram), for
@@ -1913,7 +1913,8 @@ sub-agents, and in runs without an operator, such as headless and scheduled ones
 For `local.exec` it covers each parsed executable identity independently:
 arguments, order, and combinations can change, but every executable in the new
 request must be approved. For every other request, and for a shell command whose
-executables cannot all be told, it covers that exact operation of that tool. The
+executables cannot all be told or that writes a file with a redirection, it
+covers that exact operation of that tool. The
 folder does not count, so a command that names no absolute path, such as `git
 restore --worktree -- .`, is approved in every project. Use **Run once** when you
 do not want that. To withdraw an approval, remove it from `permissions.json`.

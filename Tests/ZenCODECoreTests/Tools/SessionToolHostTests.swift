@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 29/12/26.
 //
 //  Who is offered the `sessions.*` tools: only the executor of a root session
-//  whose runner has a host, without asking the user's consent. And what the
-//  host says of them in the system prompt.
+//  whose runner has a host. When running them asks the user's consent: only
+//  under a read-only grant. And what the host says of them in the system
+//  prompt.
 //
 
 import Foundation
@@ -38,6 +39,40 @@ struct SessionToolHostTests {
             #expect(Self.toolNames.isDisjoint(with: unoffered))
             #expect(await Self.send(to: unhosted, in: workspace).status == .failed)
             #expect(calls.tools == [.send])
+        }
+    }
+
+    @Test
+    func underAReadOnlyGrantOpeningASessionRunsOnlyWithTheUsersApproval() async throws {
+        let calls = SessionCallRecorder()
+        let consent = ConsentRequestRecorder(answer: false)
+        let host = calls.host
+        try await Self.withWorkspace { workspace in
+            let open = DirectAgentToolCall(
+                id: "call",
+                name: SessionTool.open.rawValue,
+                argumentsObject: ["project": "site", "prompt": "hi"],
+                argumentsJSON: #"{"project":"site","prompt":"hi"}"#
+            )
+            func run(asking recorder: ConsentRequestRecorder?, grant: Set<String>) async -> DirectAgentToolResult {
+                await Self.executor(host: host, consent: recorder).execute(
+                    sessionID: "session",
+                    toolCall: open,
+                    workingDirectory: workspace,
+                    allowedToolNames: grant
+                )
+            }
+            let readOnly = Self.toolNames.union([ReadOnlyToolGrant.marker])
+
+            // Refused when the user says no, and when there is nobody to ask.
+            #expect(await run(asking: consent, grant: readOnly).status == .permissionDenied)
+            #expect(consent.requests.map(\.command) == [#"sessions.open {"project":"site","prompt":"hi"}"#])
+            #expect(await run(asking: nil, grant: readOnly).status == .permissionDenied)
+            #expect(calls.tools.isEmpty)
+
+            #expect(await run(asking: consent, grant: Self.toolNames).status == .completed)
+            #expect(consent.requests.count == 1)
+            #expect(calls.tools == [.open])
         }
     }
 
@@ -150,7 +185,7 @@ private final class SessionCallRecorder: Sendable {
     var host: SessionToolHost {
         SessionToolHost { call in
             self.recorded.withLock { $0.append(call.tool) }
-            return "sent \(try call.arguments.requiredText("text"))"
+            return "sent \(try call.arguments.text("text") ?? "")"
         }
     }
 }

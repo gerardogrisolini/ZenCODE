@@ -49,6 +49,7 @@ extension TerminalSubAgentOverviewLayout {
 
         var output = includesTitle ? [title] : []
         for line in lines {
+            let text = safeRowText(line.text)
             let indentation = max(0, line.indentation)
             let indentationText = String(repeating: " ", count: indentation)
             let prefix = line.dimPrefix && AgentOutput.standardErrorIsTerminal
@@ -57,7 +58,7 @@ extension TerminalSubAgentOverviewLayout {
             let wrapWidth = max(1, contentWidth - indentation)
             if line.clipsOverflowWithoutEllipsis {
                 let clipped = TerminalANSIText.truncate(
-                    line.text,
+                    text,
                     to: wrapWidth,
                     ellipsis: "",
                     ellipsisWidth: 0
@@ -68,10 +69,10 @@ extension TerminalSubAgentOverviewLayout {
             // Keep the semantic tool marker (including its two-column gap)
             // intact while still accounting for it in the first row's width.
             // Generic word wrapping normalizes repeated ASCII spaces.
-            let semanticPrefix = line.text.hasPrefix("🛠️  ") ? "🛠️  " : ""
+            let semanticPrefix = text.hasPrefix("🛠️  ") ? "🛠️  " : ""
             let wrappingText = semanticPrefix.isEmpty
-                ? line.text
-                : String(line.text.dropFirst(semanticPrefix.count))
+                ? text
+                : String(text.dropFirst(semanticPrefix.count))
             var wordWrapped = TerminalANSIText.wrap(
                 wrappingText,
                 width: wrapWidth,
@@ -83,7 +84,7 @@ extension TerminalSubAgentOverviewLayout {
             var wrapped = wordWrapped.allSatisfy({
                 TerminalANSIText.visibleWidth($0) <= wrapWidth
             }) ? wordWrapped : TerminalANSIText.wrapPreservingWhitespace(
-                line.text,
+                text,
                 width: wrapWidth
             )
             let maxWrappedLines = max(1, line.maxWrappedLines)
@@ -103,6 +104,21 @@ extension TerminalSubAgentOverviewLayout {
             }
         }
         return output
+    }
+
+    /// `text`, which carries names, messages, and errors written by a model,
+    /// without their control characters. Only SGR stays, and the `ESC[K` that
+    /// closes a detailed tool row
+    /// (``TerminalChat/renderDetailedToolRow(_:codeLanguage:contentWidth:)``).
+    private static func safeRowText(_ text: String) -> String {
+        let reset = TerminalStyle.reset
+        let rowEnd = "\(reset)\u{1B}[K\(reset)"
+        let suffix = text.hasSuffix(rowEnd) ? rowEnd : ""
+        return TerminalTranscriptRendering.panelSafeText(
+            String(text.dropLast(suffix.count)),
+            preservingTabs: true,
+            preservingSGR: true
+        ) + suffix
     }
 
     static func overviewWrapWidth(

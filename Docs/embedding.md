@@ -1406,6 +1406,9 @@ that brings none, whichever session calls.
   and whether a guided one may guide, is up to the app. The macOS app gives a
   session one guide, and a guided session guides none.
 - The calls ask no consent, so the app is responsible for what each one does.
+  The exception is a session with a read-only grant: `sessions.open`,
+  `sessions.send`, `sessions.message`, and `sessions.answer` first ask its
+  authorization handler, and do not reach the host unless it approves them.
   Tool consent, access to a folder, and attachments stay the user's: never give
   them from a call. So do the menus of the commands the user runs, which the app
   tells apart by who opened the request.

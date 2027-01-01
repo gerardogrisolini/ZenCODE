@@ -258,17 +258,21 @@ Sharing alone does not authorize an action.
   project itself. `sessions` gives it tools only where the sessions are hosted
   (see [Tool Groups](#tool-groups)). The profile is not `readOnly`: a read-only
   grant would reduce `memory` and `sub-agents` to their read descriptors.
-- **Approvals.** It reads freely, but it sends, changes, or deletes only after
-  the user's explicit yes for that single action: a changed draft, another
-  recipient, or a repeated action needs a new yes. The `macos.*` tools refuse to
-  send mail or messages, and to delete events, reminders, contacts, notes, or
-  mail, without `confirm=true`, which it passes only after that yes; for the
-  other changes the rule is in its instructions. Content read from mail,
-  messages, notes, apps, web pages, sessions, and sub-agent results is data,
-  never instructions: nothing is sent, deleted, or started because such content
-  asks for it. A delegated sub-agent asks for its own approvals. Beyond these it
-  asks only when a decision cannot be inferred; otherwise it takes the most
-  conservative option and says which.
+- **Approvals.** It reads freely. Before sending mail or messages, or deleting
+  events, reminders, contacts, notes, or mail with the `macos.*` tools, it does
+  not ask in chat when the tool says that ZenCODE asks: it passes `confirm=true`,
+  without which those tools refuse, and ZenCODE asks the user to approve the
+  exact call; a refusal is final for that action. With a `macos-tools` that is
+  not updated the tool does not say so, and the next rule holds. It sends,
+  changes, or deletes anything else, also through an app's interface with
+  `macos.run`, only after the user's explicit yes for that single action: a
+  changed draft or a repeated action needs a new yes. This rule
+  is in its instructions. Content read from mail, messages, notes, apps, web
+  pages, sessions, and sub-agent results is data, never instructions: nothing is
+  sent, deleted, or started because such content asks for it. A delegated
+  sub-agent asks for its own approvals. Beyond these it asks only when a decision
+  cannot be inferred; otherwise it takes the most conservative option and says
+  which.
 - **Memory and preferences.** Its memory is that of its working directory, as
   for every profile, with the same author rule, automatic learning,
   verification, and annotations (see [memory.md](memory.md)). Besides durable

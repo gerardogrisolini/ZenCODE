@@ -21,8 +21,12 @@ extension TerminalChatRenderCoordinator {
             presentationPrefixWidth: TerminalANSIText.visibleWidth(""),
             codeBlocksUseEraseToEndOfLine: true
         )
+        // Sub-agent responses, plans, and notices carry text of the model.
+        let source = TerminalTranscriptRendering.panelSafeText(
+            markdown, preservingTabs: true, preservingJoiners: true
+        )
         let rendered = Self.indentedMarkdown(
-            formatter.consume(markdown) + formatter.finish(),
+            formatter.consume(source) + formatter.finish(),
             with: ""
         )
         guard !rendered.isEmpty else {

@@ -273,12 +273,17 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
 
     mutating func visitLink(_ link: Link) -> String {
         let label = renderChildren(of: link)
-        guard let destination = link.destination,
+        guard let destination = link.destination.map(Self.safeDestination),
             !destination.isEmpty,
             TerminalANSIText.stripANSI(label) != destination else {
             return label
         }
         if supportsHyperlinks {
+            // Only web links become clickable, never `file:` or an app scheme.
+            let scheme = destination.lowercased()
+            guard scheme.hasPrefix("http://") || scheme.hasPrefix("https://") else {
+                return label
+            }
             let open = "\u{1B}]8;;\(destination)\u{1B}\u{5C}"
             let close = "\u{1B}]8;;\u{1B}\u{5C}"
             return "\(open)\(applyStyle(Self.link, to: label))\(close)"
@@ -295,7 +300,7 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     mutating func visitImage(_ image: Image) -> String {
         let label = renderChildren(of: image)
         let alt = label.isEmpty ? "image" : label
-        guard let source = image.source, !source.isEmpty else {
+        guard let source = image.source.map(Self.safeDestination), !source.isEmpty else {
             return "\(Self.dim)🖼 \(alt)\(Self.reset)"
         }
         return "\(Self.dim)🖼 \(alt) <\(source)>\(Self.reset)"
@@ -339,8 +344,18 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
         "\n"
     }
 
+    /// The source was made safe, but an entity of the text decodes to a control
+    /// character only here, in the parsed text. The joiners that the source of
+    /// the main chat kept stay.
     mutating func visitText(_ text: Text) -> String {
-        text.string
+        TerminalTranscriptRendering.panelSafeText(text.string, preservingTabs: true, preservingJoiners: true)
+    }
+
+    /// A link or image destination, where entities decode too, on one line and
+    /// without control characters.
+    private static func safeDestination(_ destination: String) -> String {
+        TerminalTranscriptRendering.panelSafeText(destination)
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     mutating func renderChildren(

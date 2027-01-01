@@ -61,9 +61,9 @@ struct DebugStartTool: DebugTool {
             + "lldb-dap, then gdb; .py → debugpy; Go → dlv. Initial breakpoints are set before the program runs. "
             + "Returns the session id and the first state: stopped (with the top stack frames), running, or ended "
             + "with the exit code. " + debugSymbolsHint + " Launching a program with a preset adapter needs no "
-            + "confirmation. confirm=true is required, after explicit user approval, for: mode=attach, "
-            + "adapter=custom, and launchArguments/attachArguments keys that run commands or executables other than "
-            + "program; without it the tool refuses and starts nothing. On macOS lldb-dap needs Developer mode "
+            + "confirmation. For mode=attach, adapter=custom, and launchArguments/attachArguments keys that run "
+            + "commands or executables other than program, ZenCODE asks the user for approval before it runs the "
+            + "call, and confirm=true is required: without it the tool refuses and starts nothing. On macOS lldb-dap needs Developer mode "
             + "(debug.adapters reports it); when it is disabled the tool fails at once with the fix. At most \(DebugLimits.maximumSessions) "
             + "sessions run at once and idle sessions are closed after \(Int(DebugLimits.idleTimeoutSeconds / 60)) minutes.",
         params: [
@@ -99,15 +99,32 @@ struct DebugStartTool: DebugTool {
         title: "Debug session", action: "Start", kind: .manage, target: ["program", "pid", "processName"]
     )
 
-    func perform(_ args: FeatureArguments, _ runtime: DebugRuntime) async throws -> String {
+    /// Only some calls need the user's approval, so the spec's `mutating` does
+    /// not apply.
+    static var hostContract: ToolHostContract? { ToolHostContract(requiresPreflight: true) }
+
+    func preflight(_ args: FeatureArguments, context: FeatureContext) async throws -> FeatureToolPreflight {
+        guard try Self.gate(args, .live(context)).reason != nil else { return FeatureToolPreflight() }
+        return try .approval(of: Self.spec, arguments: args)
+    }
+
+    /// The arguments that decide whether the call needs `confirm=true`, and why,
+    /// read the same way by `preflight` and `perform`.
+    private static func gate(_ args: FeatureArguments, _ runtime: DebugRuntime) throws -> (
+        mode: String, adapter: AdapterKind?, program: String?, passthrough: [String: JSONValue], reason: String?
+    ) {
         let mode = try args.option("mode", ["launch", "attach"]) ?? "launch"
-        let requestedKind = try args.option("adapter", AdapterKind.allCases.map(\.rawValue)).flatMap(AdapterKind.init(rawValue:))
+        let adapter = try args.option("adapter", AdapterKind.allCases.map(\.rawValue)).flatMap(AdapterKind.init(rawValue:))
         let program = args.string("program").map(runtime.resolvePath)
         let passthrough = try args.object(mode == "attach" ? "attachArguments" : "launchArguments") ?? [:]
+        let reason = DebugGate.reason(mode: mode, adapter: adapter, passthrough: passthrough, program: program)
+        return (mode, adapter, program, passthrough, reason)
+    }
 
+    func perform(_ args: FeatureArguments, _ runtime: DebugRuntime) async throws -> String {
         // The gate runs before anything is probed, spawned, or resolved.
-        if let reason = DebugGate.reason(mode: mode, adapter: requestedKind, passthrough: passthrough, program: program),
-           args.bool("confirm") != true {
+        let (mode, requestedKind, program, passthrough, reason) = try Self.gate(args, runtime)
+        if let reason, args.bool("confirm") != true {
             throw DebugToolsError.confirmationRequired(tool: Self.spec.name, reason: reason)
         }
 

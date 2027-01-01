@@ -20,7 +20,7 @@ enum MacOSControlError: LocalizedError {
         case let .invalidArgument(name, reason):
             return "Invalid argument '\(name)': \(reason)"
         case let .confirmationRequired(action):
-            return "Action '\(action)' modifies or sends user data and requires confirm=true. Ask the user for explicit approval first, then retry with confirm=true."
+            return "Action '\(action)' deletes or sends user data and requires confirm=true. Nothing was changed. Retry with confirm=true, without asking in chat: ZenCODE asks the user for approval before it runs the call."
         case let .permissionRequired(message):
             return message
         case let .notFound(message):

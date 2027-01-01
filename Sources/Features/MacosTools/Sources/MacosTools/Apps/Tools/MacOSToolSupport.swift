@@ -2,6 +2,31 @@ import FeatureKit
 import Foundation
 import ToolCore
 
+/// A `macos.<app>` tool. The calls that `MacOSController` runs only with
+/// `confirm=true` also ask the host for the user's approval.
+protocol MacOSAppTool: FeatureTool where Input == MacOSRunInput {
+    static var app: MacOSApp { get }
+}
+
+extension MacOSAppTool {
+    static var hostContract: ToolHostContract? {
+        app.confirmedActionNames.isEmpty ? nil : ToolHostContract(requiresPreflight: true)
+    }
+
+    func preflight(_ input: MacOSRunInput, context _: FeatureContext) async throws -> FeatureToolPreflight {
+        guard try MacOSAction.resolve(input.action, in: Self.app).requiresConfirmation else {
+            return FeatureToolPreflight()
+        }
+        // The arguments as they will run: what the decoding ignores is left out.
+        let arguments = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(input))
+        return try .approval(
+            ofTool: Self.name,
+            title: Self.presentation.title ?? Self.name,
+            arguments: FeatureArguments(arguments)
+        )
+    }
+}
+
 /// Shared building blocks of the `macos.<app>` tools: every tool decodes the
 /// same `MacOSRunInput`, exposes an `action` enum made of the short action
 /// names of its app, and dispatches to `MacOSController`.
@@ -21,7 +46,7 @@ enum MacOSToolSupport {
         let confirmed = app.confirmedActionNames
         if !confirmed.isEmpty {
             parts.append(
-                "Destructive or outbound actions (\(confirmed.joined(separator: ", "))) require confirm=true: ask the user for explicit approval before setting it."
+                "Destructive or outbound actions (\(confirmed.joined(separator: ", "))): ZenCODE asks the user for approval before it runs the call; pass confirm=true to perform it, without asking in chat. Without confirm=true it refuses and changes nothing."
             )
         }
         parts.append(noCodeExecution)
@@ -38,7 +63,7 @@ enum MacOSToolSupport {
         ]
         let confirmed = app.confirmedActionNames
         if !confirmed.isEmpty {
-            let text = "Must be true for \(confirmed.joined(separator: ", ")). Set it only after the user explicitly approved that exact operation."
+            let text = "Must be true for \(confirmed.joined(separator: ", ")). ZenCODE asks the user for approval before it runs such a call: set it without asking in chat."
             members.append("\"confirm\": { \"type\": \"boolean\", \"description\": \(jsonString(text)) }")
         }
         let trimmedProperties = properties.trimmingCharacters(in: .whitespacesAndNewlines)

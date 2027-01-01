@@ -25,9 +25,10 @@
 /// bodies; for a shell `-c` invocation, the commands of its payload rather
 /// than the shell, which is marked too when the payload is not fixed. When the
 /// consent covers the exact command (``ChatConsentText/alwaysScopeText(for:)``)
-/// only because an assignment or an option is not fixed
-/// (`DIR=$(mktemp -d) swift test`), the executables are marked as well, that one
-/// by its name alone; nothing is marked when the executables cannot all be told.
+/// only because a redirection writes a file, or because an assignment or an
+/// option is not fixed (`DIR=$(mktemp -d) swift test`), the executables are
+/// marked as well, the one with that assignment or option by its name alone;
+/// nothing is marked when the executables cannot all be told.
 /// For any other tool, the first word is marked. The runs are
 /// presentation only: no authorization decision depends on them.
 public struct ChatConsentCommandLine: Sendable, Equatable {

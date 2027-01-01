@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSCalendarTool: FeatureTool {
+struct MacOSCalendarTool: MacOSAppTool {
     static let app = MacOSApp.calendar
     static let name = app.toolName
 

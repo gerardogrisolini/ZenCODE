@@ -329,7 +329,10 @@ extension TerminalChatRenderCoordinator {
                 // The rendered Markdown is nested as presentation, rather
                 // than source indentation, so lists and other blocks retain
                 // their normal Markdown semantics.
-                writeChat(response.heading, to: .standardError)
+                writeChat(
+                    TerminalTranscriptRendering.panelSafeText(response.heading),
+                    to: .standardError
+                )
                 renderMarkdownMessage(
                     response.markdown,
                     to: .standardError

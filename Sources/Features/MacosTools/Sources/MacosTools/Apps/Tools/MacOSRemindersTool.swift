@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSRemindersTool: FeatureTool {
+struct MacOSRemindersTool: MacOSAppTool {
     static let app = MacOSApp.reminders
     static let name = app.toolName
 

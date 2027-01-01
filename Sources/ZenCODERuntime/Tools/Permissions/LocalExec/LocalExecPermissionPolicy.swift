@@ -33,8 +33,8 @@ package enum LocalExecPermissionPolicy {
         /// only in the environment and with the options its identity names.
         case executables([String])
         /// This operation of the tool only. It is also what a `local.exec`
-        /// command covers when its executables cannot all be told: the whole
-        /// command, never a part of it.
+        /// command covers when its executables cannot all be told or a
+        /// redirection of it writes a file: the whole command, never a part of it.
         case operation(AgentPermissionsManifest.AllowedOperation)
     }
 
@@ -124,9 +124,10 @@ package enum LocalExecPermissionPolicy {
     /// do about it: an "Always" given in an interactive session is saved, so a
     /// later run without an operator finds the request approved.
     package static func nonInteractiveConsentMessage(for request: AgentToolAuthorizationRequest) -> String {
-        let covered = request.toolName == "local.exec"
-            ? "every executable identity in this request"
-            : "this exact request"
+        let covered = switch alwaysGrant(for: request) {
+        case .executables: "every executable identity in this request"
+        case .operation: "this exact request"
+        }
         return """
         \nPermission required but no interactive terminal is available (this \
         happens in CI, pipes, or background sessions).

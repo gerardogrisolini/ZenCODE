@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSContactsTool: FeatureTool {
+struct MacOSContactsTool: MacOSAppTool {
     static let app = MacOSApp.contacts
     static let name = app.toolName
 

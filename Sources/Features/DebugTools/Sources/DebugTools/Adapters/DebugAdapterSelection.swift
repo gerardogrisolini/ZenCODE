@@ -177,7 +177,8 @@ enum AdapterArguments {
     }
 }
 
-/// Cooperative gate: which calls need `confirm=true`.
+/// Cooperative gate: which calls need `confirm=true`. The preflight of
+/// `debug.start` asks for the user's approval of the same calls.
 enum DebugGate {
     /// Fragments of passthrough keys that make an adapter run commands or
     /// executables other than `program` (lldb `initCommands`, debugpy

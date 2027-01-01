@@ -35,10 +35,12 @@ public struct TerminalMarkdownStreamFormatter {
     static let streamingStopChars: Set<Character> = [
         "`", "*", "_", "~", "[", "<", "|", "\r"
     ]
-    /// A zero-width non-whitespace prefix used only while parsing an inline
-    /// tail. It prevents the tail from being reinterpreted as a new block when
-    /// its logical line has already streamed prose before it.
-    static let inlineParsingSentinel = "\u{200B}"
+    /// A non-whitespace, non-punctuation prefix used only while parsing an
+    /// inline tail. It prevents the tail from being reinterpreted as a new block
+    /// when its logical line has already streamed prose before it. A private-use
+    /// character, which the renderer's control sanitizing leaves in place (a
+    /// zero-width space is a format character and would become a space).
+    static let inlineParsingSentinel = "\u{E001}"
     /// Keep the whitespace definition used by `trimmingCharacters(in:)` while
     /// incrementally classifying a line start for safe prose streaming.
     static let blockMarkerWhitespace = CharacterSet.whitespaces

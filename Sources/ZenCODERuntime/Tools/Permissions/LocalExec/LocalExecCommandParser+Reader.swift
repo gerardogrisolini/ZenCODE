@@ -516,6 +516,20 @@ extension LocalExecCommandParser {
             var writes: Bool {
                 operation.contains(">")
             }
+
+            /// Whether the shell itself writes a file, or one that is not known.
+            var writesFile: Bool {
+                guard writes, let target else {
+                    return false
+                }
+                guard target.isStatic else {
+                    return true
+                }
+                // `>&1` and `>&-` are about a descriptor, `>&name` writes a file.
+                let isDescriptor = operation.hasSuffix("&")
+                    && (target.text == "-" || target.value.allSatisfy { "0"..."9" ~= $0 })
+                return !isDescriptor && !["/dev/null", "/dev/stdout", "/dev/stderr"].contains(target.text)
+            }
         }
 
         /// Reads the redirections after a compound command.
@@ -593,12 +607,16 @@ extension LocalExecCommandParser {
                 throw incomplete("A redirection has no target.")
             }
             let target = try readWord(.argument)
-            return Redirection(
+            let redirection = Redirection(
                 operation: operation,
                 target: target,
                 isAttached: isAttached,
                 positions: start..<index
             )
+            if redirection.writesFile {
+                inventory.writesFile = true
+            }
+            return redirection
         }
 
         // MARK: Text

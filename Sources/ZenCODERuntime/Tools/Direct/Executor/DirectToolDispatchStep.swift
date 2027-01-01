@@ -16,7 +16,9 @@ enum DirectToolDispatchStep: CaseIterable, Sendable {
     case localExec
     /// `exec.job`, on processes already authorized through `local.exec`.
     case execJob
-    /// The `sessions.*` tools of the executor's host, which ask no consent.
+    /// The `sessions.*` tools of the executor's host, outside the consent gate:
+    /// only under a read-only grant does a call that sends to another session
+    /// ask the user.
     case sessionTool
     /// The user's consent, when the call needs it, before any step can run it.
     case consentGate

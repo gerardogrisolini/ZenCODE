@@ -25,6 +25,16 @@ public enum SessionTool: String, CaseIterable, Codable, Sendable {
 }
 
 extension SessionTool {
+    /// Whether the tool gives another session text or work. Under a read-only
+    /// grant such a call asks the user first: that session may do what the
+    /// calling one may not.
+    var sendsToAnotherSession: Bool {
+        switch self {
+        case .open, .send, .message, .answer: true
+        case .list, .status, .read, .stop, .show: false
+        }
+    }
+
     /// The tool as the model of a session on `surface` reads it.
     ///
     /// None of the tools declares a host contract. Once one of them declares

@@ -998,7 +998,9 @@ Nothing is saved: what `/sessions save` did not keep there is lost.
 | `sessions.stop` | Stops the turn of a session and its sub-agents; without a turn, cancels only a command that waits for an answer, and the sub-agents and their consents stay. The queue stays, and its next prompt starts |
 | `sessions.show` | Selects a session and brings the window to the front; see below for when the screen or the window stays as it is |
 
-The tools ask no consent.
+The tools ask no consent, with one exception: for an agent that is read-only,
+`sessions.open`, `sessions.send`, `sessions.message`, and `sessions.answer`
+first ask your permission.
 
 ### What you see
 

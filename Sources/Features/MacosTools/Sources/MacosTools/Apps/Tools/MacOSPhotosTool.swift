@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSPhotosTool: FeatureTool {
+struct MacOSPhotosTool: MacOSAppTool {
     static let app = MacOSApp.photos
     static let name = app.toolName
 

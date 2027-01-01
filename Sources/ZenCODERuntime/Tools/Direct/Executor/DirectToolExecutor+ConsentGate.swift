@@ -127,13 +127,7 @@ extension DirectToolExecutor {
                 )
             }
             if let request, await !authorizationHandler(request) {
-                throw DirectToolExecutorError.authorizationDenied("""
-                Operation cancelled.
-                The user did not approve this `\(toolCall.name)` request, so no changes were made.
-
-                Requested operation:
-                \(request.command)
-                """)
+                throw Self.authorizationDenial(of: toolCall, command: request.command)
             }
         }
         return DirectToolHostGate(
@@ -143,6 +137,40 @@ extension DirectToolExecutor {
                 ? toolCall.name
                 : nil
         )
+    }
+
+    /// Asks the user for a `sessions.*` call that sends to another session under
+    /// a read-only grant, with the generic request, and throws unless it is
+    /// approved. Unlike the gate, it refuses the call when there is nobody to
+    /// ask.
+    func requireSessionToolConsent(
+        sessionID: String?,
+        toolCall: DirectAgentToolCall,
+        workingDirectory: URL
+    ) async throws {
+        let request = Self.genericAuthorizationRequest(
+            sessionID: sessionID,
+            toolCall: toolCall,
+            workingDirectory: workingDirectory
+        )
+        guard await authorizationHandler?(request) == true else {
+            throw Self.authorizationDenial(of: toolCall, command: request.command)
+        }
+    }
+
+    /// The error of a call whose consent request, for `command`, was not
+    /// approved.
+    private static func authorizationDenial(
+        of toolCall: DirectAgentToolCall,
+        command: String
+    ) -> DirectToolExecutorError {
+        .authorizationDenied("""
+        Operation cancelled.
+        The user did not approve this `\(toolCall.name)` request, so no changes were made.
+
+        Requested operation:
+        \(command)
+        """)
     }
 
     /// Whether a step that precedes the features runs `toolName`: a core tool or

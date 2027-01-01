@@ -33,8 +33,8 @@ struct LocalExecCommandParserTests {
         ("git -C \"$dir\" show stash@{0} --stat", ["git"]),
         ("swift test --filter 'A.*' 2>&1 | grep -E \"passed|failed\" | tail -5", ["swift", "grep", "tail"]),
         ("cd /tmp/x && make -j8 && ./run.sh --fast", ["make", "./run.sh"]),
-        ("cat <<'EOF' > /tmp/x.py\nprint(\"it's; rm -rf /\")\nEOF\npython3 /tmp/x.py", ["cat", "python3"]),
-        ("cat > notes.md <<EOF\nToday is $(date), it's `whoami`\nEOF", ["cat", "date", "whoami"]),
+        ("cat <<'EOF' > /dev/null\nprint(\"it's; rm -rf /\")\nEOF\npython3 /tmp/x.py", ["cat", "python3"]),
+        ("cat 2>&1 <<EOF\nToday is $(date), it's `whoami`\nEOF", ["cat", "date", "whoami"]),
         ("cat <<-'END'\n\tindented $(rm x)\n\tEND\nls", ["cat", "ls"]),
         ("for f in *.swift; do echo \"$f\"; wc -l \"$f\"; done", ["wc"]),
         ("for ((i=0;i<3;i++)); do sleep $i; done", ["sleep"]),
@@ -53,7 +53,7 @@ struct LocalExecCommandParserTests {
         ("make > /dev/null 2>&1 & echo $!", ["make"]),
         ("command -v jq >/dev/null 2>&1 || brew install jq", ["brew"]),
         ("env | sort", ["env", "sort"]),
-        ("nohup ./server > log 2>&1 &", ["./server"]),
+        ("nohup ./server > /dev/null 2>&1 &", ["./server"]),
         ("time for i in 1 2; do make; done", ["make"]),
         ("bash -c 'git status && ls'", ["git", "ls"]),
         ("bash -euo pipefail -c 'ls | head'", ["bash"]),
@@ -62,7 +62,7 @@ struct LocalExecCommandParserTests {
         ("ls \"${dir:-.}\" \"${name//\\//_}\" \"${x//$'\\n'/ }\" ${#a[@]} \"${a[@]}\"", ["ls"]),
         ("mkdir -p a/{b,c} && touch a/{b,c}/{1..3}", ["mkdir", "touch"]),
         ("awk '{ if ($3 > 500) print $1 }' f; sed \"s/'//g\" f", ["awk", "sed"]),
-        ("cd x 2>/dev/null && ls; : > f; printf 'a\\n' > g", ["cd", "ls", ":", "printf"]),
+        ("cd x 2>/dev/null && ls; : >&2; printf 'a\\n' >&2", ["cd", "ls", ":", "printf"]),
         ("rm -f x || { echo fail; exit 1; }", ["rm", "exit"]),
         ("x=1; ls $x \"/tmp/a.$$\" /tmp/b.$$ \"$\" '$'", ["ls"]),
         ("T=$(mktemp -d); swiftc a.swift -o $T/a", ["mktemp", "swiftc"]),
@@ -369,8 +369,8 @@ struct LocalExecCommandParserTests {
     func longCommandsAreReadInOnePass() {
         let line = "it's a \"line\" (with) $HOME and more text to read\n"
         let body = String(repeating: line, count: 10_000)
-        #expect(Self.identities(of: "cat > f <<'EOF'\n\(body)EOF\nls") == ["cat", "ls"])
-        #expect(Self.identities(of: "cat > f <<EOF\n\(body)$(date)\nEOF\nls") == ["cat", "date", "ls"])
+        #expect(Self.identities(of: "cat <<'EOF'\n\(body)EOF\nls") == ["cat", "ls"])
+        #expect(Self.identities(of: "cat <<EOF\n\(body)$(date)\nEOF\nls") == ["cat", "date", "ls"])
         #expect(Self.identities(of: "git commit -m \"$(cat <<'EOF'\n\(body)EOF\n)\"") == ["git", "cat"])
         #expect(Self.identities(of: String(repeating: "ls \"$x\" | grep a\n", count: 20_000)) == ["ls", "grep"])
     }
@@ -415,6 +415,38 @@ struct LocalExecCommandParserTests {
         }
     }
 
+    /// The shell writes the file of a redirection, so the approval of an
+    /// executable does not cover it. An "Always" is then for the exact command.
+    @Test
+    func approvedExecutablesCoverNoFileThatTheShellWrites() async throws {
+        try await withSupportDirectory {
+            let approved = Self.manifest(["echo", "ls", "cat", "git"])
+            func isAllowed(_ command: String) -> Bool {
+                LocalExecPermissionPolicy.isAlwaysAllowed(Self.request(command), unsaved: approved)
+            }
+            for command in [
+                "echo x 2>/dev/null", "echo x 2>&1", "echo x >&2", "ls > /dev/null 2>&1 | cat", "ls 2>&-",
+                "cat < /tmp/f", "cat <<< x", "cat <<EOF\nx > /tmp/f\nEOF", "{ ls; } 2>/dev/stderr"
+            ] {
+                #expect(isAllowed(command), "\(command)")
+            }
+            for command in [
+                "echo x > /tmp/f", "echo x >> /tmp/f", "echo x >| /tmp/f", "echo x &> /tmp/f", "ls 2>/tmp/f",
+                "cat <> /tmp/f", "ls >& /tmp/f", "ls > \"$f\"", "ls > >(cat)", "ls > ~/f",
+                "ls | echo x >> /tmp/f", "ls && echo x >> /tmp/f", "(ls > /tmp/f)", "(ls) > /tmp/f", "{ ls; } > /tmp/f",
+                "for f in a; do ls; done > /tmp/f", "ls \"$(echo x > /tmp/f)\"", "bash -c 'ls > /tmp/f'"
+            ] {
+                #expect(!isAllowed(command), "\(command)")
+            }
+
+            let command = "echo x >> /tmp/f"
+            try LocalExecPermissionPolicy.saveAlwaysAllowed(Self.request(command))
+            let saved = try AgentPermissionsManifestStore.loadRequired()
+            #expect(saved.localExecAllowedCommands.isEmpty && saved.allowedOperations.map(\.command) == [command])
+            #expect(isAllowed(command) && !isAllowed("echo y >> /tmp/f"))
+        }
+    }
+
     /// An approval with an environment covers any argument, but no other
     /// environment and not the executable alone.
     @Test
@@ -452,7 +484,7 @@ struct LocalExecCommandParserTests {
         let identities = [
             "git", "~/bin/tool", "~/'My App/x'", "'/Apps/My App/x'", "GIT_PAGER=cat git", "A='it'\\''s' B='' git",
             "git -c 'alias.x=!touch M' -c a=b", "git --exec-path=/x", "FOO=1 bash", ":", "true", "[", "[[", "((",
-            "echo", "printf", "exec", "env", "time", ">", ">out.txt", "2>", "<f", "'[['", "'if'"
+            "echo", "printf", "exec", "env", "time", ">", "2>", "<f", "'[['", "'if'"
         ]
         #expect(Self.manifest(identities).localExecAllowedCommands == identities)
         // A command, as earlier versions saved it, stands for its executables.

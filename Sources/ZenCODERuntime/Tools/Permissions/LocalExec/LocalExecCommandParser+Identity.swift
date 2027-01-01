@@ -147,18 +147,11 @@ extension LocalExecCommandParser.Reader {
         )
     }
 
-    /// Authorizes the files that the redirections of a group write.
+    /// Lists the files that the redirections of a group write. They are marked in
+    /// the consent card: the command is approved as a whole
+    /// (``LocalExecCommandParser/Inventory/writesFile``).
     func authorizeGroupRedirections(_ redirections: [Redirection]) throws {
-        for redirection in redirections where redirection.writes {
-            guard let target = redirection.target else {
-                continue
-            }
-            let harmless = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"]
-            let duplicates = redirection.operation.hasSuffix("&")
-                && target.value.allSatisfy { "0"..."9" ~= $0 || $0 == "-" }
-            guard !target.isStatic || !duplicates && !harmless.contains(target.text) else {
-                continue
-            }
+        for redirection in redirections where redirection.writesFile {
             try authorizeRedirection(redirection, includingTarget: true)
         }
     }

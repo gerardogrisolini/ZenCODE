@@ -54,7 +54,7 @@ struct DebugToolsFeatureMain {
                     return try FeatureProcessProtocol.renderJSON(
                         FeatureListToolsResponse(tools: FeatureToolDescriptor.canonicalized(tools.map(\.descriptor)))
                     )
-                case .invoke:
+                case .invoke, .preflight:
                     guard let toolName = request.toolName,
                           let tool = tools.first(where: { $0.descriptor.name == toolName })
                     else {
@@ -66,13 +66,23 @@ struct DebugToolsFeatureMain {
                         environment: environment,
                         hostGatedToolName: request.hostGatedToolName
                     )
-                    let result = try await tool.invokeResult(inputData: request.inputData ?? Data(), context: context)
-                    return try FeatureProcessProtocol.renderSuccess(
-                        outputData: result.outputData, attachments: result.attachments
-                    )
-                case .preflight:
-                    // No debug tool declares `requiresPreflight`.
-                    throw DebugToolsError.unsupported("debug tools do not support a preflight")
+                    let input = request.inputData ?? Data()
+                    guard request.operation == .preflight else {
+                        let result = try await tool.invokeResult(inputData: input, context: context)
+                        return try FeatureProcessProtocol.renderSuccess(
+                            outputData: result.outputData, attachments: result.attachments
+                        )
+                    }
+                    // As `FeatureRunner` does: the envelope carries a failure too.
+                    do {
+                        return try FeatureProcessProtocol.renderJSON(
+                            FeaturePreflightResponse(preflight: try await tool.preflight(inputData: input, context: context))
+                        )
+                    } catch {
+                        return try FeatureProcessProtocol.renderJSON(
+                            FeatureErrorResponse(error: error.localizedDescription)
+                        )
+                    }
                 case .shutdown, .cancel:
                     // Handled by `FeaturePersistentService`, never passed on.
                     return Data()

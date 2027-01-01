@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSNotesTool: FeatureTool {
+struct MacOSNotesTool: MacOSAppTool {
     static let app = MacOSApp.notes
     static let name = app.toolName
 

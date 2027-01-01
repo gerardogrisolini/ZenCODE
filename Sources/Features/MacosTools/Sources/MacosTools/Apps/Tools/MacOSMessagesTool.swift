@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSMessagesTool: FeatureTool {
+struct MacOSMessagesTool: MacOSAppTool {
     static let app = MacOSApp.messages
     static let name = app.toolName
 

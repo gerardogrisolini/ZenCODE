@@ -2,7 +2,7 @@ import FeatureKit
 import Foundation
 import ToolCore
 
-struct MacOSPermissionsTool: FeatureTool {
+struct MacOSPermissionsTool: MacOSAppTool {
     static let app = MacOSApp.permissions
     static let name = app.toolName
 

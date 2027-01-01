@@ -92,7 +92,8 @@ enum LocalExecCommandParser {
 
     /// The candidates of `command` in order of appearance, without duplicates:
     /// none when nothing in it needs an authorization of its own, only
-    /// ``unanalyzedCommandIdentity`` when they cannot all be told.
+    /// ``unanalyzedCommandIdentity`` when they cannot all be told or a
+    /// redirection writes a file.
     static func authorizationCandidates(in command: String) -> [AuthorizationCandidate] {
         do {
             return try inventory(of: command).map {
@@ -113,10 +114,11 @@ enum LocalExecCommandParser {
     /// invocation the commands of a fixed payload are located, not the shell.
     ///
     /// When the analysis is incomplete the authorization covers the command as a
-    /// whole. If that is only because of what an executable is given
-    /// (`DIR=$(mktemp -d) swift test`), every executable is located all the same,
-    /// that one by its name alone; otherwise the result is empty, because a
-    /// partial list would hide the executables that are not in it.
+    /// whole. If that is only because of a file that a redirection writes, or of
+    /// what an executable is given (`DIR=$(mktemp -d) swift test`), every
+    /// executable is located all the same, the latter by its name alone;
+    /// otherwise the result is empty, because a partial list would hide the
+    /// executables that are not in it.
     static func executablePositions(in command: String) -> [Int] {
         guard let entries = (try? inventory(of: command))
                 ?? (try? inventory(of: command, acceptsUnfixedValues: true)) else {
@@ -178,12 +180,15 @@ enum LocalExecCommandParser {
         /// arithmetic: bash runs the substitution when it evaluates that value.
         var keepsSubstitutionText = false
         var evaluatesArithmetic = false
+        /// Whether a redirection writes a file. The shell does it, so no approval
+        /// of an executable covers the command: it is approved as a whole.
+        var writesFile = false
         /// Steps left for ``Reader/checkBashMatching(from:)``, so that its
         /// rescans stay proportional to the length of the command.
         var matchingBudget: Int
         /// Whether an executable whose environment or options are not fixed is
-        /// listed by its name alone, instead of making the analysis incomplete.
-        /// Such a name is no identity: it must never reach an authorization.
+        /// listed by its name alone, and a file may be written, instead of making
+        /// the analysis incomplete. Such a list must never reach an authorization.
         let acceptsUnfixedValues: Bool
 
         init(textCount: Int, acceptsUnfixedValues: Bool) {
@@ -205,6 +210,9 @@ enum LocalExecCommandParser {
         func finish() throws {
             if keepsSubstitutionText, evaluatesArithmetic {
                 throw IncompleteAnalysis(reason: "An arithmetic evaluation can run a value of the command.")
+            }
+            if writesFile, !acceptsUnfixedValues {
+                throw IncompleteAnalysis(reason: "A redirection writes a file.")
             }
         }
     }

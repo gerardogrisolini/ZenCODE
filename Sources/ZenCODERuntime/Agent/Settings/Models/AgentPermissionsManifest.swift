@@ -35,7 +35,8 @@ public struct AgentPermissionsManifest: Codable, Equatable, Sendable, SensitiveV
     /// `GIT_PAGER=cat git` or `git -c key=value`.
     public let localExecAllowedCommands: [String]
     /// The approved operations of the other tools, and the `local.exec`
-    /// commands whose executables could not all be told.
+    /// commands whose executables could not all be told or that write a file
+    /// with a redirection.
     public let allowedOperations: [AllowedOperation]
 
     public init(

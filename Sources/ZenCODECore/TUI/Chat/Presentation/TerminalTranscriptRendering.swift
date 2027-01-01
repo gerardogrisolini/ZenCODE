@@ -83,18 +83,23 @@ enum TerminalTranscriptRendering {
         return isStyled ? "\(TerminalStyle.Prompt.turnSeparator)\(rule)\(TerminalStyle.reset)" : rule
     }
 
-    /// `source` safe for a panel: every control character but the line feed
-    /// (and the tab with `preservingTabs`), and every bidirectional or join
-    /// control, becomes a space, and with `preservingSGR` the SGR sequences
-    /// (`ESC[…m`) are kept. A CRLF counts as a line feed.
+    /// `source` safe for the terminal: every control character but the line
+    /// feed (and the tab with `preservingTabs`), and every bidirectional or
+    /// join control, becomes a space, and with `preservingSGR` the SGR
+    /// sequences (`ESC[…m`) are kept. A CRLF counts as a line feed. With
+    /// `preservingJoiners` a character stays when its join controls are all that
+    /// is unsafe in it: the main chat keeps emoji sequences and joined letters,
+    /// which steer no terminal.
     ///
     /// The text of a block keeps its tabs before Markdown, so the parser and
-    /// the code renderer own indentation and tab stops; the rendered text keeps
-    /// only the renderer's SGR, since Markdown entities can decode to controls.
+    /// the code renderer own indentation and tab stops. Markdown entities can
+    /// decode to controls: the renderer applies this again to decoded text, and
+    /// the rendered text of a panel keeps only the renderer's SGR.
     static func panelSafeText(
         _ source: String,
         preservingTabs: Bool = false,
-        preservingSGR: Bool = false
+        preservingSGR: Bool = false,
+        preservingJoiners: Bool = false
     ) -> String {
         let source = source.replacingOccurrences(of: "\r\n", with: "\n")
         var sanitized = ""
@@ -114,7 +119,9 @@ enum TerminalTranscriptRendering {
             }
             let character = source[cursor]
             let isStructuralWhitespace = character == "\n" || (preservingTabs && character == "\t")
-            let isControl = !isStructuralWhitespace && TextSafety.hasUnsafeScalar(character)
+            let isControl = !isStructuralWhitespace && character.unicodeScalars.contains {
+                TextSafety.hasUnsafeScalar(Character($0)) && !(preservingJoiners && $0.properties.isJoinControl)
+            }
             sanitized.append(isControl ? " " : character)
             cursor = source.index(after: cursor)
         }
@@ -186,10 +193,10 @@ struct TerminalTranscriptTextBlock {
         }
     }
 
-    /// `delta` as the model wrote it. On a panel the control characters of
-    /// `delta` become spaces first.
+    /// `delta` as the model wrote it, its control characters made spaces, on
+    /// every surface: only the renderer adds sequences to what it returns.
     func normalized(_ delta: String) -> String {
-        isPanel ? TerminalTranscriptRendering.panelSafeText(delta, preservingTabs: true) : delta
+        TerminalTranscriptRendering.panelSafeText(delta, preservingTabs: true, preservingJoiners: !isPanel)
     }
 
     /// The rendering of `normalized`, text that ``normalized(_:)`` returned:

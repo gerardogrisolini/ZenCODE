@@ -28,6 +28,25 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - A `zen` installed with the `curl` installer no longer looks for its sources in
   the temporary checkout it was built in. A command in the sandbox could put a
   package there, and installing a feature would have compiled it.
+- **Always** for a shell command no longer covers files that the shell writes. A
+  command with a redirection to a file, such as `echo x >> notes.txt`, now needs
+  its own approval, for that exact text. Without one it runs in the sandbox.
+  `/dev/null` and `2>&1` do not count.
+- ZenCODE now asks for your approval before `debug.start` attaches to a process,
+  runs a custom adapter, or passes options that run another program, and before
+  the `macos.*` tools send mail or messages, or delete events, reminders,
+  contacts, notes, or mail. Until now `confirm=true`, which the model sets
+  itself, was enough. Update your installed features with `zen --setup`. For
+  these `macos.*` actions the assistant no longer asks in the chat first: the
+  request of ZenCODE is the only one. An existing Assistant profile keeps its
+  old instructions, and so asks twice, until you choose **Use recommended
+  instructions** for it in `zen --setup` > Agents.
+- Read-only agents now ask for your permission before `sessions.open`,
+  `sessions.send`, `sessions.message`, and `sessions.answer`. Before, they could
+  make another session do what they are not allowed to do.
+- Terminal chat: control characters in the model's text, including ones written
+  as Markdown entities, no longer reach your terminal. Only `http` and `https`
+  links are clickable.
 
 ### Fixed
 

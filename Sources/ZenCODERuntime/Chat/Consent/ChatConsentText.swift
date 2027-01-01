@@ -15,7 +15,8 @@ public enum ChatConsentText {
     /// The one-line scope of "Always" a consent card shows for `request`. It is
     /// saved for every session and folder: for `local.exec` it covers the
     /// executables, or the exact command when they cannot all be told with what
-    /// they are given; for any other gated tool, the exact request.
+    /// they are given or a redirection writes a file; for any other gated tool,
+    /// the exact request.
     public static func alwaysScopeText(for request: AgentToolAuthorizationRequest) -> String {
         switch LocalExecPermissionPolicy.alwaysGrant(for: request) {
         case .executables: executablesScopeText

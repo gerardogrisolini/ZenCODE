@@ -100,16 +100,25 @@ public extension FeatureSpecTool {
 
 public extension FeatureToolPreflight {
     /// The request for the user's approval of a call of the tool of `spec`.
+    static func approval(of spec: FeatureToolSpec, arguments: FeatureArguments) throws -> FeatureToolPreflight {
+        try approval(ofTool: spec.name, title: spec.presentation.title ?? spec.name, arguments: arguments)
+    }
+
+    /// The same request for a tool that has no `FeatureToolSpec`.
     /// The command is the whole call without `confirm`, which the model sets
     /// itself: it is what the user approves, and what an "always" decision
     /// remembers literally.
-    static func approval(of spec: FeatureToolSpec, arguments: FeatureArguments) throws -> FeatureToolPreflight {
+    static func approval(
+        ofTool name: String,
+        title: String,
+        arguments: FeatureArguments
+    ) throws -> FeatureToolPreflight {
         var values = arguments.values
         values["confirm"] = nil
         let json = try JSONValue.object(values).jsonData(outputFormatting: [.sortedKeys, .withoutEscapingSlashes])
         return FeatureToolPreflight(authorization: .operation(
-            title: spec.presentation.title ?? spec.name,
-            command: "\(spec.name) \(String(decoding: json, as: UTF8.self))",
+            title: title,
+            command: "\(name) \(String(decoding: json, as: UTF8.self))",
             destructive: true
         ))
     }

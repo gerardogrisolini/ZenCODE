@@ -73,7 +73,12 @@ extension DirectToolExecutor {
             case .execJob:
                 outcome = try await dispatchExecJob(toolCall: toolCall)
             case .sessionTool:
-                outcome = try await dispatchSessionTool(toolCall: toolCall)
+                outcome = try await dispatchSessionTool(
+                    sessionID: sessionID,
+                    toolCall: toolCall,
+                    workingDirectory: workingDirectory,
+                    readOnlyGrant: ReadOnlyToolGrant.isReadOnly(allowedToolNames)
+                )
             case .consentGate:
                 gate = try await passConsentGate(
                     sessionID: sessionID,
@@ -173,16 +178,27 @@ extension DirectToolExecutor {
         ))
     }
 
-    /// The host's own tools, not gated. Without an offered host the call goes
-    /// on down the chain.
+    /// The host's own tools, outside the consent gate: only under a read-only
+    /// grant does a call that sends to another session ask the user. Without an
+    /// offered host the call goes on down the chain.
     private func dispatchSessionTool(
-        toolCall: DirectAgentToolCall
+        sessionID: String?,
+        toolCall: DirectAgentToolCall,
+        workingDirectory: URL,
+        readOnlyGrant: Bool
     ) async throws -> DirectToolDispatchOutcome {
         guard let host = offeredSessionToolHost,
               let tool = SessionTool(rawValue: toolCall.name) else {
             return .notHandled
         }
         let arguments = try SessionToolArguments(argumentsJSON: toolCall.argumentsJSON)
+        if readOnlyGrant, tool.sendsToAnotherSession {
+            try await requireSessionToolConsent(
+                sessionID: sessionID,
+                toolCall: toolCall,
+                workingDirectory: workingDirectory
+            )
+        }
         return .handled(DirectToolExecutionOutput(
             output: try await host.run(SessionToolCall(tool: tool, arguments: arguments))
         ))

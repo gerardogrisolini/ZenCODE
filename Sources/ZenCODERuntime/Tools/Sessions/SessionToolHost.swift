@@ -19,8 +19,9 @@ public struct SessionToolCall: Sendable {
 }
 
 /// The host of the sessions the `sessions.*` tools work on. A session offers
-/// and runs those tools only when its runner was built with one, without
-/// asking the user's consent; its delegated agents never do.
+/// and runs those tools only when its runner was built with one; its delegated
+/// agents never do. They ask the user's consent only under a read-only grant,
+/// for a call that sends to another session.
 public struct SessionToolHost: Sendable {
     /// Runs one call and returns what the model reads.
     let run: @Sendable (SessionToolCall) async throws -> String

@@ -54,7 +54,8 @@ public enum ChatSessionRuntimeFactory {
     ///     on. With nil, the default, the sessions of the runner have none of
     ///     those tools and their `sessions` tool group does not exist. With
     ///     one, a session whose tool selection includes that group can call
-    ///     them without consent; its delegated agents cannot.
+    ///     them without consent, except that under a read-only grant a call that
+    ///     sends to another session asks first; its delegated agents cannot.
     public static func makeSessionRunner(
         toolAuthorizationHandler: AgentToolAuthorizationHandler?,
         featureRuntime: SwiftFeatureRuntime = SwiftFeatureRuntime(),

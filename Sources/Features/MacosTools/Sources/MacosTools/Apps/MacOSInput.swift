@@ -1,8 +1,13 @@
 import Foundation
 
 /// Accepts either a single string or an array of strings.
-struct StringList: Decodable, Sendable {
+struct StringList: Codable, Sendable {
     let values: [String]
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(values)
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -20,7 +25,7 @@ struct StringList: Decodable, Sendable {
 }
 
 /// Accepts `"value"` or `{"label": "work", "value": "..."}`.
-struct LabeledValueInput: Decodable, Sendable {
+struct LabeledValueInput: Codable, Sendable {
     let label: String?
     let value: String
 
@@ -42,7 +47,7 @@ struct LabeledValueInput: Decodable, Sendable {
     }
 }
 
-struct PostalAddressInput: Decodable, Sendable {
+struct PostalAddressInput: Codable, Sendable {
     let label: String?
     let street: String?
     let city: String?
@@ -51,7 +56,7 @@ struct PostalAddressInput: Decodable, Sendable {
     let country: String?
 }
 
-struct MacOSRunInput: Decodable, Sendable {
+struct MacOSRunInput: Codable, Sendable {
     let action: String
     var confirm: Bool?
     var limit: Int?

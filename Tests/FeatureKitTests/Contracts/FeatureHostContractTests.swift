@@ -257,6 +257,20 @@ struct FeatureHostContractTests {
         #expect(try await reading.preflight(inputData: arguments, context: context) == FeatureToolPreflight())
     }
 
+    @Test
+    func aToolWithoutSpecAsksForApprovalWithTheSameCommand() throws {
+        let arguments = FeatureArguments(["to": .array([.string("a@b.c")]), "action": .string("send"), "confirm": .bool(true)])
+
+        #expect(
+            try FeatureToolPreflight.approval(ofTool: "sample.mail", title: "Mail", arguments: arguments)
+                == FeatureToolPreflight(
+                    authorization: .operation(
+                        title: "Mail", command: #"sample.mail {"action":"send","to":["a@b.c"]}"#, destructive: true
+                    )
+                )
+        )
+    }
+
     // MARK: - Verification
 
     @Test
