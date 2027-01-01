@@ -9,6 +9,7 @@
 //
 
 #if os(macOS) || os(Linux)
+import FeatureKit
 import Foundation
 import Testing
 import ToolCore
@@ -290,6 +291,7 @@ private struct Fixture {
             sharedChatRootSessionID: rootSessionID,
             toolCallHistory: nil,
             execJobRegistry: registry,
+            sandboxHelperExecutable: SandboxTestSupport.helperExecutable,
             subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
     }
@@ -325,6 +327,11 @@ private struct Fixture {
             command: command,
             shellPath: "/bin/sh",
             workingDirectory: workspace,
+            sandbox: FeatureProcessSandbox(
+                workspaceRoots: [workspace],
+                supportDirectory: AppStorageDirectory.appSupportDirectoryURL(),
+                helperExecutable: SandboxTestSupport.helperExecutable
+            ),
             environment: nil,
             // Only a safety net: the tests stop every job.
             timeout: 60,

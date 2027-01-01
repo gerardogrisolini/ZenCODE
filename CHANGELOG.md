@@ -10,6 +10,33 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Breaking
+
+- **The commands of `local.exec` run in a sandbox of the operating system, in the
+  foreground and in the background.** It applies in every mode, full access
+  included, and nothing turns it off. Approvals do not change. A command can read
+  what your user can read and use the network, but writes only in the session's
+  workspace, the Git directory it uses, the temporary directories, and the caches
+  of the build tools. Before you update:
+  - commands that write elsewhere, such as `brew install`, `npm install -g`, and
+    `git config --global`, fail: run them in your terminal;
+  - on macOS, `swift build`, `test`, `run`, and `package` need
+    `--disable-sandbox`, `xcodebuild` needs more options, and `open`, `sudo`,
+    `ps`, `crontab`, and AppleScript that controls other apps do not work.
+    SwiftPM ignores the mirrors and registries of your user configuration there;
+  - on Linux, `local.exec` needs Linux 6.2 or later with Landlock enabled, and
+    runs nothing without it.
+
+  Feature tools, local MCP servers, and `zen` or the app itself stay outside the
+  sandbox, and it is not a boundary against a hostile command. See "Command
+  Sandbox" in `Docs/zen.md` for the writable paths and the limits.
+- **Integrators:** on Linux, a program other than `zen` that uses
+  `ZenCODERuntime`, also through `ZenCODECore`, can no longer run `local.exec`
+  or its background jobs. They fail with "This program cannot start sandboxed
+  commands.", because the helper entry point of the sandbox is not public. On
+  macOS they work, in the sandbox, `DirectExecJobRuntime.startBackgroundJob`
+  included. See "Command Sandbox" in `Docs/embedding.md`.
+
 ### Changed
 
 - **macOS app:** the app is all in Nunito instead of the system fonts: the

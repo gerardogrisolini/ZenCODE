@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 26/05/26.
 //
 
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -35,6 +36,8 @@ extension DirectToolExecutor {
             arguments.string("workingDirectory") ?? ".",
             cwd: workingDirectory
         )
+        // Of the session's workspace: `cwd` is only where the command starts.
+        let sandbox = execSandboxes.sandbox(sessionID: sessionID, workingDirectory: workingDirectory)
         if let deniedOutput = await deniedLocalExecOutputIfNeeded(
             sessionID: sessionID,
             toolCall: toolCall,
@@ -59,15 +62,20 @@ extension DirectToolExecutor {
                 command: command,
                 shellPath: Self.defaultShellPath(),
                 workingDirectory: cwd,
+                sandbox: sandbox,
                 environment: DeveloperToolEnvironment.processEnvironment(),
                 timeout: arguments.int("timeoutSeconds", "timeout").map(TimeInterval.init),
                 owner: owner
             )
             return DirectToolExecutionOutput(output: launch.summary, execJobRecordID: launch.recordID)
         }
+        let launch = try sandbox.launch(
+            executableURL: URL(fileURLWithPath: Self.defaultShellPath()),
+            arguments: ["-lc", command]
+        )
         let result = await runProcess(
-            executable: Self.defaultShellPath(),
-            arguments: ["-lc", command],
+            executable: launch.executableURL.path,
+            arguments: launch.arguments,
             cwd: cwd,
             environment: DeveloperToolEnvironment.processEnvironment(),
             timeout: timeout

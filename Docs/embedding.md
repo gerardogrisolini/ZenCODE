@@ -1490,7 +1490,8 @@ same switch through the runner of its host (`sessionHost.runner`):
 - While it is `.fullAccess`, the runner admits every gated tool call
   (`local.exec`, the destructive tools, and the calls a feature wants approved)
   without calling the tool authorization handler, so the host's consent is not
-  asked for them. It does not enable disabled tools.
+  asked for them. It does not enable disabled tools, and it does not lift the
+  [command sandbox](#command-sandbox) of `local.exec`.
 - `ChatSessionNoticeText.localExecAccessModeChangeText(_:)` is the message the
   terminal writes after a switch, trailing newline included; show it wherever
   the change applies.
@@ -1499,6 +1500,29 @@ same switch through the runner of its host (`sessionHost.runner`):
 let mode = await sessionHost.runner.toggleLocalExecAccessMode()
 let message = ChatSessionNoticeText.localExecAccessModeChangeText(mode)
 ```
+
+## Command Sandbox
+
+This is the sandbox that ZenCODE puts around the commands of `local.exec`, in
+every host. For an app that is itself sandboxed, see
+[Sandbox Contract](#sandbox-contract).
+
+`ZenCODERuntime` runs every command of `local.exec`, in the foreground or in the
+background, in a sandbox of the operating system. A host has no option to turn
+it off. The workspace a command can write is the working directory of its
+session, with the additional roots of an ACP session. The other writable paths
+and the limits are in the [ZenCODE guide](zen.md#command-sandbox).
+
+- **macOS.** Commands run in a host that is not itself sandboxed, through
+  `sandbox-exec`. The public `DirectExecJobRuntime.startBackgroundJob` runs its
+  job in the sandbox too, with `workingDirectory` as the only workspace.
+- **Linux: breaking change.** Only `zen` can run `local.exec` and its
+  background jobs. In any other program that uses `ZenCODERuntime`, also through
+  `ZenCODECore`, they run nothing and fail with `The command was not run,
+  because the process sandbox is not available. This program cannot start
+  sandboxed commands.` The sandbox is applied by a helper entry point of `zen`
+  that is not public, so a host cannot provide it. Leave the `shell` tool group
+  (`local.exec` and `exec.job`) out of the tools of such a host.
 
 ## Sandbox Contract
 
@@ -1515,7 +1539,8 @@ switch.
   settings.
 - **No `local.exec`.** Leave the `shell` tool group (`local.exec` and
   `exec.job`) out of the tools of the hosted agent profiles and out of
-  `selectTools(keys:)`.
+  `selectTools(keys:)`. Sandboxes of macOS do not nest, so `local.exec` could
+  not start its [command sandbox](#command-sandbox) there.
 - **No feature runtime.** Pass `featureRuntime: nil` to
   `ChatSessionEnvironment`: the tool catalog lists no optional feature.
 - **No tool consent.** Declare a host without `.toolConsent`. The host is then

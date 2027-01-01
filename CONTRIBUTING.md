@@ -41,6 +41,11 @@ git diff --check                          # whitespace hygiene
 For focused work, `swift test --filter <SuiteOrTestName>` is usually enough
 during development, but the full suite must pass before review.
 
+When you work on ZenCODE with ZenCODE, `local.exec` runs these commands in a
+[sandbox](Docs/zen.md#command-sandbox): on macOS pass `--disable-sandbox` to
+`swift build`, `test`, `run`, and `package`. Tests that start sandboxed commands
+do not pass inside another sandbox, so run the full suite in a terminal.
+
 **Do not start a development `zen` on your own settings.** A first start moves
 the API keys and sign-ins of the support directory to the secret store of the
 system. On macOS a build of `swift build` or `swift run` is signed ad hoc, so the

@@ -81,6 +81,8 @@ public actor DirectToolExecutor {
     public let todoRuntime = DirectTodoRuntime()
     public let taskToolAdapter = DirectTaskToolAdapter()
     public let execJobRuntime: DirectExecJobRuntime
+    /// The sandboxes of the commands of `local.exec`, in the foreground or not.
+    var execSandboxes: DirectExecSandboxes
     public let preferredWorkspaceRootURL: URL?
     public let toolExecutionContext: ToolExecutionContext
     /// The agent-runtime executor a sub-agent session borrows from its parent.
@@ -140,7 +142,8 @@ public actor DirectToolExecutor {
     /// `toolCallHistory` (``toolCallHistory``), and its background jobs in
     /// `execJobRegistry`; `nil` records nothing. `sessionToolHost` runs its
     /// `sessions.*` tools (``offeredSessionToolHost``). `secretFilter` is another
-    /// than the one of the settings only in tests.
+    /// than the one of the settings, and `sandboxHelperExecutable`
+    /// (``DirectExecSandboxes``) is given, only in tests.
     init(
         outputLimit: Int = 48_000,
         authorizationHandler: AgentToolAuthorizationHandler? = nil,
@@ -155,6 +158,7 @@ public actor DirectToolExecutor {
         execJobRegistry: DirectExecJobRegistry? = nil,
         sessionToolHost: SessionToolHost? = nil,
         secretFilter: ToolOutputSecretFilter = .live,
+        sandboxHelperExecutable: URL? = nil,
         toolExecutionContext: ToolExecutionContext = ToolExecutionContext(),
         subAgentContextualBackendFactory: @escaping DirectSubAgentContextualBackendFactory
     ) {
@@ -175,6 +179,7 @@ public actor DirectToolExecutor {
             execJobRegistry: execJobRegistry,
             sessionToolHost: sessionToolHost,
             secretFilter: secretFilter,
+            sandboxHelperExecutable: sandboxHelperExecutable,
             toolExecutionContext: toolExecutionContext
         )
     }
@@ -230,6 +235,7 @@ public actor DirectToolExecutor {
         execJobRegistry: DirectExecJobRegistry? = nil,
         sessionToolHost: SessionToolHost? = nil,
         secretFilter: ToolOutputSecretFilter = .live,
+        sandboxHelperExecutable: URL? = nil,
         toolExecutionContext: ToolExecutionContext
     ) {
         self.outputLimit = outputLimit
@@ -243,6 +249,7 @@ public actor DirectToolExecutor {
         self.sessionToolHost = sessionToolHost
         self.secretFilter = secretFilter
         self.execJobRuntime = DirectExecJobRuntime(registry: execJobRegistry, secretFilter: secretFilter)
+        self.execSandboxes = DirectExecSandboxes(helperExecutable: sandboxHelperExecutable)
         self.toolExecutionContext = toolExecutionContext.resolved(
             fallbackAgentID: self.sharedChatSenderID
         )
@@ -325,6 +332,7 @@ public actor DirectToolExecutor {
 
     public func removeToolProviders(sessionID: String) {
         toolProviderRegistriesBySessionID.removeValue(forKey: sessionID)
+        execSandboxes.remove(sessionID: sessionID)
         // The session that owns the screen share ends it: the clients pass the
         // same session ID they run their tool calls with.
         releaseScreenShare(sessionID: sessionID)
@@ -342,6 +350,7 @@ public actor DirectToolExecutor {
         // or because the model or the agent changed: its screen share goes too.
         releaseAllScreenShares()
         toolProviderRegistriesBySessionID.removeAll()
+        execSandboxes.removeAll()
         await subAgentRuntime.shutdown()
         await execJobRuntime.shutdown()
     }

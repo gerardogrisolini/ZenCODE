@@ -1868,7 +1868,7 @@ Terminal.app sends `Shift+Enter` as `Esc` followed by `Enter`, which zen always 
 
 In a local macOS session, when a plain `Enter` or `Backspace` arrives, or the character a layout types for `Option+<`/`Option+>` (`¯`/`˘` on U.S., `≤`/`≥` on Italian, German and French), zen reads the `Shift` and `Option` state from macOS, so `Shift+Enter`, `Option+Delete` and `Option+<`/`Option+>` work without configuration also in terminals that cannot encode them, such as Terminal.app, including inside tmux. Over SSH and on Linux they need a terminal that reports the modifier.
 
-Full access bypasses every approval prompt: `local.exec`, the destructive tools, and the requests of feature tools such as `macos.run`. A feature's preflight still runs and can refuse a call. Full access does not expose disabled tools or bypass OS permissions. The status bar shows a red dot while active.
+Full access bypasses every approval prompt: `local.exec`, the destructive tools, and the requests of feature tools such as `macos.run`. A feature's preflight still runs and can refuse a call. Full access does not expose disabled tools, bypass OS permissions, or lift the [sandbox](#command-sandbox) of `local.exec`. The status bar shows a red dot while active.
 
 `local.exec` authorization filters shell noise so that only significant commands trigger approval. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), wrappers (`command`, plain `env`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`/`=(...)`, function bodies, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Introspection-only forms (`command -v`) are not authorized as executions.
 
@@ -1916,8 +1916,9 @@ No local tool can read, search, change, move, or delete `settings.json`,
 copies and temporary files ZenCODE makes of them, whatever path leads there: they
 hold your configuration, your secrets, and your approvals. This is not a consent,
 so neither **Always** nor Full access lifts it; searches skip those files. It does
-not cover `local.exec`, feature tools, or MCP servers: a shell command you
-approved, such as `cat`, can still read them.
+not cover `local.exec`, feature tools, or MCP servers. The
+[sandbox](#command-sandbox) keeps the commands of `local.exec` from writing those
+files, but a command you approved, such as `cat`, can still read them.
 
 In the result of every tool, ZenCODE replaces the saved API keys, sign-ins, and
 bot token, and the keys and tokens it takes from the environment, with
@@ -2541,6 +2542,126 @@ No persisted file format changes.
 ### Local file editing
 
 `local.edit`, `local.multiEdit`, and `local.replace` accept only the canonical `old`/`new` payload fields; the legacy aliases `oldString`, `old_string`, `newString`, and `new_string` are not supported. Empty or ambiguous matches are rejected, existing line endings are preserved, and `local.multiEdit` applies its edits atomically. Successful `local.edit` and `local.multiEdit` responses are compact confirmations containing only the path and replacement/edit count; they do not return post-edit context or diffs.
+
+## Command Sandbox
+
+Every command of `local.exec`, in the foreground or in the background, runs in a
+sandbox of the operating system, with everything it starts. This holds in every
+mode, Full access included, and nothing turns it off. Consent does not change:
+the same calls ask, and Full access only removes the prompts.
+
+Only `local.exec` and its background jobs are confined. Feature tools (such as
+`git.*`, `swift.*`, and `macos.*`), local MCP servers, and `zen` or the app
+itself run outside the sandbox. So `swift.test` and `swift.run` run the code of
+the project unconfined.
+
+### What a command can write
+
+A command reads what your user can read, and uses the network. It writes only:
+
+- the workspace: the working directory of the session and, in an ACP session,
+  the [additional roots](#additional-workspace-roots) its client added. The
+  `workingDirectory` argument of a call changes where the command starts, not
+  what it can write. A delegated agent has only its own working directory;
+- the Git directory the workspace uses, when it is outside of it: for a
+  worktree, the one it shares with its repository; for a subfolder of a
+  repository, the `.git` folder of that repository. A `.git` file that leads
+  anywhere else, as in a submodule opened by itself, adds nothing. Nor does a
+  worktree that its repository knows by a path with a link in it: run
+  `git worktree repair` in the worktree to write the real one;
+- the temporary directories: `/tmp`, `/var/tmp`, `TMPDIR` when it is an
+  absolute path, the temporary and cache directories of your user on macOS, and
+  `/dev/shm` on Linux;
+- the caches of the build tools in your home (`HOME`): `.cache`, `.cargo/git`,
+  `.cargo/registry`, `.npm/_cacache`, `.npm/_logs`, and `.npm/_npx`; on macOS
+  also `Library/Caches`, `Library/Developer/CoreSimulator`,
+  `Library/Developer/XCPGDevices`, `Library/Developer/XCTestDevices`, and
+  `Library/Developer/Xcode/DerivedData`;
+- the terminal and devices such as `/dev/null`. A command can print on the
+  terminal of `zen`, but not type in it, so it cannot answer a consent request.
+  The terminals it creates itself, as `script` and `expect` do, work.
+
+The support directory (`~/.zencode`, or `ZENCODE_SUPPORT_DIRECTORY`) is not
+writable, also when one of these directories contains it. The exception is a
+workspace inside it, such as a `--worktree` worktree. The `features/` exception
+of the file tools does not apply to commands.
+
+A command that has to write elsewhere fails, such as `brew install`,
+`npm install -g`, and `git config --global`: run it in your terminal. To change
+single files elsewhere, the model uses the `local.*` tools, which follow the
+usual consent rules.
+
+### macOS
+
+macOS uses `sandbox-exec`.
+
+- `open`, AppleScript that controls other apps, `defaults write`, and
+  `hdiutil create` do not work. `sudo`, `ps`, and `crontab` do not start. A
+  debugger cannot attach to a process outside the command. `/cron` is not
+  affected: ZenCODE runs `crontab` itself.
+- Sandboxes of macOS do not nest, so a program that starts its own fails. Pass
+  `--disable-sandbox` to `swift build`, `test`, `run`, and `package`. Pass
+  `-IDEPackageSupportDisableManifestSandbox=YES`,
+  `-IDEPackageSupportDisablePluginExecutionSandbox=YES`, and
+  `'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox'` to `xcodebuild`, and
+  `ENABLE_USER_SCRIPT_SANDBOXING=NO` too when the project has script phases.
+- For the same reason no command starts when `zen` already runs in another
+  sandbox: each one ends with exit status 71.
+- SwiftPM cannot write its user configuration, so it warns and ignores the
+  mirrors and registries you set there. Those set in the project apply. A
+  package that needs the user ones builds only outside the sandbox.
+- A command cannot move, delete, or replace a writable folder of the list above,
+  such as a workspace or a cache, or a folder on the way to it. It can empty it,
+  and create a missing cache. When your home folder is the workspace, it cannot
+  create a missing folder that leads to a cache, such as `.cargo` or `.npm`.
+- A disk image can be mounted in `/Volumes` or on a folder inside a writable one,
+  and nowhere else.
+
+### Linux
+
+Linux uses Landlock: `zen` starts itself again with the internal
+`--sandbox-exec` entry, which confines itself and becomes the command.
+
+- It needs Linux 6.2 or later with Landlock enabled. Without it `local.exec`
+  runs nothing, and says why.
+- When a writable directory contains the support directory, such as your home
+  folder opened as the workspace, a command cannot create, rename, or remove
+  entries directly in it, or in the folders between it and the support
+  directory. Their existing files and the content of their other existing
+  folders stay writable.
+- A cache directory of the list above that does not exist cannot be created
+  (`.cache` is created for you), so run the tool that needs it once in your
+  terminal.
+- A cache or `TMPDIR` inside another writable folder is not followed when it is
+  a link to somewhere else.
+- `sudo` and other programs that change user or group run without that change.
+  When `zen` runs as root, commands do not have `CAP_SYS_ADMIN`.
+
+### What the sandbox does not protect
+
+The sandbox limits what a command changes. It is not a boundary against a
+hostile command:
+
+- A command can read any file your user can read, the support directory
+  included, and send it over the network. It can also read what you type in the
+  terminal while it runs.
+- It can change or delete anything in the workspace.
+- The configuration and hooks of the Git repository are writable (for a
+  worktree, those of the repository it shares), and Git can run them outside the
+  sandbox, also when a `git.*` tool or ZenCODE itself starts it.
+- The caches are writable, and hold code too, such as the packages of `npx` in
+  `.npm/_npx` and compiled plugins. A program that uses them later outside the
+  sandbox runs what a command left there.
+- A program that takes requests writes with its own permissions, whether it is
+  already running, such as a Docker daemon, a `tmux` server, or a user `systemd`
+  on Linux, or the system starts it on request.
+- A workspace or a `TMPDIR` inside a temporary directory can be moved and
+  replaced with a link: on Linux by any command, on macOS by one of a session
+  with another workspace or another `TMPDIR`.
+- On Linux the metadata of files (mode, owner, times, and extended attributes)
+  is not protected.
+- On macOS a command can unmount an external volume, also the one that holds the
+  workspace.
 
 ## Sessions in Other Tabs
 
@@ -3222,6 +3343,8 @@ the editor's prompts and the turns of its linked Telegram chat.
   coordinator's working directory. The roots belong to the session, not to the
   agents it delegates to: a delegated agent works in a session of its own, and
   for it only its own working directory is the workspace.
+- **The commands of `local.exec`** can write in these roots too: their
+  [sandbox](#command-sandbox) takes them as the workspace of the session.
 - **The model** is told. The dynamic context of the session, the session-specific
   part that follows the stable system prompt, ends with a section that names the
   roots, one per line, after `Additional workspace roots`; a session without
@@ -3850,6 +3973,9 @@ tries again. It does not restart it after an intentional stop (status `0`).
 - **Model not found**: run `/models` or check `settings.json`.
 - **A profile is never chosen for delegation**: check its role compatibility, its tool grant, and that it has a model binding with a capability — see [bindings.md](bindings.md).
 - **No tools available**: use `/tools`, switch profile, or check ACP client tool exposure.
+- **A command fails with `Operation not permitted` or `Permission denied`**: it may have written outside what the [sandbox](#command-sandbox) of `local.exec` allows. Run it yourself in a terminal. On macOS, `swift build`, `test`, `run`, and `package` need `--disable-sandbox`.
+- **Every command ends with exit status 71 and `sandbox_apply: Operation not permitted`** (macOS): `zen` runs inside another sandbox, and sandboxes of macOS do not nest. Start `zen` outside of it.
+- **`The command was not run, because the process sandbox is not available.`**: on Linux, `local.exec` needs Linux 6.2 or later with Landlock enabled. The rest of the message says why.
 - **`/feature` unavailable**: the command belongs to the `builder` role, so switch to `/agents Builder` (or to another profile with that role). To have a tool built without switching, an agent with `sub-agents` can offer it and, once you agree, delegate it to a Builder sub-agent; see [Autonomous Feature Development](builder.md#autonomous-feature-development).
 - **The model never offers to have a missing tool built or an existing tool changed, or a tool it built appears without `/tools`**: both are the Builder delegation of that section. When no tool can do the work, the model asks whether you want a new feature developed, and when an existing tool of a generated feature lacks something or could be improved it asks whether you want that tool changed; it delegates after you agree (or at once when you asked for it) and not before that. It never offers to change a core tool or a tool of a bundled or optional feature. It needs `sub-agents` in the session's tools and a delegatable profile with the `builder` role associated with the project (`/agents`); removing either turns it off. Only the exposure ends with the conversation: the feature stays enabled, and you select it from `/tools` after a restart.
 - **Optional feature tools are missing**: install the package with `zen --install-features <id>` (or choose it in setup), then enable/select it with `/tools`.

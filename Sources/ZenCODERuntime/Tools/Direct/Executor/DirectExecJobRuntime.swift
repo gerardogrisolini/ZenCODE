@@ -132,7 +132,8 @@ public actor DirectExecJobRuntime {
     // MARK: - Launch
 
     /// Starts `command` as a background job and returns a rendered launch
-    /// summary for the model. The caller is responsible for authorization.
+    /// summary for the model. The caller is responsible for authorization. The
+    /// job runs in a sandbox whose only workspace is `workingDirectory`.
     public func startBackgroundJob(
         command: String,
         shellPath: String,
@@ -144,6 +145,10 @@ public actor DirectExecJobRuntime {
             command: command,
             shellPath: shellPath,
             workingDirectory: workingDirectory,
+            sandbox: FeatureProcessSandbox(
+                workspaceRoots: [workingDirectory],
+                supportDirectory: AppStorageDirectory.appSupportDirectoryURL()
+            ),
             environment: environment,
             timeout: timeout,
             owner: nil
@@ -151,11 +156,13 @@ public actor DirectExecJobRuntime {
     }
 
     /// ``startBackgroundJob(command:shellPath:workingDirectory:environment:timeout:)``
-    /// for `owner`: the registry of this runtime knows the job from its start.
+    /// in `sandbox`, for `owner`: the registry of this runtime knows the job from
+    /// its start.
     func launchBackgroundJob(
         command: String,
         shellPath: String,
         workingDirectory: URL,
+        sandbox: FeatureProcessSandbox,
         environment: [String: String]?,
         timeout: TimeInterval?,
         owner: JobOwner?
@@ -164,13 +171,17 @@ public actor DirectExecJobRuntime {
         guard runningCount < maxRunningJobs else {
             throw DirectExecJobError.tooManyJobs(limit: maxRunningJobs)
         }
+        let launch = try sandbox.launch(
+            executableURL: URL(fileURLWithPath: shellPath),
+            arguments: ["-lc", command]
+        )
 
         let jobID = "job-\(nextJobNumber)"
         nextJobNumber += 1
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: shellPath)
-        process.arguments = ["-lc", command]
+        process.executableURL = launch.executableURL
+        process.arguments = launch.arguments
         process.currentDirectoryURL = workingDirectory
         if let environment {
             process.environment = environment
@@ -465,6 +476,7 @@ public actor DirectExecJobRuntime {
         command: String,
         shellPath: String,
         workingDirectory: URL,
+        sandbox: FeatureProcessSandbox,
         environment: [String: String]?,
         timeout: TimeInterval?,
         owner: JobOwner?

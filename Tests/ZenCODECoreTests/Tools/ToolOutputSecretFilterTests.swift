@@ -8,6 +8,7 @@
 //  value here is invented.
 //
 
+import FeatureKit
 import FeatureMCPBridgeKit
 import Foundation
 import Synchronization
@@ -194,7 +195,13 @@ struct ToolOutputSecretFilterTests {
             command: """
             printf 'before \(start)'; : > written; while [ ! -e go ]; do sleep 0.02; done; printf '\(end) after'
             """,
-            shellPath: "/bin/sh", workingDirectory: directory, environment: nil, timeout: 60, owner: nil
+            shellPath: "/bin/sh", workingDirectory: directory,
+            sandbox: FeatureProcessSandbox(
+                workspaceRoots: [directory],
+                supportDirectory: AppStorageDirectory.appSupportDirectoryURL(),
+                helperExecutable: SandboxTestSupport.helperExecutable
+            ),
+            environment: nil, timeout: 60, owner: nil
         )
         #expect(await eventuallyHolds {
             FileManager.default.fileExists(atPath: directory.appendingPathComponent("written").path)
@@ -259,6 +266,7 @@ struct ToolOutputSecretFilterTests {
             swiftFeatureRuntime: SwiftFeatureRuntime(features: []),
             toolCallHistory: nil,
             secretFilter: filter,
+            sandboxHelperExecutable: SandboxTestSupport.helperExecutable,
             subAgentContextualBackendFactory: DirectSubAgentRuntime.unavailableContextualBackendFactory
         )
     }
