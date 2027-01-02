@@ -200,13 +200,17 @@ another agent in a project without a file does not create one.
 
 | Profile | ID and role | Purpose | Toolset |
 | --- | --- | --- | --- |
-| `Developer` | `developer` | General development and coordination | coding + web + sub-agents |
-| `Builder` | `builder` | Swift feature packages | coding + web |
-| `Reviewer` | `reviewer` | Read-only code review | coding without shell; `readOnly` enforced |
+| `Developer` | `developer` | General development and coordination | shell, files, search, text, memory, web + sub-agents |
+| `Builder` | `builder` | Swift feature packages | shell, files, search, text, memory, web |
+| `Reviewer` | `reviewer` | Read-only code review | files, search, text, memory, git; `readOnly` enforced |
 | `Reporter` | `reporter` | Code analysis and evidence-based reports | files, search, text, git; `readOnly` enforced |
-| `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text, git; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
+| `Tester` | `tester` | Runs builds, tests, and checks and reports the results without editing files | shell, files, search, text; not `readOnly` (the shell needs `local.exec`), no edits by instruction |
 | `Planner` | `planner` | Read-only planning | files, search, text, git, memory, web; `readOnly` enforced |
 | `Assistant` | `generic` | All-round assistant: web research, macOS apps on macOS, project work in other sessions | macOS feature (macOS only) + web-tools + memory + sub-agents + sessions |
+
+The `git.*` tools of `git-tools` only read (status, diff, log, show, blame), so
+the recommended profiles without a shell have them; `Developer`, `Builder`, and
+`Tester` run Git through `local.exec`.
 
 These are the system profiles: each one has its role as ID. They are examples —
 edit, add, or remove optional profiles in setup. A profile with the
@@ -559,8 +563,7 @@ Write authority normally comes from the selected profile's configured tools. A c
   to its [`hostContract`](architecture.md#core-and-optional-features): never when
   it declares that it edits files, and, when its feature classifies its tools (at
   least one declares an `effect`), only when it observes or verifies. So a
-  read-only profile keeps `git.status`, `git.diff`, or `git.log` and loses
-  `git.commit`, `git.stash`, or `git.switch`; it keeps `swift.build` and
+  read-only profile keeps the `git.*` tools; it keeps `swift.build` and
   `swift.test` and loses `swift.run`. The tools of a feature or an MCP server that
   classifies nothing, such as `web-tools`, stay available, and so do those of a
   feature installed by an earlier version until you update it with `zen --setup`.

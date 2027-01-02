@@ -1,5 +1,5 @@
 {
-  "description": "Run Git operations: status, diff, commit, branch, log, and more.",
+  "description": "Read a Git repository: status, diff, log, show, and blame.",
   "discoversToolsAtRuntime": true,
   "distributionSchemaVersion": 1,
   "host": {
@@ -9,16 +9,7 @@
     ],
     "profiles": [
       {
-        "role": "developer"
-      },
-      {
-        "role": "builder"
-      },
-      {
         "role": "reviewer"
-      },
-      {
-        "role": "tester"
       },
       {
         "role": "reporter"

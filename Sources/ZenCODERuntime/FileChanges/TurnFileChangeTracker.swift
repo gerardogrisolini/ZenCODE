@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 26/05/26.
 //
 
+import FeatureKit
 import Foundation
 import LocalToolsSupport
 import ToolCore
@@ -138,6 +139,7 @@ public actor TurnFileChangeTracker {
         }, uniquingKeysWith: { _, latest in latest })
         var entries: [TurnFileChangeSummary.Entry] = []
         var finalImages: [(displayPath: String, image: TurnFileChangeFinalImage)] = []
+        var git: FeatureReadOnlyGit?
         for snapshot in snapshotsByPath.values.sorted(by: { $0.displayPath < $1.displayPath }) {
             var isDirectory: ObjCBool = false
             let existsNow = fileManager.fileExists(
@@ -178,7 +180,7 @@ public actor TurnFileChangeTracker {
                 absolutePath: snapshot.absolutePath,
                 image: afterData.map(TurnFileChangeImage.content) ?? .absent
             )))
-            entries.append(await summaryEntry(for: snapshot, afterData: afterData, existsNow: existsNow))
+            entries.append(await summaryEntry(for: snapshot, afterData: afterData, existsNow: existsNow, git: &git))
         }
 
         finalImagesByDisplayPath = Dictionary(grouping: finalImages, by: \.displayPath)
@@ -193,7 +195,7 @@ public actor TurnFileChangeTracker {
     }
 
     func summaryEntry(
-        for snapshot: Snapshot, afterData: Data?, existsNow: Bool
+        for snapshot: Snapshot, afterData: Data?, existsNow: Bool, git: inout FeatureReadOnlyGit?
     ) async -> TurnFileChangeSummary.Entry {
         let status: TurnFileChangeSummary.Entry.Status
         switch (snapshot.existedInitially, existsNow) {
@@ -210,7 +212,8 @@ public actor TurnFileChangeTracker {
             after: afterData,
             displayPath: snapshot.displayPath,
             existedBefore: snapshot.existedInitially,
-            existsNow: existsNow
+            existsNow: existsNow,
+            git: &git
         )
         let diffStats = resolvedDiffStats(
             primaryStats: diff.stats,
@@ -418,7 +421,8 @@ public actor TurnFileChangeTracker {
         after: Data?,
         displayPath: String,
         existedBefore: Bool,
-        existsNow: Bool
+        existsNow: Bool,
+        git: inout FeatureReadOnlyGit?
     ) async -> FileDiff {
         #if canImport(Darwin) || canImport(Glibc)
         await platformDiff(
@@ -426,7 +430,8 @@ public actor TurnFileChangeTracker {
             after: after,
             displayPath: displayPath,
             existedBefore: existedBefore,
-            existsNow: existsNow
+            existsNow: existsNow,
+            git: &git
         )
         #else
         FileDiff(

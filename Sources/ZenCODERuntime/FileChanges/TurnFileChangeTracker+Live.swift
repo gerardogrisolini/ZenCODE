@@ -1,3 +1,4 @@
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -14,6 +15,7 @@ extension TurnFileChangeTracker {
             (FileChangeArtifactMapper.absolutePath(for: $0.path, workingDirectory: baseDirectoryURL), $0)
         }, uniquingKeysWith: { first, _ in first })
         var entries: [TurnFileChangeSummary.Entry] = []
+        var git: FeatureReadOnlyGit?
         for baseline in snapshotsByPath.values.sorted(by: { $0.displayPath < $1.displayPath }) {
             let previous = liveSnapshotsByPath[baseline.absolutePath] ?? baseline
             var isDirectory: ObjCBool = false
@@ -31,7 +33,7 @@ extension TurnFileChangeTracker {
                 if let text = direct.newText, exists, data == Data(text.utf8) { continue }
                 if direct.newText == nil, direct.oldText != nil, !exists { continue }
             }
-            entries.append(await summaryEntry(for: previous, afterData: data, existsNow: exists))
+            entries.append(await summaryEntry(for: previous, afterData: data, existsNow: exists, git: &git))
         }
         return entries.isEmpty ? nil : TurnFileChangeSummary(entries: entries)
     }
@@ -50,6 +52,7 @@ extension TurnFileChangeTracker {
         // The actor is reentrant across the Git diffs: iterate over a copy.
         let baselines = snapshotsByPath.values.sorted { $0.displayPath < $1.displayPath }
         var entries: [TurnFileChangeSummary.Entry] = []
+        var git: FeatureReadOnlyGit?
         for baseline in baselines {
             var isDirectory: ObjCBool = false
             let existsNow = fileManager.fileExists(
@@ -59,7 +62,7 @@ extension TurnFileChangeTracker {
             let afterData = existsNow ? try? Data(contentsOf: URL(fileURLWithPath: baseline.absolutePath)) : nil
             guard !existsNow || afterData != nil else { continue }
             guard baseline.existedInitially != existsNow || baseline.beforeData != afterData else { continue }
-            entries.append(await summaryEntry(for: baseline, afterData: afterData, existsNow: existsNow))
+            entries.append(await summaryEntry(for: baseline, afterData: afterData, existsNow: existsNow, git: &git))
         }
         entries.sort { lhs, rhs in
             lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending

@@ -66,11 +66,11 @@ package struct SubscriptionModelCatalogClient: Sendable {
         package let isCached: Bool
         package let cacheWriteFailed: Bool
     }
-    enum CatalogError: LocalizedError {
+    package enum CatalogError: LocalizedError {
         case unavailable
         case http(Int)
         case invalidResponse
-        var errorDescription: String? {
+        package var errorDescription: String? {
             switch self {
             case .unavailable: "Subscription catalog unavailable and no valid account-scoped cache exists. Configured models are unchanged."
             case .http(let status): "Subscription catalog HTTP \(status). Configured models are unchanged; cached models do not confirm current access."

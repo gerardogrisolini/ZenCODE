@@ -18,11 +18,14 @@ public enum GitExecutableResolver {
             return URL(fileURLWithPath: overridePath)
         }
 
-        if let gitURL = DeveloperToolEnvironment.executableURL(named: "git") {
-            return gitURL
-        }
+        // A relative entry of `PATH` would find a `git` of the repository.
+        let gitURL = DeveloperToolEnvironment.searchPathString()
+            .split(separator: ":")
+            .filter { $0.hasPrefix("/") }
+            .map { URL(fileURLWithPath: String($0)).appendingPathComponent("git") }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
 
-        return URL(fileURLWithPath: "/usr/bin/git")
+        return gitURL ?? URL(fileURLWithPath: "/usr/bin/git")
     }
 }
 #endif

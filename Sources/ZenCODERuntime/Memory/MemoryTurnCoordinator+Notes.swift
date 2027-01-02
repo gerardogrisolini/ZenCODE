@@ -7,6 +7,7 @@
 //  The staleness notes added to the recalled entries before the budget.
 //
 
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -53,6 +54,7 @@ extension MemoryTurnCoordinator {
         }
         let deadline = ContinuousClock.now.advanced(by: budget)
         var units: [String] = []
+        var git: FeatureReadOnlyGit?
         for unit in entryUnits(of: raw) {
             guard unit.hasPrefix("- "),
                   MemoryWorkState.describesUncommittedWork(unit),
@@ -63,7 +65,8 @@ extension MemoryTurnCoordinator {
                       forText: unit,
                       lastModified: lastModified,
                       workspaceRoot: workspaceRootURL,
-                      deadline: deadline
+                      deadline: deadline,
+                      git: &git
                   ) else {
                 units.append(unit)
                 continue

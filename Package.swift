@@ -89,6 +89,7 @@ let targets: [Target] = [
         dependencies: [
             "ZenCODERuntime",
             .product(name: "Markdown", package: "swift-markdown"),
+            "FeatureKit",
             "FeatureMCPBridgeKit",
             "ToolCore",
             "ZenPackageMetadata"

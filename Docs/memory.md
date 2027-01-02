@@ -766,9 +766,11 @@ recognizes the state only from explicit markers, without regard to case:
 committed` and `uncommitted`; “working tree”, “in corso” and “WIP” are not
 markers. An entry with a marker that cites existing paths (read as
 `MemoryCitedPaths` reads them, at most 20 handed to Git) is checked against
-Git, read-only and in the workspace root, every command with
-`--no-optional-locks` and a limit of 3 seconds: the root must be in a work
-tree, `git status --porcelain --untracked-files=all` on those paths must print
+Git, read-only and in the workspace root, through `FeatureReadOnlyGit` (no
+program of the repository runs, and with a configuration it cannot read there is
+no note), every command with `--no-optional-locks` and a limit of 3 seconds: the
+root must be in a work tree, `git status --porcelain --untracked-files=all` on
+those paths must print
 nothing (a pending change means the work may really be uncommitted), and `git
 log` of `HEAD` on them must hold a commit whose committer date is strictly after
 the last change of the entry. The note names the oldest such commit, with its

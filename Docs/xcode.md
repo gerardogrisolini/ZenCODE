@@ -172,27 +172,24 @@ and `edit` otherwise. The tools that change files are `local.write`,
 `xcode.XcodeUpdate`, `xcode.XcodeRM`, and `xcode.XcodeMV`, the last with its
 canonical `sourcePath`/`destinationPath` or the aliases `from`/`to` and
 `source_path`/`destination_path`. A client can build the artifact of a changed
-file and its diff badge from such a call and its locations. A `git.restore` that
-discards changes to named worktree files (`worktree` and `discardChanges`) is
-`edit` too, since it rewrites them. A feature tool says so in its contract. A
-call that carries none — a feature installed by an earlier version of ZenCODE,
-or a history replayed before the feature's tools are listed — takes the file
-access the feature catalog declares for its tool (`toolFileAccess`), so these
-rows stay file changes with their locations (`delete` and `move` only when the
-tool's presentation is known too).
+file and its diff badge from such a call and its locations. A `git.restore` of a
+`git-tools` installed earlier that discards changes to named worktree files
+(`worktree` and `discardChanges`) is `edit` too, since it rewrites them. A
+feature tool says so in its contract. A call that carries none — a feature
+installed by an earlier version of ZenCODE, or a history replayed before the
+feature's tools are listed — takes the file access the feature catalog declares
+for its tool (`toolFileAccess`), so these rows stay file changes with their
+locations (`delete` and `move` only when the tool's presentation is known too).
 Every other call takes its kind from the presentation its tool declares:
 `read` for a tool that reads or inspects, also when the call names no file,
 `fetch` for a read whose target is a URL (a web fetch), `search`, and
-`execute` for a tool that runs a command or code: `local.exec`, the Git tools
-that change the repository or reach a remote (`git.add`, `git.commit`,
-`git.fetch`, `git.pull`, `git.push`, `git.stash`, `git.switch`, and a
-`git.restore` that is not an `edit`), `swift.build`, `swift.test`, `swift.run`,
-`swift.package`, the builds, tests, snippets, and previews of Xcode, and
-`feature.build`. Everything else is `other`: a task, a to-do, a memory entry, a
-sub-agent, the other changes of a feature package, a browser page, and a
-directory creation (`local.mkdir`, `xcode.XcodeMakeDir`), which tracks no file
-of the project, as well as a call whose tool declares no presentation. A file a
-tool creates is an `edit` whose diff has no `oldText`.
+`execute` for a tool that runs a command or code: `local.exec`, `swift.build`,
+`swift.test`, `swift.run`, `swift.package`, the builds, tests, snippets, and
+previews of Xcode, and `feature.build`. Everything else is `other`: a task, a
+to-do, a memory entry, a sub-agent, the other changes of a feature package, a
+browser page, and a directory creation (`local.mkdir`, `xcode.XcodeMakeDir`),
+which tracks no file of the project, as well as a call whose tool declares no
+presentation. A file a tool creates is an `edit` whose diff has no `oldText`.
 
 The removal of a directory (`local.delete` or `xcode.XcodeRM` with `recursive`)
 is `other` too, and it names no location. Xcode 27.3 looks the path of a file

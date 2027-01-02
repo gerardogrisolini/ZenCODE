@@ -202,7 +202,7 @@ extension ZenCODESetupRunner {
                 existingNames: []
             )
         )
-        let credentials = try await ensureChatGPTSubscriptionCredentials(loadCredentials: {
+        let savedCredentials = try await ensureChatGPTSubscriptionCredentials(loadCredentials: {
             try await ChatGPTSubscriptionAuthService.loadValidCredentials(
                 accountID: activeAccountID,
                 persistRefresh: false
@@ -213,9 +213,15 @@ extension ZenCODESetupRunner {
         let name = AgentRemoteProvider.chatGPTSubscriptionDisplayTitle
         let baseURL = AgentRemoteProvider.chatGPTSubscriptionBaseURL
         let chatEndpoint = AgentRemoteChatEndpoint.responses
-        let candidates = try await discoveredSubscriptionCandidates(
-            provider: .chatGPT, accessToken: credentials.accessToken,
-            accountID: credentials.accountID, existingModels: existingModels
+        // A sign-in that replaces rejected credentials yields the ones used below.
+        let (credentials, candidates) = try await chatGPTCandidatesSigningInWhenRejected(
+            credentials: savedCredentials,
+            load: { candidateCredentials in
+                try await discoveredSubscriptionCandidates(
+                    provider: .chatGPT, accessToken: candidateCredentials.accessToken,
+                    accountID: candidateCredentials.accountID, existingModels: existingModels
+                )
+            }
         )
         let models = try selectedSubscriptionModels(
             candidates,

@@ -98,7 +98,7 @@ struct BundledFeatureDefinitionTests {
         DefinitionValues(
             id: "git-tools",
             executableName: "git-tools-feature",
-            description: "Run Git operations: status, diff, commit, branch, log, and more.",
+            description: "Read a Git repository: status, diff, log, show, and blame.",
             sourceRelativePath: "Sources/Features/GitTools",
             toolNamePrefixes: ["git."],
             invocationTimeoutSeconds: nil

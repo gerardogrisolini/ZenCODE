@@ -63,7 +63,7 @@ public enum ZenBundledFeatureCatalog {
             productName: "git-tools-feature",
             sourceRelativePath: "Sources/Features/GitTools",
             isInstalledOnLinux: true,
-            declarationJSON: "{\"description\":\"Run Git operations: status, diff, commit, branch, log, and more.\",\"discoversToolsAtRuntime\":true,\"host\":{\"consentRequiredTools\":[\"git.push\",\"git.restore\"],\"profiles\":[{\"role\":\"developer\"},{\"role\":\"builder\"},{\"role\":\"reviewer\"},{\"role\":\"tester\"},{\"role\":\"reporter\"},{\"role\":\"planner\"}],\"selectionAliases\":[\"git\"],\"toolFileAccess\":{\"git.restore\":{\"editsFilesWhen\":[\"worktree\",\"discardChanges\"],\"locations\":[{\"baseKey\":\"workingDirectory\",\"keys\":[\"paths\",\"path\"],\"style\":\"pathspec\"}]}}},\"id\":\"git-tools\",\"isInstalledOnLinux\":true,\"productName\":\"git-tools-feature\",\"sourceRelativePath\":\"Sources/Features/GitTools\",\"toolNamePrefixes\":[\"git.\"]}",
+            declarationJSON: "{\"description\":\"Read a Git repository: status, diff, log, show, and blame.\",\"discoversToolsAtRuntime\":true,\"host\":{\"consentRequiredTools\":[\"git.push\",\"git.restore\"],\"profiles\":[{\"role\":\"reviewer\"},{\"role\":\"reporter\"},{\"role\":\"planner\"}],\"selectionAliases\":[\"git\"],\"toolFileAccess\":{\"git.restore\":{\"editsFilesWhen\":[\"worktree\",\"discardChanges\"],\"locations\":[{\"baseKey\":\"workingDirectory\",\"keys\":[\"paths\",\"path\"],\"style\":\"pathspec\"}]}}},\"id\":\"git-tools\",\"isInstalledOnLinux\":true,\"productName\":\"git-tools-feature\",\"sourceRelativePath\":\"Sources/Features/GitTools\",\"toolNamePrefixes\":[\"git.\"]}",
         ),
         ZenBundledFeatureMetadata(
             id: "github-tools",

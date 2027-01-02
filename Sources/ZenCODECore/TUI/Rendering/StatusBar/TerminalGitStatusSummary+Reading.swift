@@ -9,6 +9,7 @@
 //  and parsing.
 //
 
+import FeatureKit
 import Foundation
 import ZenCODERuntime
 
@@ -52,10 +53,12 @@ extension TerminalGitStatusSummary {
     /// `HEAD` plus untracked files) with added and deleted lines, where every
     /// line of an untracked file counts as added, as `git diff --numstat`
     /// would count it once the file is added. `nil` outside a git repository,
-    /// without git, when the diff fails or times out (`timeout` seconds per
-    /// command), or when the calling task is cancelled; a failed status counts
-    /// no untracked file, and untracked files whose repository root cannot be
-    /// read add no line.
+    /// without git, when the git configuration cannot be read, when the diff
+    /// fails or times out (`timeout` seconds per command), or when the calling
+    /// task is cancelled; a failed status counts no untracked file, and
+    /// untracked files whose repository root cannot be read add no line. No
+    /// program chosen by the repository runs (`FeatureReadOnlyGit`), so a file
+    /// covered by a filter of the repository can count as changed.
     ///
     /// The lines of the untracked files are read within the same `timeout`
     /// (counted from when the reading starts), at most 8 MiB per file and
@@ -78,10 +81,16 @@ extension TerminalGitStatusSummary {
     ) async -> TerminalGitStatusSummary? {
         #if canImport(Darwin) || canImport(Glibc)
         do {
-            let diff = try await AsyncProcessRunner.run(
+            // One read of the configuration serves the commands of a refresh.
+            let git = try await FeatureReadOnlyGit(
                 executableURL: GitExecutableResolver.executableURL(),
-                arguments: ["--no-optional-locks", "diff", "--numstat", "HEAD", "--"],
                 workingDirectory: workingDirectory,
+                environment: ProcessInfo.processInfo.environment,
+                timeout: timeout
+            )
+            let diff = try await git.run(
+                .diff,
+                ["--numstat", "HEAD", "--"],
                 timeout: timeout,
                 stdoutLineLimit: 10_000
             )
@@ -90,6 +99,7 @@ extension TerminalGitStatusSummary {
             }
             let diffSummary = numstatSummary(from: diff.stdout)
             let untracked = try await repositoryUntrackedSummary(
+                git,
                 in: workingDirectory,
                 timeout: timeout,
                 limits: limits
@@ -303,14 +313,16 @@ extension TerminalGitStatusSummary {
     /// The untracked files of the repository of `workingDirectory` with their
     /// lines as additions; no file when `git status` fails or times out.
     private static func repositoryUntrackedSummary(
+        _ git: FeatureReadOnlyGit,
         in workingDirectory: URL,
         timeout: TimeInterval,
         limits: UntrackedReadingLimits
     ) async throws -> TerminalGitStatusSummary {
         let none = TerminalGitStatusSummary(changedFileCount: 0, additions: 0, deletions: 0)
         guard let status = await gitOutput(
-            ["status", "--porcelain=v1", "--untracked-files=all", "-z"],
-            in: workingDirectory,
+            git,
+            .status,
+            ["--porcelain=v1", "--untracked-files=all", "-z"],
             timeout: timeout
         ) else {
             return none
@@ -324,7 +336,7 @@ extension TerminalGitStatusSummary {
         // asked for when no file will be read.
         var rootURL: URL?
         if paths.count <= limits.fileCount,
-           let root = await gitOutput(["rev-parse", "--show-toplevel"], in: workingDirectory, timeout: timeout)?
+           let root = await gitOutput(git, .revParse, ["--show-toplevel"], timeout: timeout)?
             .trimmingCharacters(in: .newlines),
            !root.isEmpty {
             rootURL = URL(fileURLWithPath: root, isDirectory: true)
@@ -344,21 +356,15 @@ extension TerminalGitStatusSummary {
         return ContinuousClock.now.advanced(by: .seconds(seconds))
     }
 
-    /// The standard output of a git command that exits with `0` in time. The
-    /// commands are read-only and run with `--no-optional-locks`, so they never
-    /// take `.git/index.lock` against another agent's commit.
+    /// The standard output of a git command that exits with `0` in time.
     private static func gitOutput(
+        _ git: FeatureReadOnlyGit,
+        _ command: FeatureReadOnlyGit.Command,
         _ arguments: [String],
-        in workingDirectory: URL,
         timeout: TimeInterval
     ) async -> String? {
         do {
-            let result = try await AsyncProcessRunner.run(
-                executableURL: GitExecutableResolver.executableURL(),
-                arguments: ["--no-optional-locks"] + arguments,
-                workingDirectory: workingDirectory,
-                timeout: timeout
-            )
+            let result = try await git.run(command, arguments, timeout: timeout)
             guard result.exitCode == 0, !result.timedOut else {
                 return nil
             }

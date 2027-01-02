@@ -10,8 +10,44 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ## [Unreleased]
 
+### Breaking
+
+- **`git-tools` only reads.** `git.add`, `git.restore`, `git.commit`,
+  `git.push`, `git.fetch`, `git.pull`, `git.stash`, `git.switch`, `git.branch`,
+  `git.remote`, `git.lsFiles`, and `git.grep` are removed. `git.status`,
+  `git.diff`, `git.log`, `git.show`, and `git.blame` remain. Run the other Git
+  commands with `local.exec`: an **Always** given to `git` there covers every Git
+  command, `git push` included. The recommended `Developer`, `Builder`, and
+  `Tester` profiles no longer have `git-tools`; the profiles you already saved do
+  not change. **Update the installed feature with `zen --setup`:** until then the
+  earlier copy keeps serving every tool.
+
 ### Security
 
+- The `git.*` tools, which run outside the sandbox and without consent, no
+  longer start the programs that the configuration or the files of a repository
+  choose: file system monitor, hooks (also those defined in the configuration),
+  external diff, diff drivers, text conversions, signature verification,
+  filters, git-lfs extensions, the fetches of a partial clone, and programs
+  found through an empty or relative entry of `PATH`. A command in the sandbox
+  can write `.git/config`, so a read could run such a program outside it. As a
+  result, the filters of a repository are not applied, even when you have a
+  filter of the same name, so a file they cover can show as modified; a
+  repository that defines git-lfs extensions also turns the `lfs` filter off.
+  External diffs and text conversions are not used, yours included. Changes in
+  the working tree of a submodule are not reported, and a partial clone
+  downloads nothing, so a call that needs a missing object fails. Your own
+  filters, such as git-lfs, still apply. Filters and configured hooks are read
+  from the configuration before each call, so this does not stop a process that
+  rewrites it during the call. Update the installed feature with `zen --setup`.
+  The git commands ZenCODE runs by itself have the same protection: the status
+  bar of the terminal and of the app, the summary of changed files, and the check
+  of memory notes. They do not run when the git configuration cannot be read.
+  The summary of changed files leaves out a file covered by a filter of the
+  repository that was clean when the turn began, and a file of `HEAD` whose
+  content a partial clone has not downloaded, so what a shell command, a
+  sub-agent, or an MCP tool does to them is not listed and `/undo` does not
+  restore them. `FeatureKit` adds `FeatureReadOnlyGit`.
 - The socket of a session link, and on macOS the files of a run that cron
   started, are now in the support directory (`~/.zencode/links` and
   `~/.zencode/cron`) instead of the temporary directory. A command in the sandbox
@@ -48,6 +84,13 @@ Release tags follow the strict `vX.Y.Z` contract described in
   as Markdown entities, no longer reach your terminal. Only `http` and `https`
   links are clickable.
 
+### Added
+
+- `git.diff` and `git.show` take `stat` to return only the per-file summary.
+- `git.log` takes `file` to list the history of one file or folder. Its `path`
+  argument now means that file or folder, no longer the repository directory,
+  which is `workingDirectory`.
+
 ### Changed
 
 - **macOS app:** the status bar has the size of the conversation, 14 points
@@ -71,6 +114,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
   a refusal (also after partial text, whose tool calls are not run), the output
   limit, a full context window, or a turn the model closed without an answer. A
   sub-agent whose request is refused now fails with that reason.
+- `zen --setup` no longer stops with `Subscription catalog HTTP 401` when ChatGPT
+  rejects a saved sign-in before its local expiry. Setup opens the ChatGPT login in
+  the browser once and loads the model list again. A second rejection, or
+  credentials supplied by the environment, still fails with that error, without a
+  new login.
 
 ## [13.0.0] - 2027-01-01
 

@@ -8,6 +8,7 @@
 //  it committed since, so the model knows to verify before trusting them.
 //
 
+import FeatureKit
 import Foundation
 import ToolCore
 
@@ -33,10 +34,11 @@ import ToolCore
 ///   and `HEAD` holds a commit on them dated strictly after the last change of
 ///   the entry. The note names the oldest such commit.
 ///
-/// Git is only asked, read-only and with `--no-optional-locks`, when an entry
-/// carries a marker and cites an existing path, each command bounded by
-/// ``commandTimeout`` and all of a call by its budget. Any error, timeout or a
-/// missing `git` yields no note; nothing throws to the caller.
+/// Git is only asked, read-only through ``FeatureReadOnlyGit`` (no program
+/// chosen by the repository runs), when an entry carries a marker and cites an
+/// existing path, each command bounded by ``commandTimeout`` and all of a call
+/// by its budget. Any error, timeout or a missing `git` yields no note; nothing
+/// throws to the caller.
 enum MemoryWorkState {
     /// Paths of one entry handed to Git.
     static let maximumPaths = 20
@@ -123,12 +125,14 @@ enum MemoryWorkState {
 
     /// The note for one entry whose text is `text` and whose last change is
     /// `lastModified`, or `nil` when any condition of the check fails.
-    /// `deadline` bounds the Git commands the check starts.
+    /// `deadline` bounds the Git commands the check starts. `git` is the git of
+    /// the caller's recall or tool call, made at its first check.
     static func note(
         forText text: String,
         lastModified: Date,
         workspaceRoot: URL,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        git: inout FeatureReadOnlyGit?
     ) async -> String? {
         guard describesUncommittedWork(text) else {
             return nil
@@ -145,7 +149,8 @@ enum MemoryWorkState {
                   after: lastModified,
                   touching: paths,
                   in: workspaceRoot,
-                  deadline: deadline
+                  deadline: deadline,
+                  git: &git
               ) else {
             return nil
         }
@@ -153,12 +158,13 @@ enum MemoryWorkState {
     }
 
     /// The notes of the entries of one tool result, by entry id: an entry gets
-    /// one when ``note(forText:lastModified:workspaceRoot:fileManager:deadline:)``
+    /// one when ``note(forText:lastModified:workspaceRoot:deadline:git:)``
     /// has it. The entries are checked in order and the ones left when the
     /// budget ends are not annotated.
     static func notes(for entries: [MemoryEntry], workspaceRoot: URL) async -> [UUID: String] {
         let deadline = ContinuousClock.now.advanced(by: toolBudget)
         var notes: [UUID: String] = [:]
+        var git: FeatureReadOnlyGit?
         for entry in entries where describesUncommittedWork(entry.content) {
             guard ContinuousClock.now < deadline, !Task.isCancelled else {
                 break
@@ -167,7 +173,8 @@ enum MemoryWorkState {
                 forText: entry.content,
                 lastModified: lastModified(of: entry),
                 workspaceRoot: workspaceRoot,
-                deadline: deadline
+                deadline: deadline,
+                git: &git
             ) {
                 notes[entry.id] = note
             }
@@ -184,13 +191,16 @@ enum MemoryWorkState {
         after lastModified: Date,
         touching paths: [String],
         in root: URL,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        git: inout FeatureReadOnlyGit?
     ) async -> FollowingCommit? {
         // Outside a work tree `git status` fails, which ends the check there.
         guard let status = await runGit(
-            ["status", "--porcelain", "--untracked-files=all", "--"] + paths,
+            .status,
+            ["--porcelain", "--untracked-files=all", "--"] + paths,
             in: root,
-            deadline: deadline
+            deadline: deadline,
+            git: &git
         ), status.allSatisfy(\.isWhitespace) else {
             return nil
         }
@@ -198,12 +208,11 @@ enum MemoryWorkState {
         // one, on the committer date as `--since` reads it.
         guard let since = Int(exactly: lastModified.timeIntervalSince1970.rounded(.down)),
               let log = await runGit(
-            [
-                "log", "--no-show-signature", "--format=%h%x09%ct%x09%cI",
-                "--since=@\(max(since, 0))", "HEAD", "--",
-            ] + paths,
+            .log,
+            ["--format=%h%x09%ct%x09%cI", "--since=@\(max(since, 0))", "HEAD", "--"] + paths,
             in: root,
-            deadline: deadline
+            deadline: deadline,
+            git: &git
         ) else {
             return nil
         }
@@ -251,30 +260,42 @@ enum MemoryWorkState {
 
     /// Standard output of a read-only Git command run in `root`, or `nil` when
     /// it cannot run, does not finish in time, fails, or prints too much.
-    /// `--no-optional-locks` keeps `git status` from taking `.git/index.lock`
-    /// against another agent's commit.
+    /// `git` is made on the first call, within the same time limits.
     private static func runGit(
+        _ command: FeatureReadOnlyGit.Command,
         _ arguments: [String],
         in root: URL,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        git: inout FeatureReadOnlyGit?
     ) async -> String? {
         #if os(macOS) || os(Linux)
-        let remaining = deadline - ContinuousClock.now
-        let seconds = Double(remaining.components.seconds)
-            + Double(remaining.components.attoseconds) / 1e18
-        guard seconds > 0.05, !Task.isCancelled else {
-            return nil
+        /// The limit of the next command, `nil` when too little is left.
+        func timeLimit() -> TimeInterval? {
+            let remaining = deadline - ContinuousClock.now
+            let seconds = Double(remaining.components.seconds)
+                + Double(remaining.components.attoseconds) / 1e18
+            return seconds > 0.05 && !Task.isCancelled ? min(commandTimeout, seconds) : nil
         }
         do {
-            let result = try await AsyncProcessRunner.run(
-                executableURL: GitExecutableResolver.executableURL(),
-                arguments: ["--no-optional-locks"] + arguments,
-                workingDirectory: root,
-                environment: DeveloperToolEnvironment.processEnvironment(),
-                timeout: min(commandTimeout, seconds),
-                maximumOutputBytesPerStream: maximumGitOutputBytes
-            )
-            guard !result.timedOut, result.exitCode == 0, !result.stdoutWasTruncated else {
+            if git == nil {
+                guard let timeout = timeLimit() else {
+                    return nil
+                }
+                git = try await FeatureReadOnlyGit(
+                    executableURL: GitExecutableResolver.executableURL(),
+                    workingDirectory: root,
+                    environment: DeveloperToolEnvironment.processEnvironment(),
+                    timeout: timeout
+                )
+            }
+            guard let timeout = timeLimit(),
+                  let result = try await git?.run(
+                      command,
+                      arguments,
+                      timeout: timeout,
+                      maximumOutputBytesPerStream: maximumGitOutputBytes
+                  ),
+                  !result.timedOut, result.exitCode == 0, !result.stdoutWasTruncated else {
                 return nil
             }
             return result.stdout
@@ -282,6 +303,7 @@ enum MemoryWorkState {
             return nil
         }
         #else
+        _ = command
         _ = arguments
         _ = root
         _ = deadline

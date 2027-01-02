@@ -41,6 +41,28 @@ extension ZenCODESetupRunner {
         }, existingModels: existingModels)
     }
 
+    /// Loads the ChatGPT catalog. A 401 with saved credentials means the server
+    /// revoked them before their local expiry, so a new sign-in replaces them and
+    /// the catalog is loaded once more. A second 401, other errors, and environment
+    /// credentials, which a sign-in would not replace, propagate unchanged.
+    static func chatGPTCandidatesSigningInWhenRejected(
+        credentials: CodexAgentCredentials,
+        environmentSuppliesCredentials: Bool = ChatGPTSubscriptionAuthService.environmentAccessToken() != nil,
+        signIn: () async throws -> CodexAgentCredentials = { try await signInChatGPTSubscription() },
+        load: (CodexAgentCredentials) async throws -> [SubscriptionModelCandidate]
+    ) async throws -> (credentials: CodexAgentCredentials, candidates: [SubscriptionModelCandidate]) {
+        do {
+            return (credentials, try await load(credentials))
+        } catch SubscriptionModelCatalogClient.CatalogError.http(401) where !environmentSuppliesCredentials {
+            try Task.checkCancellation()
+            AgentOutput.standardError.writeString(
+                "ChatGPT rejected the saved sign-in. Opening ChatGPT login in the browser.\n"
+            )
+            let newCredentials = try await signIn()
+            return (newCredentials, try await load(newCredentials))
+        }
+    }
+
     static func mergeSubscriptionCandidates(
         _ candidates: [SubscriptionModelCandidate],
         existingModels: [AgentSettingsModelManifest]

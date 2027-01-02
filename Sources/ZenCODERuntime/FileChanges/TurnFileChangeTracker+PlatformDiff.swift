@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
 
+import FeatureKit
 import Foundation
 import Synchronization
 import ToolCore
@@ -19,12 +20,15 @@ extension TurnFileChangeTracker {
     /// nonexistent path with exit 1 and empty output, indistinguishable from
     /// "differences found", which left added/deleted files patchless. For the
     /// numstat, `/dev/null` counts exactly like an empty file.
+    ///
+    /// `git` is the git of the caller's operation, made at its first diff.
     func platformDiff(
         before: Data?,
         after: Data?,
         displayPath: String,
         existedBefore: Bool,
-        existsNow: Bool
+        existsNow: Bool,
+        git: inout FeatureReadOnlyGit?
     ) async -> FileDiff {
         let beforeData = before ?? Data()
         let afterData = after ?? Data()
@@ -50,19 +54,25 @@ extension TurnFileChangeTracker {
                 try? fileManager.removeItem(at: temporaryDirectory)
             }
 
-            let result = try await runGit(
-                arguments: [
-                    "diff",
+            // Runs in the current directory: git reads the configuration of its
+            // repository even to compare two files outside of it.
+            if git == nil {
+                git = try await readOnlyGit(in: nil)
+            }
+            let result = try await git?.run(
+                .diff,
+                [
                     "--no-index",
                     "--numstat",
                     "--binary",
                     "--",
                     existedBefore ? beforeURL.path : "/dev/null",
                     existsNow ? afterURL.path : "/dev/null"
-                ]
+                ],
+                timeout: Self.gitTimeout
             )
 
-            guard !result.timedOut,
+            guard let result, !result.timedOut,
                   result.exitCode == 0 || result.exitCode == 1 else {
                 return FileDiff(stats: nil, patch: nil)
             }
@@ -125,14 +135,17 @@ extension TurnFileChangeTracker {
         )
     }
 
-    /// Every call of the tracker is read-only; `--no-optional-locks` keeps
-    /// `git status` from taking `.git/index.lock` against another agent's commit.
-    func runGit(arguments: [String]) async throws -> AsyncProcessResult {
-        try await AsyncProcessRunner.run(
+    /// The time limit of each git command of the tracker.
+    static let gitTimeout: TimeInterval = 5
+
+    /// The git of one operation of the tracker in `directory` (`nil`: the
+    /// current one). Every call of the tracker only reads.
+    func readOnlyGit(in directory: URL?) async throws -> FeatureReadOnlyGit {
+        try await FeatureReadOnlyGit(
             executableURL: GitExecutableResolver.executableURL(),
-            arguments: ["--no-optional-locks"] + arguments,
+            workingDirectory: directory,
             environment: DeveloperToolEnvironment.processEnvironment(),
-            timeout: 5
+            timeout: Self.gitTimeout
         )
     }
 
@@ -144,8 +157,9 @@ extension TurnFileChangeTracker {
         guard let repositoryRoot = await repositoryRootPath() else {
             return
         }
+        let git = try? await readOnlyGit(in: URL(fileURLWithPath: repositoryRoot))
 
-        for relativePath in await gitStatusDirtyRelativePaths(repositoryRoot: repositoryRoot) {
+        for relativePath in await gitStatusDirtyRelativePaths(git) {
             let absolutePath = URL(fileURLWithPath: repositoryRoot)
                 .appendingPathComponent(relativePath)
                 .standardizedFileURL
@@ -180,10 +194,13 @@ extension TurnFileChangeTracker {
         let initiallyDirtyPaths = initialWorktreeDirtyContents.keys.map {
             String($0.dropFirst(repositoryRoot.count + 1))
         }
+        // One git for the status, the attributes, and the HEAD contents.
+        let git = try? await readOnlyGit(in: URL(fileURLWithPath: repositoryRoot))
         // A tool can restore a pre-existing dirty file to HEAD or remove an
         // untracked file; neither path then appears in the current Git status.
-        let paths = Set(await gitStatusDirtyRelativePaths(repositoryRoot: repositoryRoot))
+        let paths = Set(await gitStatusDirtyRelativePaths(git))
             .union(initiallyDirtyPaths)
+        let filteredPaths = await pathsWithDisabledFilter(paths.subtracting(initiallyDirtyPaths), git: git)
         for relativePath in paths.sorted() {
             let absolutePath = URL(fileURLWithPath: repositoryRoot)
                 .appendingPathComponent(relativePath)
@@ -202,10 +219,17 @@ extension TurnFileChangeTracker {
                 beforeData = storedContent
             } else {
                 // File was clean at turn start: baseline is the committed HEAD content.
-                beforeData = await gitHeadContent(
-                    repositoryRoot: repositoryRoot,
-                    relativePath: relativePath
-                )
+                beforeData = await gitHeadContent(git, relativePath: relativePath)
+                if beforeData != nil {
+                    // Without its filter such a file can look modified when only
+                    // its date changed, and undoing that entry would write the
+                    // filtered blob over it.
+                    if filteredPaths.contains(relativePath) { continue }
+                } else if await headLists(relativePath, git: git) {
+                    // Not a new file, only unreadable (a partial clone downloads
+                    // nothing): listed as added, an undo would delete it.
+                    continue
+                }
             }
 
             // A delegated start can capture this path while Git is suspended.
@@ -230,9 +254,8 @@ extension TurnFileChangeTracker {
             cachedRepositoryRootPath = knownRoot
             return knownRoot
         }
-        guard let result = try? await runGit(
-            arguments: ["-C", baseDirectoryURL.path, "rev-parse", "--show-toplevel"]
-        ),
+        guard let git = try? await readOnlyGit(in: baseDirectoryURL),
+              let result = try? await git.run(.revParse, ["--show-toplevel"], timeout: Self.gitTimeout),
             !result.timedOut,
             result.exitCode == 0 else {
             return nil
@@ -251,13 +274,11 @@ extension TurnFileChangeTracker {
     /// found roots are kept, so a repository created later is still found.
     static let knownRepositoryRoots = Mutex<[String: String]>([:])
 
-    func gitStatusDirtyRelativePaths(repositoryRoot: String) async -> [String] {
-        guard let result = try? await runGit(
-            arguments: [
-                "-C", repositoryRoot,
-                "status", "--porcelain", "-z",
-                "--no-renames", "--untracked-files=all"
-            ]
+    func gitStatusDirtyRelativePaths(_ git: FeatureReadOnlyGit?) async -> [String] {
+        guard let result = try? await git?.run(
+            .status,
+            ["--porcelain", "-z", "--no-renames", "--untracked-files=all"],
+            timeout: Self.gitTimeout
         ),
             !result.timedOut,
             result.exitCode == 0 else {
@@ -280,15 +301,55 @@ extension TurnFileChangeTracker {
         return relativePaths
     }
 
-    func gitHeadContent(repositoryRoot: String, relativePath: String) async -> Data? {
-        guard let result = try? await runGit(
-            arguments: ["-C", repositoryRoot, "show", "HEAD:\(relativePath)"]
-        ),
+    func gitHeadContent(_ git: FeatureReadOnlyGit?, relativePath: String) async -> Data? {
+        guard let result = try? await git?.run(.show, ["HEAD:\(relativePath)"], timeout: Self.gitTimeout),
             !result.timedOut,
             result.exitCode == 0 else {
             return nil
         }
         return result.stdoutData
+    }
+
+    /// Whether `HEAD` has an entry at `relativePath`; `false` also when git
+    /// cannot tell, as in a repository with no commit.
+    func headLists(_ relativePath: String, git: FeatureReadOnlyGit?) async -> Bool {
+        guard let result = try? await git?.run(
+            .listTree,
+            ["-z", "--name-only", "HEAD", "--", relativePath],
+            timeout: Self.gitTimeout
+        ),
+            !result.timedOut,
+            result.exitCode == 0 else {
+            return false
+        }
+        return !result.stdoutData.isEmpty
+    }
+
+    /// The paths among `relativePaths` whose `filter` attribute names a filter
+    /// that `git` switched off; all of them when git cannot tell.
+    func pathsWithDisabledFilter(_ relativePaths: Set<String>, git: FeatureReadOnlyGit?) async -> Set<String> {
+        guard let git, !git.disabledFilters.isEmpty, !relativePaths.isEmpty else {
+            return []
+        }
+        guard let result = try? await git.run(
+            .checkAttributes,
+            ["-z", "--stdin", "filter"],
+            timeout: Self.gitTimeout,
+            stdinData: Data(relativePaths.map { $0 + "\0" }.joined().utf8)
+        ),
+            !result.timedOut,
+            result.exitCode == 0,
+            !result.stdoutWasTruncated else {
+            return relativePaths
+        }
+        // Records are `path\0attribute\0value\0`.
+        let fields = result.stdout.split(separator: "\0", omittingEmptySubsequences: false)
+        var paths = Set<String>()
+        for index in stride(from: 0, to: fields.count - 2, by: 3)
+        where git.disabledFilters.contains(String(fields[index + 2])) {
+            paths.insert(String(fields[index]))
+        }
+        return paths
     }
 }
 #endif

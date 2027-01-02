@@ -3,25 +3,15 @@ import FeatureKit
 import ToolCore
 
 public enum GitToolsFeatureRunner {
+    static let tools = [
+        AnyFeatureTool(GitStatusTool()),
+        AnyFeatureTool(GitDiffTool()),
+        AnyFeatureTool(GitShowTool()),
+        AnyFeatureTool(GitLogTool()),
+        AnyFeatureTool(GitBlameTool())
+    ]
+
     public static func run() async {
-        await FeatureRunner.run([
-            AnyFeatureTool(GitStatusTool()),
-            AnyFeatureTool(GitDiffTool()),
-            AnyFeatureTool(GitShowTool()),
-            AnyFeatureTool(GitLogTool()),
-            AnyFeatureTool(GitBranchTool()),
-            AnyFeatureTool(GitRemoteTool()),
-            AnyFeatureTool(GitLsFilesTool()),
-            AnyFeatureTool(GitGrepTool()),
-            AnyFeatureTool(GitBlameTool()),
-            AnyFeatureTool(GitAddTool()),
-            AnyFeatureTool(GitRestoreTool()),
-            AnyFeatureTool(GitCommitTool()),
-            AnyFeatureTool(GitPushTool()),
-            AnyFeatureTool(GitFetchTool()),
-            AnyFeatureTool(GitPullTool()),
-            AnyFeatureTool(GitStashTool()),
-            AnyFeatureTool(GitSwitchTool())
-        ])
+        await FeatureRunner.run(tools)
     }
 }

@@ -48,7 +48,12 @@ The live checkpoint is skipped when a core read-only tool (file reads and
 listings, `search.*`, `text.*`, `memory` reads, skills, `todo.read`,
 `tasks.list`, `tasks.get`) completes without reporting file changes; any other
 completion still takes it, and the final turn summary always reconciles the
-whole worktree.
+whole worktree. Git runs no program of the repository for it
+(`FeatureReadOnlyGit`), so the reconciliation leaves out a file covered by a
+filter of the repository that was clean when the turn began, and a file of
+`HEAD` whose content a partial clone has not downloaded: what a shell command, a
+sub-agent, or an MCP tool does to them is not listed. The changes of the file
+tools are listed as usual.
 The rows the panel would list unread are also the `Artifacts N` badge of the
 composer's top border, hidden at zero and never capped. While a turn runs the
 badge counts the paths its live artifacts reported, because the exact net
@@ -1962,9 +1967,8 @@ gets around it (see [security.md](security.md#secrets-in-tool-results)).
 A feature tool asks for the consent its feature requires. A tool that declares a
 preflight is asked before every call, and the answer names the operation to
 approve, hands a shell command to the `local.exec` rules above, or needs
-nothing; a preflight that fails stops the call. `git.push` asks unless it is a
-dry run, and `git.restore` only when it discards worktree changes; both show the
-`git` command that runs. `macos.run` asks only for actions that can run code or
+nothing; a preflight that fails stops the call. The `git.*` tools only read and
+never ask. `macos.run` asks only for actions that can run code or
 end processes, or that press Return: `open` of anything other than a plain http/https URL (local
 files, `file:` URLs, other schemes, or an app given by path), `launch_app` and
 `activate_app` from an app path, every `terminate_app`, `type_text` whose
@@ -1986,8 +1990,9 @@ hosts zen is not a consent request: the tool applies it, so Full access does not
 lift it.
 
 A feature installed by an earlier version of ZenCODE cannot answer a preflight.
-Until you update it with `zen --setup`, every call of `git.push`, `git.restore`,
-`macos.run`, or the `desktop.run` of a former desktop package asks for consent,
+Until you update it with `zen --setup`, every call of `macos.run`, of the
+`desktop.run` of a former desktop package, or of the `git.push` and
+`git.restore` that `git-tools` had then, asks for consent,
 showing the tool name and its arguments, and a `start` of `macos.screen` asks you
 to update the feature. ZenCODE also asks that way for a tool of a feature whose
 tool list it cannot read, or that does not list its tools within its call timeout

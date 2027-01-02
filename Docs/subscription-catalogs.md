@@ -28,16 +28,21 @@ changes no configured model, because the models belong to the provider.
   invalid. A true marker also requires a nonblank, nonrepeated string `last_id`.
 - Requests have a 10-second per-page timeout, ephemeral HTTP sessions, and do not
   follow redirects. Response bodies and credentials are never included in errors.
-  Discovery itself does not refresh tokens or initiate login; setup retains its
-  existing credential-acquisition flow.
+  Discovery itself does not refresh tokens or initiate login. Setup keeps its
+  existing credential-acquisition flow. For ChatGPT, a 401 with saved credentials
+  (not supplied by the environment) makes setup ask for a new sign-in and retry
+  the catalog once; a second 401 is reported. Other errors, including 403, are not
+  retried with a sign-in.
 
 **Anthropic limit:** server acceptance of subscription OAuth on the Models
 endpoint has **not** been validated live. The prior diagnostic found expired
 credentials and made no Anthropic request. This implementation was approved with
 fixture-based coverage of Anthropic; no live Anthropic login, refresh, or request
 was performed. SDK Bearer support does not itself establish server entitlement,
-nor does it resolve provider restrictions on third-party OAuth use. A 401/403 is
-reported explicitly and is never presented as successful access via cached data.
+nor does it resolve provider restrictions on third-party OAuth use. A 403, a 401
+with environment credentials, a 401 that persists after the ChatGPT retry, and any
+Anthropic 401 are reported explicitly and are never presented as successful access
+via cached data.
 
 Official references:
 
