@@ -117,14 +117,15 @@ import ZenCODECore
 /// running, with a line running) and shows itself disabled meanwhile; the
 /// refusal itself, and its message, are unchanged.
 ///
-/// Live voice (`/voice`, ``ZenAppRuntime/voiceState``) is the app's, one for
-/// every session, and follows the active one
+/// Voice (`/voice` and `/live`, ``ZenAppRuntime/voiceState``) is the app's, one
+/// for every session, and follows the active one
 /// (``ZenAppRuntime/activeVoiceWindowID``); the window is its host there
 /// (``ZenWindowVoiceHost``). While it is the active one and its model is a
 /// live voice model, the provider hears the microphone and speaks its
 /// answers. On a model that is not live, `/voice on` reads aloud the new
 /// answers of the tab the window shows: the conversation's, or those of the
-/// sub-agent whose tab is selected (``ZenSubAgentTranscriptModel``). Esc
+/// sub-agent whose tab is selected (``ZenSubAgentTranscriptModel``), and
+/// `/live` opens a call with GPT-Live about the session, which stays on it. Esc
 /// (``handleEscape()``) stops the spoken answer and leaves the draft alone.
 ///
 /// Stop (``stop()``) during a turn asks first (``stopQuestion``), and what to
@@ -437,6 +438,12 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored var isOfferingTaskGraphs = false
     /// The lines that run, and who opened the requests that wait.
     @ObservationIgnored var lines = ZenRunningLines()
+    /// The requests by voice that wait and whose turn takes no staged
+    /// attachment: some were added after them.
+    @ObservationIgnored var requestsWithoutAttachments: Set<UUID> = []
+    /// `/exit` was answered with a close, which may still close the sessions
+    /// this one opened before ``closeRequested``.
+    @ObservationIgnored var isLeaving = false
     /// The stop asked during a turn while it is being decided or its question
     /// is on screen; `nil` otherwise. Another stop waits for it.
     @ObservationIgnored var stopRequest: ZenStopRequest?

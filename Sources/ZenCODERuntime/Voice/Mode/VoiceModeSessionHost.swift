@@ -46,6 +46,28 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
 
     // MARK: Live voice
 
+    /// The chat session this host shows now: a live call (`/live`) is about it,
+    /// and moves to another one when it changes (see
+    /// ``VoiceModeSession/followSessionModel(sessionChanged:)``). It also answers
+    /// the three requirements below for a host that does not implement them.
+    /// `nil`, the default, when there is none: `/live` then cannot start.
+    func voiceModeChatSession() async -> ChatSessionController?
+    /// Puts what the user asked for in a live call in the queue of the prompts of
+    /// ``voiceModeChatSession()``, and returns at once with what became of it:
+    /// it starts now, it waits, or it is refused, for a reason in one or more
+    /// whole sentences for the user.
+    ///
+    /// The session calls it when no turn can take the request while it runs (see
+    /// ``ChatSessionController/submitSpokenRequest(_:enqueue:)``), and also right
+    /// before a turn ends, from inside it and even once the call is over, for
+    /// what the turn did not read. So it never waits for the turn that is
+    /// running, and the request waits behind it.
+    ///
+    /// The text of the request is the prompt of its turn and what the chat shows.
+    /// It was heard, not typed: it never runs as a command, and mentions nobody.
+    /// The turn carries the request in ``ChatTurnRequest/spokenRequest``, which
+    /// is what connects its answer with the call. The default refuses.
+    func voiceModeSubmit(_ request: ChatSpokenRequest) async -> SessionToolSubmission
     /// Whether the model of this host's session runs on a live voice provider:
     /// `/voice on` then starts a live voice controller on the link the host
     /// attaches, and ``VoiceModeSession/followSessionModel()`` keeps live
@@ -77,24 +99,44 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
 }
 
 extension VoiceModeSessionHost {
-    /// A channel without live voice: no model is a live one.
-    public func voiceModeUsesRealtimeModel() async -> Bool { false }
+    /// A channel without a chat session to offer.
+    public func voiceModeChatSession() async -> ChatSessionController? { nil }
 
-    /// A channel without live voice attaches no link.
-    public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? { nil }
+    /// A channel that takes no requests by voice.
+    public func voiceModeSubmit(_: ChatSpokenRequest) async -> SessionToolSubmission {
+        .refused("This chat takes no requests by voice. The user has to write them in it.")
+    }
 
-    /// A channel that cannot name its model: live voice that was switched off
+    /// The model of ``voiceModeChatSession()``. Without one the channel has no
+    /// live voice: no model is a live one.
+    public func voiceModeUsesRealtimeModel() async -> Bool {
+        await voiceModeChatSession()?.usesRealtimeVoiceModel() ?? false
+    }
+
+    /// The live voice of ``voiceModeChatSession()``. Without one the channel has
+    /// no live voice and attaches no link.
+    public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        try await voiceModeChatSession()?.attachRealtimeVoice()
+    }
+
+    /// The model of ``voiceModeChatSession()``, as a status bar names it. Without
+    /// one the channel cannot name its model: live voice that was switched off
     /// stays off until `/voice on`.
-    public func voiceModeModelIdentifier() async -> String? { nil }
+    public func voiceModeModelIdentifier() async -> String? {
+        await voiceModeChatSession()?.statusModel().modelID
+    }
 }
 
 /// What a ``VoiceModeSession`` is doing, for a status bar and for `Esc`.
 public struct VoiceModeSessionState: Sendable, Equatable {
-    /// A controller runs: `/voice on` started it and it neither stopped nor
-    /// failed.
+    /// A controller runs: `/voice on` or `/live on` started it and it neither
+    /// stopped nor failed.
     public var isOn: Bool
     /// Reads assistant messages only; no microphone is open.
     public internal(set) var isTextToSpeech = false
+    /// A call with GPT-Live about the chat session, which `/live` started: the
+    /// model of the session is not the one that listens and speaks.
+    public internal(set) var isLiveCall = false
     /// Live voice is on but neither listens nor plays answers.
     public var isPaused: Bool
     /// A spoken answer is playing, as the controller reported it through

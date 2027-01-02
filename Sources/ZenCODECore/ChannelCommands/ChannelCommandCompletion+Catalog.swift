@@ -184,6 +184,12 @@ extension ChannelCommandCompletion {
             argument("pause", "close the microphone and stop the spoken answer"),
             argument("resume", "listen again")
         ],
+        "/live": [
+            argument("on", "start the conversation with GPT-Live"),
+            argument("off", "end the conversation"),
+            argument("pause", "close the microphone and stop the spoken answer"),
+            argument("resume", "go on with the conversation")
+        ],
         "/skills": [
             argument("all", "select all installed skills"),
             argument("none", "clear the skill selection"),

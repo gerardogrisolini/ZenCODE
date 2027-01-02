@@ -82,6 +82,7 @@ final class TerminalInteractivePanelLoop {
             // event racing the teardown is dropped instead of buffered forever.
             generationTask?.cancel()
             sharedChatObservation.task.cancel()
+            chat.voiceModeHost.loop = nil
             eventQueue.finish()
             chat.loopEventQueue = nil
             chat.sharedChatUnreadCountReader = nil
@@ -127,6 +128,8 @@ final class TerminalInteractivePanelLoop {
             throw TerminalChatError.interactivePromptUnavailable
         }
 
+        // A `/live` call queues here what the user asks for by voice.
+        chat.voiceModeHost.loop = self
         // The model the loop starts on decides whether live voice runs (see
         // `VoiceModeSession/followSessionModel()`). `voiceEventQueue` is set at
         // the top of this loop, so `followVoiceModel()` reaches the session,
@@ -138,6 +141,8 @@ final class TerminalInteractivePanelLoop {
             guard await handle(event) else { break }
             await startSessionNoticeTurnIfIdle()
         }
+        // From here on a request by voice is refused: nothing would run it.
+        chat.voiceModeHost.loop = nil
         // Nothing takes a prompt of another session any more. One that asked for
         // this end keeps the link until the chat has ended: it learns from the
         // close that this `zen` is done.
@@ -149,6 +154,7 @@ final class TerminalInteractivePanelLoop {
         // queue finishing): an open `/subagent` or
         // `/artifacts` panel gives the terminal back before the teardown below.
         await chat.closeDetailPanel(reason: .sessionEnded)
+        await dropQueuedPrompts()
 
         // Teardown paths that bypass `finishPromptResult` (end-of-input during
         // generation, cancellation). Finish the queue BEFORE joining the
@@ -346,6 +352,10 @@ final class TerminalInteractivePanelLoop {
             // Whoever started the turn, a linked session may answer what it asks.
             let result = await ChatRequestOrigin.$allowsSessionTools.withValue(true) {
                 await chat.generationResult(for: attempt)
+            }
+            // Here also when the loop ends before it takes the completion.
+            if let request = attempt.origin.spokenRequest {
+                await chat.chatSession.spokenRequestLineDidEnd(request)
             }
             // Delivery runs in one detached task so cancelling this generation
             // cannot turn a full queue into a lost completion that leaves the

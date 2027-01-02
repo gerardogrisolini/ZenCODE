@@ -264,6 +264,16 @@ public enum ChatSessionNotice: Sendable, Equatable {
     /// The plans of a sequence were saved to the project's library together,
     /// in sequence order (`saveReusablePlan`).
     case planSequenceSaved(planIDs: [String])
+    /// A revision of the plan replaced copies the library already held
+    /// (`saveReusablePlan`). `removedPlanIDs` are the copies it removed
+    /// because the revision dropped their plans.
+    case savedPlansUpdated(planIDs: [String], removedPlanIDs: [String])
+    /// The replies after the saved version are not a complete plan, so their
+    /// changes are not in the saved copy (`saveReusablePlan`).
+    case planSaveIgnoredLaterReplies
+    /// `/plan save` saved another plan while the approved one was not
+    /// completed, which stays the active plan (`saveReusablePlan`).
+    case runningPlanKeptActive
     /// `/plan load` while a plan is active (`loadReusablePlan`). Failure channel.
     case activePlanAlreadyExists
     /// The project's library holds no plan, for `/plan load` and

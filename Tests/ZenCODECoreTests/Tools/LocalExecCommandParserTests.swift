@@ -37,16 +37,12 @@ struct LocalExecCommandParserTests {
         ("cat 2>&1 <<EOF\nToday is $(date), it's `whoami`\nEOF", ["cat", "date", "whoami"]),
         ("cat <<-'END'\n\tindented $(rm x)\n\tEND\nls", ["cat", "ls"]),
         ("for f in *.swift; do echo \"$f\"; wc -l \"$f\"; done", ["wc"]),
-        ("for ((i=0;i<3;i++)); do sleep $i; done", ["sleep"]),
         ("while IFS= read -r line; do grep -c \"$line\" big; done < <(sort a)", ["read", "grep", "sort"]),
-        ("n=0; while [ $n -lt 5 ]; do n=$((n+1)); touch \"f$n\"; done", ["touch"]),
-        ("i=0; while (( i < 3 )); do ((i++)); done; ls", ["ls"]),
         ("case $(uname) in Darwin) brew install jq ;; Linux|FreeBSD) apt-get install jq ;; esac",
          ["uname", "brew", "apt-get"]),
         ("case \"$x\" in\n  a|b)\n    ls\n    ;;\n  [0-9]*) cat f ;;\nesac", ["ls", "cat"]),
         ("if [[ $x =~ ^(foo|bar)$ ]]; then grep x y; elif test -f z; then rm z; fi", ["grep", "rm"]),
         ("[[ \"$f\" =~ \\.swift$|\\.md$ ]] && ls", ["ls"]),
-        ("echo \"$(( $(wc -l < a.txt) + 1 ))\"", ["wc"]),
         ("find . -type f -exec sh -c 'echo \"$1\"' _ {} \\;", ["find"]),
         ("find . -name '*.o' | xargs -I{} rm {}", ["find", "xargs"]),
         ("diff <(git show HEAD:a) a | head", ["diff", "git", "head"]),
@@ -413,6 +409,31 @@ struct LocalExecCommandParserTests {
                 #expect(!isAllowed(command), "\(command)")
             }
         }
+    }
+
+    /// An executable grant does not cover arithmetic on an unknown value.
+    @Test
+    func dynamicArithmeticRequiresTheExactCommand() {
+        let approved = Self.manifest(["cat", "ls", "sleep", "touch", "wc"])
+        #expect(LocalExecPermissionPolicy.isCovered(Self.request("ls $((2 * (3 + 1)))"), by: [approved]))
+
+        let dynamic = "n=$(cat f); ls $((n + 1))"
+        for command in [
+            dynamic,
+            "echo \"$(( $(wc -l < a.txt) + 1 ))\"",
+            // Even a counter is a variable: the parser does not run the loop.
+            "for ((i=0;i<3;i++)); do sleep $i; done",
+            "i=0; while (( i < 3 )); do ((i++)); done; ls",
+            "n=0; while [ $n -lt 5 ]; do n=$((n+1)); touch \"f$n\"; done",
+            "a[$n]=1; ls", "ls \"${a[@]:$n}\"", "[[ $n -eq 1 ]] && ls", "[ \"$x\" \"$operator\" 1 ] && ls"
+        ] {
+            #expect(LocalExecPermissionPolicy.isCovered(Self.request(command), by: [approved]) == false, "\(command)")
+        }
+
+        let saved = LocalExecPermissionPolicy.adding(Self.request(dynamic), to: approved)
+        #expect(saved.localExecAllowedCommands == approved.localExecAllowedCommands)
+        #expect(LocalExecPermissionPolicy.isCovered(Self.request(dynamic), by: [saved]))
+        #expect(LocalExecPermissionPolicy.isCovered(Self.request(dynamic + "; ls"), by: [saved]) == false)
     }
 
     /// The shell writes the file of a redirection, so the approval of an

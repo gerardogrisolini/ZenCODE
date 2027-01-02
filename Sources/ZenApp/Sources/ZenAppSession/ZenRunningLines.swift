@@ -12,12 +12,28 @@ import Foundation
 import ZenCODECore
 
 /// Who sent a line.
-enum ZenLineOrigin: Sendable {
+enum ZenLineOrigin: Hashable, Sendable {
     case user
     /// The session that guides this one (``ZenWindowSession/guidedBy``).
     case guide
     /// The app itself, such as the startup offer of the open tasks.
     case app
+    /// The user, by voice in a live call: the line is the text of the request,
+    /// which was heard and not typed, so it never runs as a command.
+    case live(ChatSpokenRequest)
+
+    /// The request of a line that was said in a live call; `nil` otherwise.
+    var spokenRequest: ChatSpokenRequest? {
+        if case let .live(request) = self { request } else { nil }
+    }
+
+    /// The user sent the line, typed or by voice.
+    var isOfUser: Bool {
+        switch self {
+        case .user, .live: true
+        case .guide, .app: false
+        }
+    }
 }
 
 /// The lines a session runs now, and the origin of each request that waits.
@@ -65,7 +81,7 @@ struct ZenRunningLines {
         // A command asks one thing at a time: one that waits asked no other.
         let waiting = Set(sources.values.compactMap(\.lineID))
         let commands = (runsTurn ? beside : beside + [exclusive].compactMap(\.self)).filter { !waiting.contains($0.id) }
-        let origins = Set(commands.map(\.origin) + (runsTurn ? [.guide] : []))
+        let origins = Set(commands.map { $0.origin.isOfUser ? .user : $0.origin } + (runsTurn ? [.guide] : []))
         // In doubt it is the user's.
         let origin = origins.count == 1 ? origins.first : origins.contains(.user) ? .user : .app
         return Source(origin: origin ?? .app, lineID: runsTurn || commands.count != 1 ? nil : commands[0].id)

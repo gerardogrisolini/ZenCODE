@@ -1028,6 +1028,16 @@ await runner.detachSharedChatObservation(observation)
   `failureMessage(description:)` are the replies to a mention without text, to
   one addressed to an agent that left the room, and to one the room did not
   take; they have no line ending, and each channel adds its own.
+- `deliverSharedChatMessage(_:instruction:to:rootSessionID:messageID:)` with an
+  `instruction` publishes a message for the running turn of the coordinator
+  alone, which reads both with the result of its next tool. No turn starts for
+  it, and it works for `.coordinator` only. When the turn ends, take it back
+  with `takeBackSharedChatMessage(id:rootSessionID:)`, which returns `false`
+  when the turn read it. `submitSpokenRequest(_:enqueue:)` does both for a
+  request by voice (see [Live calls](#live-calls)). A runtime or a backend of
+  your own delivers no such message unless it implements it (on
+  `AgentRuntimeBackend`: `sendSharedChatTurnMessage` and
+  `takeBackSharedChatTurnMessage`), so a request by voice waits in the queue.
 
 ## Observing the Host
 
@@ -1217,7 +1227,8 @@ What happens at the handover:
 `VoiceModeSession` (in `Voice/Mode`) is the terminal's live voice for an app
 (see [Docs/voice.md](voice.md#live-voice)): the `/voice` command with the
 terminal's texts, and live voice itself, where the provider of a live voice
-model hears the microphone and speaks its answers. It is `@ChatSessionActor`,
+model hears the microphone and speaks its answers. It coordinates `/live` too,
+on the same microphone (see [Live calls](#live-calls)). It is `@ChatSessionActor`,
 like the host, and its initializers are `nonisolated`. `VoiceModeSession()` runs
 this platform's live voice controller, created at each `/voice on`;
 `init(makeRealtimeController:)` takes a factory instead, so a host can run a
@@ -1258,22 +1269,28 @@ run on the chat actor and return quickly: the texts (`Voice: off.` and the
 others, each ending with a newline), shown with
 `voiceModeShowSystemMessage(_:)` for a notice and
 `voiceModeShowFailureMessage(_:)` for a failure; the lifecycle,
-`voiceModeDidStart()` and `voiceModeDidStop()`; and the
-three live voice requirements (see [Live voice](#live-voice)). Its one
+`voiceModeDidStart()` and `voiceModeDidStop()`; and the chat session the window
+shows, `voiceModeChatSession()`, with the three live voice requirements that
+come from it (see [Live voice](#live-voice)), and `voiceModeSubmit(_:)` for
+what is asked for in a live call (see [Live calls](#live-calls)). Its one
 `nonisolated` requirement, `voiceModeDeliverSpeakingChanged(_:)`, is called from
 the controller's context, also while the window awaits the session: it puts the
 start or the end of a spoken answer into the window's serialized context
 without waiting for room there. From there, one at a time and in order, the
 window hands it back with `speakingChanged(_:)`.
 
-`handleCommand(_:)` runs a whole `/voice …` line; `resume()` resumes a paused
+`handleCommand(_:)` runs a whole `/voice …` or `/live …` line, which
+`VoiceModeCommand(line:)` parses into its mode and action (`nil` for any other
+line); `resume()` resumes a paused
 live voice as `/voice resume` does, e.g. from a button, also after live voice
-paused itself for inactivity (see below); `stop()` stops it; `interruptPlayback()`
+paused itself for inactivity (see below), and a paused call as `/live resume`
+does; `stop()` stops either; `interruptPlayback()`
 is for `Esc`. `state` (`VoiceModeSessionState`: `isOn`, `isPaused`, `isSpeaking`,
-and `isStarting` while live voice is on but does not hear the microphone yet)
+`isStarting` while live voice is on but does not hear the microphone yet,
+`isTextToSpeech`, and `isLiveCall` while what is on is a `/live` call)
 is what a status bar shows and what `Esc` stops; `stateUpdates()` returns a
 stream that starts with it and keeps only the newest change not yet delivered.
-Nothing of live voice is persisted.
+Nothing of it is persisted.
 
 ### Live voice
 
@@ -1285,19 +1302,21 @@ Call `await session.readAnswerAloud(text)` once for each completed assistant
 block from the active host, intermediate or final. Avoid replaying an aggregate
 response after streaming. The call does nothing while off, paused or in live mode.
 `VoiceModeSession.liveModelRequiredMessage` remains available to hosts that
-restrict the command to live models. The window tells the
-session about its model with three requirements of `VoiceModeSessionHost`, each
-with a default for a window without live voice, and the window's
-`ChatSessionController` answers them:
+restrict the command to live models. A window answers
+`voiceModeChatSession()` with its `ChatSessionController`, `nil` by default, and
+the session takes what it needs about the model from it, through three
+requirements of `VoiceModeSessionHost` that a window may also implement itself:
 
-- `voiceModeUsesRealtimeModel()`, `false` by default: whether the model of the
-  window's session is live (`ChatSessionController.usesRealtimeVoiceModel()`);
-- `voiceModeAttachRealtimeVoice()`, `nil` by default: attaches the live voice
-  link of the window's session, which the voice session owns from then on
-  (`ChatSessionController.attachRealtimeVoice()`);
-- `voiceModeModelIdentifier()`, `nil` by default: names the window's model
-  (`statusModel().modelID`), so that the session tells that the model changed.
-  A window that cannot name its model never ends an opt-out (see below).
+- `voiceModeUsesRealtimeModel()`: whether the model of the window's session is
+  live (`ChatSessionController.usesRealtimeVoiceModel()`), `false` without a
+  session;
+- `voiceModeAttachRealtimeVoice()`: attaches the live voice link of the
+  window's session, which the voice session owns from then on
+  (`ChatSessionController.attachRealtimeVoice()`), `nil` without a session;
+- `voiceModeModelIdentifier()`: names the window's model
+  (`statusModel().modelID`), so that the session tells that the model changed,
+  `nil` without a session. A window that cannot name its model never ends an
+  opt-out (see below).
 
 `followSessionModel(sessionChanged:)` makes live voice follow the model of the
 host: a live model starts live voice, a model that is no longer live stops it,
@@ -1321,16 +1340,8 @@ stays attached, so the tools of the live model and the agents they started are
 not interrupted. `resume()` or `/voice resume` listens again.
 
 ```swift
-func voiceModeUsesRealtimeModel() async -> Bool {
-    await controller.usesRealtimeVoiceModel()
-}
-
-func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
-    try await controller.attachRealtimeVoice()
-}
-
-func voiceModeModelIdentifier() async -> String? {
-    controller.statusModel().modelID
+func voiceModeChatSession() async -> ChatSessionController? {
+    controller
 }
 ```
 
@@ -1349,6 +1360,88 @@ default returns `nil`: `authorizeTool` asks the consent of the channel for the
 link's tool calls, and `onToolWillExecute` is awaited with each voice tool call
 before it runs, like the hook of a typed turn. The `ChatSessionController` presents
 the turns of the link as chat turns, as [the presenter](#presenter) describes.
+
+### Live calls
+
+`/live` is a call with GPT-Live about the session of `voiceModeChatSession()`
+(see [Docs/live.md](live.md)). A host that runs its lines with `handleCommand(_:)`
+and answers that requirement has it; without a session `/live` says that it needs
+one. It also needs the installed and enabled feature that offers the call, as in
+the terminal. The session starts a call on command only.
+`followSessionModel(sessionChanged:)` moves it when `voiceModeChatSession()` is
+another controller, and ends it when a live model is selected.
+`setHost(_:followingSessionModel:)` stops it like any controller: to keep a call
+on its session while another window is active, leave the host where it is, as the
+macOS app does.
+
+To offer the command, add `VoiceModeSession.liveCommandDescriptor` to the
+`commandRegistry`, and give it the facts of
+`ChatSessionController.accountCommandFacts()`: it is seen with
+`.chatGPTSubscription`, and `.subscriptionAccounts` comes with the same call.
+Read them when the model, agent, or session changes, not at every key.
+
+A call shows the screen its session shares, which the controller reads from its
+runtime with `ChatSessionManagementRuntime.sharedScreen(sessionID:)`. A runtime
+of your own returns its latest image there (`LiveCallScreen`); the default
+returns `nil`, and the call sees no screen.
+
+#### Requests by voice
+
+What the user asks for in a call is a `ChatSpokenRequest`: its `text`, and a
+`turnInstruction` that the chat does not show. The voice session gives it to
+`controller.submitSpokenRequest(_:enqueue:)`, which hands it to the turn that
+runs or, when none can take it, calls `voiceModeSubmit(_:)` of your host. The
+default refuses, so implement it to take requests. It must:
+
+- put the request in the queue of the prompts of `voiceModeChatSession()` and
+  return at once: `.started`, `.queued(position:)`, or `.refused` with one or
+  more whole sentences for the user;
+- never wait for the turn that runs. It is also called from inside that turn,
+  right before it ends, and once the call is over.
+
+The line of a request is not a typed one. Never run it as a command or read it
+for `@mentions`; offer it to `pendingReplyAction(for:)`, and pass the request in
+`ChatTurnRequest(spokenRequest:)`. Then tell the controller what happened:
+
+- before you start a request that waited, ask `spokenRequestRefusal()`: no
+  request starts a turn while `/plan approve` waits for its goal;
+- when you do not run a queued request, for that reason or another, such as the
+  user removing it, call `spokenRequestWasRefused(_:reason:)`. Show the refusal
+  in the chat, unless the user made it;
+- when its line ran, however it ended, call `spokenRequestLineDidEnd(_:)`, so
+  that the call does not wait for ever for a turn that never started.
+
+`ChatSessionObserver.spokenRequestWasNotRead(_:outcome:)` tells an observer of a
+request that a turn did not read, or that no turn starts for.
+
+```swift
+@ChatSessionActor
+extension AppWindow {
+    /// `lines` is a `ChatPromptQueue<ChatSpokenRequest?>`, `nil` for a typed
+    /// line. `runNextLineIfIdle()` starts a task and does not wait for it.
+    func voiceModeSubmit(_ request: ChatSpokenRequest) async -> SessionToolSubmission {
+        let startsNow = !isRunningLine && lines.isEmpty
+        guard lines.enqueue(ChatQueuedPrompt(text: request.text, origin: request)) else {
+            return .refused("The prompt queue is full, so nothing was done about this request.")
+        }
+        let position = lines.count
+        runNextLineIfIdle()
+        return startsNow ? .started : .queued(position: position)
+    }
+
+    /// Runs a request that was taken from the queue.
+    func run(_ request: ChatSpokenRequest) async {
+        if let reason = controller.spokenRequestRefusal() {
+            await showFailure("a request by voice was not done: \(reason)")
+            await controller.spokenRequestWasRefused(request, reason: reason)
+            return
+        }
+        // Steps 3 to 6 of "Running a Line", with `spokenRequest: request`.
+        await runPrompt(request.text, spokenRequest: request)
+        await controller.spokenRequestLineDidEnd(request)
+    }
+}
+```
 
 ## Session Tools
 
@@ -1602,9 +1695,9 @@ switch.
   never asked, and `ChatToolConsentAuthorizer` refuses every request with a
   diagnostic, unless an earlier approval covers it: a request exists only
   because a tool call needs consent, whatever its name.
-- **Channel commands.** `/voice`, the optional features (`/feature`), and `/cron`
-  are channel commands, outside the Chat API; an app
-  runs `/voice` lines through its own `VoiceModeSession` (see
+- **Channel commands.** `/voice`, `/live`, the optional features (`/feature`),
+  and `/cron` are channel commands, outside the Chat API; an app
+  runs `/voice` and `/live` lines through its own `VoiceModeSession` (see
   [Voice Mode](#voice-mode)), and `/feature` and `/cron` lines through the
   `ChannelFeatureCommand` and `ChannelCronCommand` runners of `ZenCODECore`,
   as the macOS app does (see [architecture.md](architecture.md)). With the
@@ -1757,7 +1850,8 @@ it comprises:
   `ChatSessionRecreationReason`, and `ChatSelectionCommand`,
   `ChatToolConsentAuthorizer`, `ChatConsentCommandLine`, `ChatConsentText`,
   `ChatSessionRuntime`, and `ChatSessionManagementRuntime`; the turn
-  (`ChatTurnRequest`, `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`); the notices
+  (`ChatTurnRequest`, `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`), with
+  `ChatSpokenRequest` and `ChatSpokenRequestOutcome` for what is asked for by voice; the notices
   (`ChatSessionNotice` with its payloads, and `ChatSessionNoticeText`); the
   outcomes (`ChatCommandOutcome`, `ChatSelectionOutcome`,
   `ChatSessionOperationOutcome`, and the others); the overviews
@@ -1786,11 +1880,12 @@ it comprises:
   `removeGuidedRequests(of:in:)`, `removeGuidedRequests(in:)`,
   `setNoticeSource(_:in:)`, and `noticesAreReady(in:)`, with
   `SessionToolNoticeSource`;
-- live voice, in `Voice/Mode`: `VoiceModeSession` with
-  `VoiceModeSessionHost` and `VoiceModeSessionState`, and the controller
-  contract its factory uses (`VoiceModeController`, `VoiceModeCallbacks`, and
-  `VoiceModeControllerCreation`), with the live voice requirements of the host
-  (see [Live voice](#live-voice)).
+- live voice and live calls, in `Voice/Mode`: `VoiceModeSession` with
+  `VoiceModeSessionHost` and `VoiceModeSessionState`, `VoiceModeCommand`, and the
+  controller contract its factory uses (`VoiceModeController`,
+  `VoiceModeCallbacks`, and `VoiceModeControllerCreation`), with the live voice
+  requirements of the host (see [Live voice](#live-voice) and
+  [Live calls](#live-calls)).
 
 The rules:
 

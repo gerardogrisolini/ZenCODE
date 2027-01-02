@@ -169,6 +169,30 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
         )
     }
 
+    /// The same message as a file may hold it: without what was said in a live
+    /// call (``AgentSpokenContext``).
+    var withoutSpokenContext: AgentRuntimeMessage {
+        guard let turnAddition else {
+            return self
+        }
+        return AgentRuntimeMessage(
+            role: role,
+            content: content,
+            reasoningContent: reasoningContent,
+            reasoningItemsJSON: reasoningItemsJSON,
+            thinkingBlocksJSON: thinkingBlocksJSON,
+            anthropicContentBlocksJSON: anthropicContentBlocksJSON,
+            providerResponseID: providerResponseID,
+            attachments: attachments,
+            toolCalls: toolCalls,
+            toolCallID: toolCallID,
+            toolName: toolName,
+            toolResultIsError: toolResultIsError,
+            turnAddition: AgentSpokenContext.removed(from: turnAddition),
+            subscriptionAccountID: subscriptionAccountID
+        )
+    }
+
     /// The same message with its replay metadata (`providerResponseID`,
     /// `reasoningItemsJSON`) attributed to the subscription account
     /// `accountID`, or dropped when `keepsReplay` is `false`.

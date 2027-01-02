@@ -428,7 +428,7 @@ final class ChromeBrowserManager: Sendable {
         process.arguments = arguments
         discardProcessOutput(process)
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             throw ChromeBrowserError.spawnFailed(error.localizedDescription)
         }

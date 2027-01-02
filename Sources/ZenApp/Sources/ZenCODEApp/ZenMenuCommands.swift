@@ -32,17 +32,17 @@ import ZenCODECore
 /// terminal's Ctrl+G, also while a turn generates. As a menu key equivalent,
 /// ⌃G reaches it before the focused composer's text view, like ⌃Y.
 ///
-/// Voice Mode is checked while the app's voice mode is on
-/// (``ZenWindowSession/voiceState``, one for every session) and runs
+/// Voice Mode is checked while `/voice` is on, not a `/live` call
+/// (``ZenWindowSession/voiceState``, one for every session), and runs
 /// `/voice on` or `/voice off`; Pause Voice / Resume Voice, titled after
-/// what a click does and enabled only while voice mode is on, runs
-/// `/voice pause` or `/voice resume`. Like the items below them they run
-/// the command in the key window, with its conversation selected first
-/// (``ZenWindowSession/run(_:)``), and have no shortcut. Tasks, below, runs no
-/// command: it shows or hides the tasks sidebar of the key window
-/// (``ZenWindowSession/toggleTasksSidebar()``). Both voice items are enabled
-/// in every session: `/voice off`, `pause`, and `resume` also act on live
-/// voice that stays on another one (``ZenWindowSession/hasLiveVoice``).
+/// what a click does and enabled only while one of the two is on, runs
+/// `pause` or `resume` of that one: `/voice` or `/live`. Like the items below
+/// them they run the command in the key window, with its conversation
+/// selected first (``ZenWindowSession/run(_:)``), and have no shortcut. Tasks,
+/// below, runs no command: it shows or hides the tasks sidebar of the key
+/// window (``ZenWindowSession/toggleTasksSidebar()``). Both voice items are
+/// enabled in every session: `off`, `pause`, and `resume` also act on voice
+/// that stays on another one (``ZenWindowSession/hasLiveVoice``).
 ///
 /// The File menu has no New Window item: the app has one window, which works
 /// on several projects, added by its Add Project button
@@ -131,7 +131,9 @@ struct ZenMenuCommands: Commands {
             Divider()
 
             Toggle("Voice Mode", isOn: Binding(
-                get: { session?.voiceState.isOn == true },
+                // A `/live` call is not voice mode: checking it then runs
+                // `/voice on`, which ends the call.
+                get: { session.map { $0.voiceState.isOn && !$0.voiceState.isLiveCall } == true },
                 set: { isOn in
                     session?.run(isOn ? ZenSessionCommand.voiceOn : ZenSessionCommand.voiceOff)
                 }
@@ -140,8 +142,12 @@ struct ZenMenuCommands: Commands {
 
             Button(session?.voiceState.isPaused == true ? "Resume Voice" : "Pause Voice") {
                 guard let session else { return }
+                let voice = session.voiceState
+                // Of what is on: `/voice` or a `/live` call.
                 session.run(
-                    session.voiceState.isPaused ? ZenSessionCommand.voiceResume : ZenSessionCommand.voicePause
+                    voice.isPaused
+                        ? (voice.isLiveCall ? ZenSessionCommand.liveResume : ZenSessionCommand.voiceResume)
+                        : (voice.isLiveCall ? ZenSessionCommand.livePause : ZenSessionCommand.voicePause)
                 )
             }
             .disabled(session?.voiceState.isOn != true)

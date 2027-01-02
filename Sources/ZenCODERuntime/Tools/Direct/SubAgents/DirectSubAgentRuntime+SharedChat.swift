@@ -21,7 +21,7 @@ extension DirectSubAgentRuntime {
         // Do not trim a model-provided String before the shared-chat actor has
         // applied its scalar/UTF-8 bound. `nilIfBlank` materialises a trimmed
         // copy and a single combining grapheme can be arbitrarily large.
-        guard let text = Self.firstString(["message", "prompt", "input"], in: arguments) else {
+        guard let text = Self.firstString(Self.sharedChatTextKeys, in: arguments) else {
             throw DirectSubAgentRuntimeError.missingArgument("message")
         }
         let roomID = AgentSharedChat.resolvedRoomID(
@@ -294,6 +294,43 @@ extension DirectSubAgentRuntime {
         // poll, so an @coordinator message appears sent but starts no turn.
         sharedChatMessageAvailableHandler?(roomID)
         return delivery
+    }
+
+    /// Hands `text` to the running turn of the coordinator alone, as the operator
+    /// (see ``AgentSharedChat/TurnMessage``).
+    func sendSharedChatTurnMessage(
+        text: String,
+        instruction: String,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        let roomID = AgentSharedChat.resolvedRoomID(
+            sharedChatRootSessionID: sharedChatRootSessionID,
+            sessionID: rootSessionID
+        )
+        _ = try await sharedChat.registerCoordinator(roomID: roomID)
+        let delivery = try await sharedChat.sendToTurnFromOperator(
+            roomID: roomID,
+            text: text,
+            instruction: instruction,
+            messageID: messageID
+        )
+        // The surfaces that observe the room show it at once.
+        sharedChatMessageAvailableHandler?(roomID)
+        return delivery
+    }
+
+    /// Takes back a message of
+    /// ``sendSharedChatTurnMessage(text:instruction:rootSessionID:messageID:)``;
+    /// `false` when a turn read it.
+    func takeBackSharedChatTurnMessage(id: UUID, rootSessionID: String) async -> Bool {
+        await sharedChat.takeBackTurnMessage(
+            id: id,
+            roomID: AgentSharedChat.resolvedRoomID(
+                sharedChatRootSessionID: sharedChatRootSessionID,
+                sessionID: rootSessionID
+            )
+        )
     }
 
     public func updateSharedChatMessageAvailableHandler(

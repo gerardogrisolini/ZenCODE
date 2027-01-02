@@ -91,7 +91,7 @@ final class TerminalSessionLink {
         news?.startupDidEnd()
         while !waitingPrompts.isEmpty {
             // As many as the queue holds, which is empty: none is refused.
-            _ = await loop.enqueueFromLink(waitingPrompts.removeFirst())
+            _ = await loop.enqueue(waitingPrompts.removeFirst(), origin: .link)
         }
         self.loop = loop
         if isExitRequested {
@@ -236,7 +236,7 @@ final class TerminalSessionLink {
         let line = try SessionToolPrompt.line(for: arguments.requiredText("text"), acceptsExit: true)
         let submission = Self.isDrivenFromTelegram(chat)
             ? .refused(Self.dormantRefusalText)
-            : await loop.enqueueFromLink(line)
+            : await loop.enqueue(line, origin: .link)
         return try SessionToolReply.submitted(
             line,
             to: id,

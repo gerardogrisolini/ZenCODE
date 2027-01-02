@@ -27,7 +27,7 @@ public enum FeatureProcessCapture {
         process.standardOutput = outputPipe
         process.standardError = FileHandle.nullDevice
         process.standardInput = inputPipe
-        guard (try? process.run()) != nil else { return nil }
+        guard (try? FeatureProcessLauncher.run(process)) != nil else { return nil }
         if let stdin {
             try? inputPipe.fileHandleForWriting.write(contentsOf: Data(stdin.utf8))
         }

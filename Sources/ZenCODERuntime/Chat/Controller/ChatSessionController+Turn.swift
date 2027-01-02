@@ -56,11 +56,12 @@ extension ChatSessionController {
         let presenter = effectivePresenter(for: request)
         let turnSessionID = sessionID
         let token = beginTurnToken()
-        runningTurnPresenter = (token, turnSessionID, presenter)
+        let runningTurn = ChatRunningTurn(token: token, sessionID: turnSessionID, presenter: presenter)
+        self.runningTurn = runningTurn
         defer {
             endTurnToken(token)
-            if runningTurnPresenter?.token == token {
-                runningTurnPresenter = nil
+            if self.runningTurn === runningTurn {
+                self.runningTurn = nil
             }
         }
         // A voice turn still open ends first, with its transcript, artifacts
@@ -103,10 +104,16 @@ extension ChatSessionController {
         if let binding = hostBinding {
             await binding.host?.installSubAgentToolEventRoutingIfNeeded(in: binding.slotID)
         }
+        runningTurn.isPresented = true
+        if let spokenRequest = request.spokenRequest {
+            startedSpokenRequestID = spokenRequest.id
+        }
         await presenter.turnWillStart(request)
         do {
             var generationPrompt = request.prompt
             var generationAttachments = request.attachments
+            // It stays with the prompt of the first request, which the next ones resend.
+            var spokenRequest = request.spokenRequest
             var response: DirectAgentResponse
             // Sent by an earlier request of this turn; the history holds it only after the runner's snapshot.
             var activePlanProgressSentInTurn: String?
@@ -119,9 +126,10 @@ extension ChatSessionController {
                     ? activePlanProgressToSend(sentInTurn: activePlanProgressSentInTurn)
                     : nil
                 let turnInstruction = Self.turnInstruction(
-                    channelInstruction: channelInstruction,
+                    channelInstruction: Self.instruction(channelInstruction, for: spokenRequest),
                     activePlanProgress: activePlanProgress
                 )
+                spokenRequest = nil
                 response = try await runtime.sendPrompt(
                     configuration: request.sessionConfiguration,
                     prompt: generationPrompt,
@@ -167,6 +175,10 @@ extension ChatSessionController {
                 }
                 break
             }
+            await finishReadingMessages(
+                in: runningTurn,
+                wasStopped: !isCurrentTurn(token, sessionID: turnSessionID)
+            )
             if case let .plan(originalGoal) = purpose {
                 response = try await finalizePlanningTurn(
                     parentResponse: response,
@@ -188,7 +200,7 @@ extension ChatSessionController {
                 fileChanges: fileChanges,
                 artifactHistory: turnArtifactHistory,
                 artifactTurnID: artifactTurn?.id,
-                presenter: presenter,
+                runningTurn: runningTurn,
                 beforeSummary: {
                     if case let .workflow(_, graphID) = purpose,
                        isCurrentTurn(token, sessionID: turnSessionID) {
@@ -209,6 +221,11 @@ extension ChatSessionController {
                 automaticallyCompletedPlan: await turn.collector.automaticallyCompletedPlan()
             )
         } catch {
+            await finishReadingMessages(
+                in: runningTurn,
+                wasStopped: error is CancellationError || Task.isCancelled
+                    || !isCurrentTurn(token, sessionID: turnSessionID)
+            )
             if let planningCollectionID {
                 await abandonPlanBrainstorming(expectedCollectionID: planningCollectionID)
             }
@@ -232,7 +249,7 @@ extension ChatSessionController {
                 fileChanges: fileChanges,
                 artifactHistory: turnArtifactHistory,
                 artifactTurnID: artifactTurn?.id,
-                presenter: presenter
+                runningTurn: runningTurn
             )
             throw ChatTurnFailure(underlying: error, fileChangeSummary: fileChangeSummary)
         }
@@ -249,9 +266,10 @@ extension ChatSessionController {
         fileChanges: TurnFileChangeCoordinator,
         artifactHistory: SessionFileArtifactHistory,
         artifactTurnID: UUID?,
-        presenter: any ChatSessionPresenter,
+        runningTurn: ChatRunningTurn,
         beforeSummary: () async -> Void = {}
     ) async -> TurnFileChangeSummary? {
+        let presenter = runningTurn.presenter
         if retainsTranscript, isCurrentTurn(token, sessionID: turnSessionID) {
             appendTranscript(contentsOf: messages)
         }
@@ -260,6 +278,7 @@ extension ChatSessionController {
             history: artifactHistory, turnID: artifactTurnID,
             presenter: presenter
         )
+        runningTurn.isPresented = false
         await presenter.turnWillFinish()
         await beforeSummary()
         if let fileChangeSummary {

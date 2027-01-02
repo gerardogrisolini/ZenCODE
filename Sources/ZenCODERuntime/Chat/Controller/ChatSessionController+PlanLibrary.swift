@@ -13,46 +13,57 @@ import ToolCore
 extension ChatSessionController {
     // MARK: - Saved-plan library
 
-    /// `/plan save`: stores the active plan and its queued plans, or the
-    /// latest plans an agent wrote, in the project's saved-plan library in one
-    /// commit, and makes the first the active plan and the others its queue.
-    /// A plan the library already holds keeps its original save time; new
-    /// plans get increasing save times in sequence order, so `/plan load`
-    /// restores the sequence from its first unfinished plan.
+    /// `/plan save`: stores the latest complete version of the plan in the
+    /// conversation (``PlanningCommandKernel/planSaveSelection(in:activePlans:savedDrafts:createdAt:)``)
+    /// in the project's saved-plan library in one commit, removes the copies of
+    /// the plans a revision dropped, and makes the first the active plan and
+    /// the others its queue. An approved plan that is not completed stays the
+    /// active plan when another one is saved. A plan the library already holds
+    /// keeps its original save time; new plans get increasing save times in
+    /// sequence order, so `/plan load` restores the sequence from its first
+    /// unfinished plan.
     func saveReusablePlan(
         fence: ChatCommandFence?,
         source: ChatPlanningCommandPolicy.PlanSave
     ) async -> [ChatSessionNotice] {
         let savedAt = Date()
-        let candidates: [TerminalSessionPlan]
+        let library = await runtime.taskOrchestrator.savedTaskPlans(
+            workingDirectory: workingDirectory
+        )
+        // Oldest save first: of two equal copies, the one `/plan load` takes.
+        let savedDrafts = library.reversed()
+            .filter { !$0.graph.state.isTerminal }
+            .map(PlanningCommandKernel.planPreparedForReuse)
+        let planSelection: PlanningCommandKernel.PlanSaveSelection?
         let savingAgent: AgentProfile?
         switch source {
         case .terminal:
-            candidates = reusablePlanCandidates(createdAt: savedAt)
+            planSelection = reusablePlanSelection(savedDrafts: savedDrafts, createdAt: savedAt)
             savingAgent = selection.agent
         case let .acp(agent, fallbackHistory):
-            let plans: [TerminalSessionPlan]
-            if let activePlan {
-                plans = [activePlan] + queuedPlans
-            } else {
-                let snapshot = await runtime.snapshotSession(id: sessionID)
-                plans = PlanningCommandKernel.plansFromLatestAssistantMessage(
-                    in: snapshot?.history ?? fallbackHistory,
-                    createdAt: savedAt
-                )
-            }
+            let snapshot = await runtime.snapshotSession(id: sessionID)
+            let selected = PlanningCommandKernel.planSaveSelection(
+                in: snapshot?.history ?? fallbackHistory,
+                activePlans: activePlan.map { [$0] + queuedPlans } ?? [],
+                savedDrafts: savedDrafts,
+                createdAt: savedAt
+            )
             // A plan without text is not saveable, and neither is a sequence
             // that holds one.
-            candidates = plans.allSatisfy { $0.consolidatedText.nilIfBlank != nil } ? plans : []
+            planSelection = selected.flatMap { selection in
+                selection.plans.allSatisfy { $0.consolidatedText.nilIfBlank != nil }
+                    ? selection
+                    : nil
+            }
             savingAgent = agent
         }
-        guard let firstPlan = candidates.first else {
+        guard let planSelection, let firstPlan = planSelection.plans.first else {
             return [.planUnavailableForSaving]
         }
+        let candidates = planSelection.plans
 
-        let existingSavedAt = Dictionary(
-            await runtime.taskOrchestrator.savedTaskPlans(workingDirectory: workingDirectory)
-                .map { ($0.graph.id, $0.snapshot.savedAt) },
+        let existingPlans = Dictionary(
+            library.map { ($0.graph.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         let drafts = candidates.enumerated().map { index, plan in
@@ -60,7 +71,7 @@ extension ChatSessionController {
             return SavedPlanDraft(
                 savedPlan: TaskGraphSavedPlan(
                     plan: storedPlan,
-                    savedAt: existingSavedAt[plan.id]
+                    savedAt: existingPlans[plan.id]?.snapshot.savedAt
                         ?? savedAt.addingTimeInterval(Double(index) * 0.001),
                     savingAgentID: savingAgent?.id,
                     savingAgentName: savingAgent?.name
@@ -84,37 +95,93 @@ extension ChatSessionController {
             return [.operationFailed(description: error.localizedDescription)]
         }
 
+        // Only after the save: the copies of the plans the revision dropped go,
+        // except completed ones, which are history.
+        let droppedPlanIDs = planSelection.removedPlanIDs.filter {
+            existingPlans[$0]?.graph.state.isTerminal == false
+        }
+        var removedPlanIDs: [String] = []
+        var removalFailure: ChatSessionNotice?
+        if !droppedPlanIDs.isEmpty {
+            do {
+                removedPlanIDs = try await runtime.taskOrchestrator.deleteSavedTaskPlans(
+                    planIDs: droppedPlanIDs,
+                    workingDirectory: workingDirectory
+                )
+            } catch {
+                removalFailure = .operationFailed(description: error.localizedDescription)
+            }
+        }
+
         let queue = Array(candidates.dropFirst())
+        var keptRunningPlan = false
         guard commitCommandState(fence, { state in
+            if let running = state.activePlan,
+               running.isApproved,
+               !running.isCompleted,
+               !candidates.contains(where: { $0.id == running.id }) {
+                keptRunningPlan = true
+                return
+            }
             state.activePlan = firstPlan
             state.queuedPlans = queue
         }) else {
             return []
         }
-        guard candidates.count > 1 else {
-            return [.planSaved(planID: firstPlan.id)]
+
+        let replacedCopies = !removedPlanIDs.isEmpty || candidates.contains { plan in
+            existingPlans[plan.id].map {
+                $0.snapshot.plan.consolidatedText != plan.consolidatedText
+            } ?? false
         }
-        return [.planSequenceSaved(planIDs: candidates.map(\.id))]
+        var notices: [ChatSessionNotice]
+        if replacedCopies {
+            notices = [
+                .savedPlansUpdated(
+                    planIDs: candidates.map(\.id),
+                    removedPlanIDs: removedPlanIDs
+                ),
+            ]
+        } else if candidates.count > 1 {
+            notices = [.planSequenceSaved(planIDs: candidates.map(\.id))]
+        } else {
+            notices = [.planSaved(planID: firstPlan.id)]
+        }
+        if let removalFailure {
+            notices.append(removalFailure)
+        }
+        if planSelection.hasLaterReplies {
+            notices.append(.planSaveIgnoredLaterReplies)
+        }
+        if keptRunningPlan {
+            notices.append(.runningPlanKeptActive)
+        }
+        return notices
     }
 
-    /// The plans `/plan save` stores, in sequence order: the active plan and
-    /// its queued plans when the active plan has a goal and a text, otherwise
-    /// the latest plans in the transcript, then in the history.
-    func reusablePlanCandidates(createdAt: Date = Date()) -> [TerminalSessionPlan] {
+    /// What `/plan save` stores in the terminal: the latest version of the
+    /// plan in the transcript, starting from the active plan and its queued
+    /// plans when the active plan has a goal and a text, otherwise the latest
+    /// plan of the history.
+    func reusablePlanSelection(
+        savedDrafts: [TerminalSessionPlan],
+        createdAt: Date = Date()
+    ) -> PlanningCommandKernel.PlanSaveSelection? {
+        var activePlans: [TerminalSessionPlan] = []
         if let activePlan,
            activePlan.originalGoal.nilIfBlank != nil,
            activePlan.consolidatedText.nilIfBlank != nil {
-            return [activePlan] + queuedPlans
+            activePlans = [activePlan] + queuedPlans
         }
-        let transcriptPlans = PlanningCommandKernel.plansFromLatestAssistantMessage(
+        return PlanningCommandKernel.planSaveSelection(
             in: transcript,
+            activePlans: activePlans,
+            savedDrafts: savedDrafts,
             createdAt: createdAt
-        )
-        if !transcriptPlans.isEmpty {
-            return transcriptPlans
-        }
-        return PlanningCommandKernel.plansFromLatestAssistantMessage(
+        ) ?? PlanningCommandKernel.planSaveSelection(
             in: history,
+            activePlans: [],
+            savedDrafts: savedDrafts,
             createdAt: createdAt
         )
     }

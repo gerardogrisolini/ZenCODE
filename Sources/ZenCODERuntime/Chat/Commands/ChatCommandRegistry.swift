@@ -34,6 +34,10 @@ public struct ChatCommandContext: OptionSet, Sendable, Hashable {
     /// least two accounts, and the environment does not provide its credentials
     /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``).
     public static let subscriptionAccounts = ChatCommandContext(rawValue: 1 << 1)
+    /// This is a Mac with at least one ChatGPT subscription account that can be
+    /// used, whatever the session model is. Like ``subscriptionAccounts``, read
+    /// with ``ChatSessionController/accountCommandFacts()``.
+    public static let chatGPTSubscription = ChatCommandContext(rawValue: 1 << 2)
 }
 
 /// One slash command: its name, the line it shows in the command menu and in

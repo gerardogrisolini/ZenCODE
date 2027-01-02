@@ -5,9 +5,9 @@
 //  Created by Gerardo Grisolini on 30/12/26.
 //
 //  What the `sessions.*` tools do in a session of the window. In a guided one:
-//  a line of its guide, and its answer to a request, and what
-//  `sessions.status` and `sessions.read` are told. In the one that guides: its
-//  tools, and the turn that tells it what happened in the others.
+//  the answer of its guide to a request, and what `sessions.status` and
+//  `sessions.read` are told. In the one that guides: its tools, and the turn
+//  that tells it what happened in the others.
 //
 
 import Foundation
@@ -15,28 +15,6 @@ import ZenCODECore
 
 extension ZenWindowSession {
     // MARK: - Guided
-
-    /// Routes `line` as a submitted line (``ZenLineRoute``), without touching
-    /// the draft, the history, or the selected tab. A line the session would
-    /// refuse now is refused here, so no row of the transcript tells it. But a
-    /// `/exit` waits in the queue while a line runs, as a prompt does: it ends
-    /// the session after the work ahead of it, and interrupts none of it.
-    func submitFromGuide(_ line: String) -> SessionToolSubmission {
-        guard !isDrivenFromTelegram else { return .refused(Self.dormantRefusalText) }
-        let isExitToQueue = line == SessionToolPrompt.exitCommand && isLineRunning
-        let route: ZenLineRoute = isExitToQueue ? .queue : currentRoute(for: line)
-        switch route {
-        case let .refuse(message):
-            return .refused(message)
-        case .queue where queuedLines.count >= Self.queueCapacity:
-            return .refused(ChatSessionNoticeText.promptQueueFullText(isPromptRunning: isLineRunning))
-        case .queue:
-            enqueue(line, origin: .guide)
-        case .run, .runBeside:
-            self.route(line, origin: .guide)
-        }
-        return route == .queue && !queuedLines.isEmpty ? .queued(position: queuedLines.count) : .started
-    }
 
     /// No session guides this one any more. What the guide left in the queue
     /// still runs, as nobody's, and so does the line that runs: another guide
@@ -58,7 +36,7 @@ extension ZenWindowSession {
     /// Whether a plain line sent by `origin` would answer a question that waits
     /// for the user, one not of a turn of its guide: it does not run then.
     func awaitsReplyOfUser(to origin: ZenLineOrigin, controller: ChatSessionController) async -> Bool {
-        guard origin != .user else { return false }
+        guard !origin.isOfUser else { return false }
         if isStillOfGuide(origin), guidedBy?.isLastTurnOfGuide(in: self) == true { return false }
         return await controller.awaitsReply()
     }
@@ -72,8 +50,9 @@ extension ZenWindowSession {
     /// for a command or an offer, which may ask the user something.
     var isLineOfWork: Bool {
         guard !isLineInTurn else { return true }
-        guard let text = lines.exclusive?.text else { return false }
-        return !text.hasPrefix("/")
+        guard let line = lines.exclusive, let text = line.text else { return false }
+        return line.origin.spokenRequest != nil
+            || !text.hasPrefix("/")
             || SessionToolPrompt.workCommands.contains(ZenLineRoute.commandToken(of: text))
     }
 
@@ -127,9 +106,11 @@ extension ZenWindowSession {
         !isClosed && closeQuestion == nil && !isLineRunningOrWaiting && !isGenerating && !isDrivenFromTelegram
     }
 
-    /// The live voice of this session is in a turn, or speaks its answer.
+    /// The live voice of this session is in a turn, or speaks its answer. A
+    /// `/live` call, which leaves the session model on its text turns, is never
+    /// busy.
     var isLiveVoiceBusy: Bool {
-        hasLiveVoice && (isGenerating || voiceState.isSpeaking)
+        hasLiveVoice && !voiceState.isLiveCall && (isGenerating || voiceState.isSpeaking)
     }
 
     /// Runs `notice` as the line of the session, a turn whose prompt does not

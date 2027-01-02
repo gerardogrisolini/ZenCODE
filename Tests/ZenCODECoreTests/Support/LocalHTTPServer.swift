@@ -18,6 +18,8 @@ final class LocalHTTPServer: Sendable {
     struct Request: Sendable {
         /// The request target.
         let path: String
+        /// The header values, by lowercase name.
+        let headers: [String: String]
         let body: Data
         /// Its position among the requests the server received.
         let index: Int
@@ -66,9 +68,9 @@ final class LocalHTTPServer: Sendable {
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
             var buffer = Self.unwrapInboundIn(data)
             pending.append(contentsOf: buffer.readBytes(length: buffer.readableBytes) ?? [])
-            while let (path, body) = takeRequest() {
+            while let (path, headers, body) = takeRequest() {
                 let request = recorder.state.withLock { state in
-                    let request = Request(path: path, body: body, index: state.requests.count)
+                    let request = Request(path: path, headers: headers, body: body, index: state.requests.count)
                     state.requests.append(request)
                     return request
                 }
@@ -82,14 +84,17 @@ final class LocalHTTPServer: Sendable {
 
         /// Removes one complete request, head and `Content-Length` body, from
         /// the bytes received.
-        private func takeRequest() -> (path: String, body: Data)? {
+        private func takeRequest() -> (path: String, headers: [String: String], body: Data)? {
             guard let headEnd = pending.firstRange(of: Array("\r\n\r\n".utf8)) else {
                 return nil
             }
             let lines = String(decoding: pending[..<headEnd.lowerBound], as: UTF8.self).split(separator: "\r\n")
-            let contentLength = lines
-                .first { $0.lowercased().hasPrefix("content-length:") }
-                .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
+            var headers: [String: String] = [:]
+            for line in lines.dropFirst() {
+                let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                headers[parts[0].lowercased()] = parts.last?.trimmingCharacters(in: .whitespaces)
+            }
+            let contentLength = headers["content-length"].flatMap { Int($0) } ?? 0
             let total = headEnd.upperBound + contentLength
             guard pending.count >= total else {
                 return nil
@@ -97,7 +102,7 @@ final class LocalHTTPServer: Sendable {
             let body = Data(pending[headEnd.upperBound..<total])
             pending.removeFirst(total)
             let parts = lines.first?.split(separator: " ") ?? []
-            return (parts.count > 1 ? String(parts[1]) : "", body)
+            return (parts.count > 1 ? String(parts[1]) : "", headers, body)
         }
     }
 

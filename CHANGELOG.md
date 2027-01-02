@@ -24,6 +24,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Security
 
+- Per `local.exec`, un’autorizzazione **Always** per eseguibile non copre più
+  i comandi in cui la shell può rivalutare come espressione aritmetica il
+  valore di una variabile o l’output di un altro comando. In questi casi
+  **Always** vale per il comando esatto, anche per i contatori dei cicli.
+- Se non trova un token nell’archivio o nelle variabili d’ambiente,
+  `github-tools` esegue `git credential fill` dalla radice del filesystem,
+  senza ereditare le variabili `GIT_*` e usando solo directory assolute del
+  `PATH`. Il repository non sceglie più l’helper. Restano disponibili gli
+  helper Git di sistema e dell’utente nelle posizioni standard. Per aggiornare
+  la feature installata, usa `zen --setup` con la versione corretta.
 - The `git.*` tools, which run outside the sandbox and without consent, no
   longer start the programs that the configuration or the files of a repository
   choose: file system monitor, hooks (also those defined in the configuration),
@@ -86,6 +96,25 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **`/live`: talk with GPT-Live about your session.** On a Mac with a ChatGPT
+  subscription, in the terminal and in the app, GPT-Live hears you, answers by
+  voice, and can see the shared screen, while the session's model (of any
+  provider, but not a live one) keeps doing the work in the chat. What you ask
+  for by voice goes to the session, also to a turn that is running; consents are
+  still given on screen only. The microphone, the recent chat, what the session
+  writes during the call, and the shared screen are sent to OpenAI.
+  **Install the `GPT Live` feature** with `zen --setup` > Features. It uses a
+  route that is not a public API, which OpenAI can change or refuse. See
+  [Docs/live.md](Docs/live.md). For host apps, the requests add
+  `ChatSpokenRequest`, `ChatSpokenRequestOutcome`,
+  `ChatTurnRequest.spokenRequest`, `VoiceModeSessionHost.voiceModeSubmit(_:)`,
+  `ChatSessionObserver.spokenRequestWasNotRead(_:outcome:)`, on
+  `ChatSessionController` `submitSpokenRequest(_:enqueue:)`,
+  `spokenRequestRefusal()`, `spokenRequestWasRefused(_:reason:)`, and
+  `spokenRequestLineDidEnd(_:)`, and
+  `deliverSharedChatMessage(_:instruction:to:rootSessionID:messageID:)` with
+  `takeBackSharedChatMessage(id:rootSessionID:)` (see
+  [Docs/embedding.md](Docs/embedding.md#live-calls)).
 - `git.diff` and `git.show` take `stat` to return only the per-file summary.
 - `git.log` takes `file` to list the history of one file or folder. Its `path`
   argument now means that file or folder, no longer the repository directory,
@@ -93,6 +122,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- The recommended `Planner` profile now answers a request to change a plan with
+  the whole updated plan (in a sequence, with each changed `Piano N/M` section in
+  full), never only the changed points or a reference to the previous version. A
+  profile you already saved is updated with `zen --setup` and
+  `Use recommended instructions`.
 - **macOS app:** the status bar has the size of the conversation, 14 points
   instead of 13, as in the terminal. The composer's key hint above it stays at 12.
   The gauge of the context window is twice as wide and three times as high.
@@ -103,6 +137,26 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- Linux: the programs that ZenCODE and its features start no longer inherit
+  SIGTERM, SIGINT, SIGHUP, and most other signals as blocked. With SIGTERM
+  blocked, a timeout or a cancellation had no effect until the later SIGKILL,
+  and `kill` inside a command could leave its processes running. Update your
+  installed features with `zen --setup`.
+- Linux: Ctrl+C, SIGTERM, and SIGHUP keep working after the first command or
+  menu. The terminal chat and `zen --setup` then discarded them, and the
+  programs started afterwards inherited them as ignored. The menus of
+  `zen --setup` also keep following the size of the window. A signal already
+  ignored at launch, as SIGHUP under `nohup`, stays ignored.
+- Ending `zen --setup` with Ctrl+C, SIGTERM, or SIGHUP while a menu is open no
+  longer leaves the terminal on the alternate screen.
+- `/plan save` saves the latest complete version of the plan in the conversation.
+  With an active plan it saved that plan again and ignored the revisions written
+  after it; without one it took the last reply, even a comment, a single
+  `Piano N/M` section, or a plan after an introduction, with the change request as
+  goal. A revision now replaces the saved copy and keeps its id and goal, a
+  different plan is saved beside it, replies that are not a complete plan are
+  reported, and an approved plan that is not completed stays active. Headings in
+  bold are recognized as plan headings.
 - Linux: setup downloads the speech recognition model of Telegram voice messages
   again. The Parakeet TDT 0.6B v3 archive was replaced upstream (from 487,211,443
   to 488,140,948 bytes), so the pinned size and SHA-256 no longer matched and the

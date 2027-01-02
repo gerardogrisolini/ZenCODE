@@ -29,6 +29,7 @@ Guides for using, extending, and maintaining ZenCODE. Start with the
 | [xcode.md](xcode.md) | Running `zen` as an ACP coding agent in Xcode 27 |
 | [app.md](app.md) | The native SwiftUI macOS app (`Sources/ZenApp`): requirements, running it, windows and workspaces, the conversation, composer, voice, sessions that guide others, tool consent, status bar, sessions, keyboard shortcuts, available commands, limits, and package layout |
 | [voice.md](voice.md) | Live voice (`/voice`) and Telegram voice messages on macOS and Linux: live models, voice-message files, language, privacy, troubleshooting |
+| [live.md](live.md) | Conversations with GPT-Live about a session (`/live`) on a ChatGPT subscription, in the terminal and the macOS app: requirements, commands, screen, what goes to OpenAI, troubleshooting |
 | [web.md](web.md) | The optional `web-tools` feature (`web.search`, `web.fetch`): installation, inputs, output format, content types, macOS and Linux differences, limits, network policy, troubleshooting |
 
 ## Project and maintenance

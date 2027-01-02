@@ -34,6 +34,7 @@ extension LocalExecCommandParser.Reader {
             if texts.first == "-v" || operands.count == 3 && arithmeticOperators.contains(texts[1]) {
                 inventory.evaluatesArithmetic = true
                 operands.forEach(noteKeptValue)
+                noteEvaluatedOperands(of: operands)
             }
             operands = []
             hasGroup = false
@@ -80,6 +81,23 @@ extension LocalExecCommandParser.Reader {
                     continue
                 }
                 operands.append(word)
+            }
+        }
+    }
+
+    /// Notes what a test evaluates: the operands of its arithmetic operators, and
+    /// the subscript of the name that `-v` looks up.
+    func noteEvaluatedOperands(of words: [Word]) {
+        for (index, word) in words.enumerated() {
+            let next = index + 1 < words.count ? words[index + 1] : nil
+            if arithmeticOperators.contains(word.text) {
+                // A pattern or a brace can stand for any text, so no other sign.
+                [index > 0 ? words[index - 1] : nil, next].compactMap(\.self).forEach {
+                    noteEvaluated($0, punctuation: "+- ")
+                }
+            } else if word.text == "-v", let next, next.text != "]",
+                      !next.isStatic || !LocalExecCommandParser.isVariableName(next.value) {
+                inventory.evaluatesUnfixedValue = true
             }
         }
     }

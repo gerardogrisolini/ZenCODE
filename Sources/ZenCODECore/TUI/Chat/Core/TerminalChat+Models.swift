@@ -88,6 +88,15 @@ enum TerminalPromptOrigin: Sendable, Equatable {
     /// The terminal itself, for what happened in the sessions this one opened
     /// (``TerminalSessionTools``). The prompt is hidden.
     case notice
+    /// The user, by voice, through the model of a `/live` call. It was heard,
+    /// not typed: it is never a command, and mentions nobody.
+    case live(ChatSpokenRequest)
+
+    /// The request of a ``live(_:)`` prompt.
+    var spokenRequest: ChatSpokenRequest? {
+        guard case let .live(request) = self else { return nil }
+        return request
+    }
 }
 
 enum TerminalChatGenerationResult: Sendable {

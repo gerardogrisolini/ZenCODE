@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 
+import FeatureKit
 import Foundation
 
 #if canImport(Darwin)
@@ -195,7 +196,7 @@ private extension SystemCrontabClient {
         }
 
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             throw ZenCrontabError.crontabUnavailable
         }

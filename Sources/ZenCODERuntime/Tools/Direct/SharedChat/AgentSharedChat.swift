@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import ToolCore
 
 /// A bounded, in-memory message bus shared by a coordinator and its delegated
 /// agents. It deliberately has no persistence hooks: task graphs remain owned
@@ -46,6 +47,16 @@ public actor AgentSharedChat {
     private struct Room {
         var participants: [String: ParticipantState] = [:]
         var messages: [Message] = []
+        /// What only the running turn of the coordinator may read.
+        var turnMessages = TurnMessages()
+
+        /// Adds `message` to what the room shows.
+        mutating func retain(_ message: Message) {
+            messages.append(message)
+            if messages.count > maximumRetainedMessagesPerRoom {
+                messages.removeFirst(messages.count - maximumRetainedMessagesPerRoom)
+            }
+        }
     }
 
     private var rooms: [String: Room] = [:]
@@ -146,19 +157,46 @@ public actor AgentSharedChat {
         return result
     }
 
+    /// What the running turn of `participantID` reads beside the result of a
+    /// tool: at most `limit` messages, in the order they were sent. Turn messages
+    /// do not wait behind those of the mailbox.
+    func drainForTurn(
+        roomID rawRoomID: String,
+        participantID: String,
+        limit: Int = maximumMessagesPerInjectedPrompt
+    ) -> [TurnMessage] {
+        let roomID = normalizedRoomID(rawRoomID)
+        let isCoordinator = participantID == Self.coordinatorID(for: roomID)
+        let turnMessages = isCoordinator ? rooms[roomID]?.turnMessages.read(limit) ?? [] : []
+        let messages = drain(roomID: roomID, participantID: participantID, limit: limit - turnMessages.count)
+            .map { TurnMessage(message: $0, instruction: "") }
+        guard !turnMessages.isEmpty else {
+            return messages
+        }
+        return (turnMessages + messages).sorted { $0.message.sentAt < $1.message.sentAt }
+    }
+
+    /// Takes back a turn message that its turn may not read any more, because it
+    /// ended; `false` when the turn did read it.
+    func takeBackTurnMessage(id: UUID, roomID rawRoomID: String) -> Bool {
+        rooms[normalizedRoomID(rawRoomID)]?.turnMessages.takeBack(id) ?? true
+    }
+
     /// Non-destructive mailbox probe. Returns true when the participant's
-    /// mailbox holds at least one message from someone other than itself. It
-    /// never removes anything, so the mailbox's single destructive owner (the
-    /// executor's inline delivery or the idle drain) still delivers the batch.
+    /// mailbox holds at least one message from someone other than itself, or a
+    /// turn message waits for it. It never removes anything, so the mailbox's
+    /// single destructive owner (the executor's inline delivery or the idle
+    /// drain) still delivers the batch.
     public func hasPendingMessages(
         roomID rawRoomID: String,
         participantID: String
     ) -> Bool {
         let roomID = normalizedRoomID(rawRoomID)
-        guard let state = rooms[roomID]?.participants[participantID] else {
+        guard let room = rooms[roomID], let state = room.participants[participantID] else {
             return false
         }
         return state.mailbox.contains { $0.sender.id != participantID }
+            || (state.participant.kind == .coordinator && !room.turnMessages.unread.isEmpty)
     }
 
     @discardableResult
@@ -206,6 +244,42 @@ public actor AgentSharedChat {
             rawText: rawText,
             messageID: messageID
         )
+    }
+
+    /// Hands `text` to the running turn of the coordinator alone, with
+    /// `instruction` beside it (see ``TurnMessage``). The room shows the message
+    /// like any other of the operator. One that would not reach the model whole
+    /// is not taken.
+    func sendToTurnFromOperator(
+        roomID rawRoomID: String,
+        text rawText: String,
+        instruction: String,
+        messageID: UUID
+    ) throws -> Delivery {
+        let roomID = normalizedRoomID(rawRoomID)
+        guard Self.fitsTurnMessage(rawText, instruction: instruction),
+              let text = Self.boundedMessageText(rawText).nilIfEmpty else {
+            throw Error.invalidMessage
+        }
+        guard var room = rooms[roomID],
+              let coordinator = room.participants[Self.coordinatorID(for: roomID)]?.participant,
+              coordinator.isActive,
+              room.turnMessages.unread.count < Self.maximumMailboxMessages else {
+            throw Error.coordinatorUnavailable
+        }
+        let message = Message(
+            id: messageID,
+            roomID: roomID,
+            sender: Self.implicitOperator(roomID: roomID),
+            recipientIDs: [coordinator.id],
+            text: text
+        )
+        room.turnMessages.append(TurnMessage(message: message, instruction: instruction))
+        room.retain(message)
+        rooms[roomID] = room
+        // An `agent.wait` of the turn ends, so that the model reads it.
+        deliverySignal.notify(recipientIDs: [coordinator.id])
+        return Delivery(message: message, recipients: [coordinator])
     }
 
     // MARK: - Identity validation
@@ -310,10 +384,7 @@ public actor AgentSharedChat {
             }
             room.participants[id] = recipient
         }
-        room.messages.append(message)
-        if room.messages.count > Self.maximumRetainedMessagesPerRoom {
-            room.messages.removeFirst(room.messages.count - Self.maximumRetainedMessagesPerRoom)
-        }
+        room.retain(message)
         rooms[roomID] = room
 
         // Invoke after committing actor state. The callbacks only schedule

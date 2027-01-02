@@ -97,6 +97,12 @@ public struct ChatTurnRequest: Sendable {
     public var origin: ChatTurnOrigin?
     /// True for a live voice turn presented by the controller, not a typed prompt.
     public var isLiveVoice: Bool
+    /// The request by voice that the turn runs, whose text is the ``prompt``. It
+    /// is all that a channel passes of it: the controller adds its
+    /// ``ChatSpokenRequest/turnInstruction`` to the turn instruction, and its
+    /// ``ChatSpokenRequest/id`` tells the live call which request the turn
+    /// answers. It is never saved.
+    public var spokenRequest: ChatSpokenRequest?
 
     public init(
         prompt: String,
@@ -108,7 +114,8 @@ public struct ChatTurnRequest: Sendable {
         includesActivePlanProgress: Bool = false,
         presenter: (any ChatSessionPresenter)? = nil,
         origin: ChatTurnOrigin? = nil,
-        isLiveVoice: Bool = false
+        isLiveVoice: Bool = false,
+        spokenRequest: ChatSpokenRequest? = nil
     ) {
         self.prompt = prompt
         self.attachments = attachments
@@ -120,6 +127,7 @@ public struct ChatTurnRequest: Sendable {
         self.presenter = presenter
         self.origin = origin
         self.isLiveVoice = isLiveVoice
+        self.spokenRequest = spokenRequest
     }
 }
 

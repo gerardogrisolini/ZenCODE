@@ -145,7 +145,7 @@ private struct HostileRepository {
         author test <test@example.invalid> 1700000000 +0000
         committer test <test@example.invalid> 1700000000 +0000
         gpgsig -----BEGIN PGP SIGNATURE-----
-         
+        \(" ")
          abcd
          -----END PGP SIGNATURE-----
 

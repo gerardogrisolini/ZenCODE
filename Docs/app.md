@@ -161,15 +161,15 @@ instead of the terminal's (`local.exec` still runs the commands in a login
 shell).
 
 However you open `ZenCODE.app`, also with `zen --ui`, macOS asks the
-permissions for `ZenCODE`, not for your terminal: the microphone of live voice,
-the speech recognition of Telegram voice messages, the protected folders (such
-as Documents), and the Calendars, Reminders, Contacts, and Automation (Mail,
-Messages, Notes, Photos) access of the `macos.*` tools, which the `Assistant`
-profile uses on macOS. Permissions you gave to your terminal do not count:
-macOS asks for them again. Grant them to `ZenCODE` under *System Settings >
-Privacy & Security*. Signed with the certificate of `zen`, the app keeps them
-from one build to the next; signed ad hoc, macOS may ask them again after a
-rebuild, and for your saved keys too.
+permissions for `ZenCODE`, not for your terminal: the microphone of live voice
+and of `/live`, the speech recognition of Telegram voice messages, the
+protected folders (such as Documents), and the Calendars, Reminders, Contacts,
+and Automation (Mail, Messages, Notes, Photos) access of the `macos.*` tools,
+which the `Assistant` profile uses on macOS. Permissions you gave to your
+terminal do not count: macOS asks for them again. Grant them to `ZenCODE` under
+*System Settings > Privacy & Security*. Signed with the certificate of `zen`,
+the app keeps them from one build to the next; signed ad hoc, macOS may ask them
+again after a rebuild, and for your saved keys too.
 
 Adding the bundle never stops `zen --ui`. It cannot use `ZenCODE.app` when the
 bundle cannot be added or replaced (for example when `/Applications` is not
@@ -623,11 +623,13 @@ The composer is at the bottom of the window.
   draft. A command sent during a turn is never queued: `/help`, `/artifacts`,
   `/memory` (with any argument), `/stats`, `/tasks` (alone, which shows or hides
   the tasks sidebar, or with `status`, `list`, or `ls`, which do the same),
-  `/telegram`, `/telegram off`, and `/voice` (with any argument) run at
+  `/telegram`, `/telegram off`, `/voice`, and `/live` (with any argument) run at
   once, beside the turn, and any other command, your `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
   `/telegram on` (see [Telegram](#telegram)). A message to the chat is never
-  queued either: it is sent at once.
+  queued either: it is sent at once. What you ask for by voice in a `/live` call
+  can wait among the prompts too (see
+  [Requests by voice](live.md#requests-by-voice)).
 - The paperclip opens the attachment picker (images and movies), and files
   dropped on the composer are attached, one `/attach` each. While a line runs
   or Telegram drives the session, the paperclip and drops are disabled instead
@@ -852,9 +854,9 @@ that session loses **Sessions**, or it closes. When the session loses
 `/voice off`, an error, or a switch to a model that is not live, it does not move
 by itself. It moves to the session on screen when you choose another model there,
 or its model is loaded again (a new or loaded session included); when you show
-another session; or when you type a `/voice` line. Then the usual rules apply:
-after `/voice off` or an error, only `/voice on` or another live model starts it
-again.
+another session; or when you type a `/voice` or `/live` line. Then the usual
+rules apply: after `/voice off` or an error, only `/voice on` or another live
+model starts it again.
 
 ### Live voice
 
@@ -915,21 +917,33 @@ the suggestion list, and in a sub-agent tab Esc does nothing. ⌘. and the stop
 button stop the turn only. While an answer can be stopped, the line under the
 composer names `Esc stop reading` (see [Composer](#composer)).
 
+### GPT-Live conversations
+
+`/live` is a call with GPT-Live about a session whose model is not a live one.
+[live.md](live.md) covers it, with
+[the session it stays on](live.md#which-session-the-call-is-about). It takes the
+one microphone, so it and `/voice` are never on together. The app shows it as it
+shows live voice, in the status bar and in the sidebar, and `Esc` stops its
+answer. [What you ask for by voice](live.md#requests-by-voice) runs in the
+session of the call, also while the window shows another one.
+
 ### Menu and status bar
 
-**Session > Voice Mode** runs `/voice on` or `/voice off`. **Pause Voice**
-(**Resume Voice** while paused) runs `/voice pause` or `/voice resume`.
-The commands select the Chat tab of the shown session first, and also act on
-live voice that stays on another session. The status bar shows a speaker for
-local text-to-speech instead of a microphone.
+**Session > Voice Mode**, checked while `/voice` is on, runs `/voice on` or
+`/voice off`; it is unchecked during a `/live` call, and choosing it then runs
+`/voice on`, which ends the call. **Pause Voice** (**Resume Voice** while
+paused) pauses or resumes what is on, `/voice` or `/live`. The commands select
+the Chat tab of the shown session first, and also act on voice that stays on
+another session. The status bar shows a speaker for local text-to-speech instead
+of a microphone.
 
-While Telegram drives a session, the session refuses `/voice` with the
-dormant text (see [Telegram](#while-telegram-drives-the-session)).
+While Telegram drives a session, the session refuses `/voice` and `/live` with
+the dormant text (see [Telegram](#while-telegram-drives-the-session)).
 
 ### Permissions and privacy
 
 The first time live voice starts, it asks macOS for the **Microphone**
-permission. When the app runs from
+permission, and so does the first `/live` call. When the app runs from
 [`ZenCODE.app`](#the-app-in-applications), as with `zen --ui`, macOS asks, and
 lists the permissions, on behalf of `ZenCODE`. The bare executable has no
 bundle of its own, so macOS usually asks on behalf of the app that started it:
@@ -945,7 +959,8 @@ provider. Live voice never writes audio to disk (see
 [voice.md](voice.md#privacy-and-storage)), and it is never saved itself: it
 stops when the app quits, and a `/voice off` is forgotten at the next launch.
 A session that guides others sends more than this (see
-[What goes to the provider](#what-goes-to-the-provider)).
+[What goes to the provider](#what-goes-to-the-provider)), and a `/live` call
+sends its own data to OpenAI (see [live.md](live.md#what-goes-to-openai)).
 
 ## Sessions That Guide Others
 
@@ -1112,8 +1127,9 @@ guide sent that only you can decide, which also shows its row, unless
 text-to-speech: then a turn starts to say aloud what waits and in which session,
 and it uses tokens too. The guide still cannot answer that request, and one you
 resolve before the turn starts is not told. Text-to-speech reads the session on
-screen, so there this holds only while the window shows the guide. While
-Telegram drives the guide,
+screen, so there this holds only while the window shows the guide. A `/live`
+call of the guide that is not paused starts that turn too, and GPT-Live is given
+its answer to sum up aloud. While Telegram drives the guide,
 [the chat asks the request](#while-telegram-drives-the-guide) instead, and one
 that it cannot ask starts a turn. No notice moves the screen.
 
@@ -1185,6 +1201,8 @@ after the sheet appears, after any other key it receives, and after a window of
 the app becomes the active one again, as when you come back from another app,
 so you pause before Return answers. Key repeats are always ignored, so a
 keystroke meant for the composer or for another app cannot approve a call.
+Neither can your voice in a [`/live` call](live.md#requests-by-voice): GPT-Live
+is only told that a consent waits.
 
 The menus of the commands (`/models`, `/think`, `/agents`, `/tools`,
 `/skills`, `/sessions`, `/open`, and the others) open in a popover, and not
@@ -1212,13 +1230,13 @@ drawn with an SF Symbol for each state:
 
 - a red dot (`●`) while **Full Access** is on (see
   [Toolbar and menus](#toolbar-and-menus));
-- while live voice is on, its state, in every session, since it is one for the
-  whole app (see [Voice](#voice)): `mic.fill` while it listens, `mic` while it
-  starts and does not hear the microphone yet, `mic.slash` while it is paused,
-  and `waveform` while an answer plays, which wins over the pause; the tooltip is
-  `Voice mode: listening`, `Voice mode: starting`, `Voice mode: paused`, or
-  `Voice mode: reading aloud`, followed by `in another session` where live voice
-  does not follow the session;
+- while live voice or a `/live` call is on, its state, in every session, since
+  it is one for the whole app (see [Voice](#voice)): `mic.fill` while it
+  listens, `mic` while it starts and does not hear the microphone yet,
+  `mic.slash` while it is paused, and `waveform` while an answer plays, which
+  wins over the pause; the tooltip is `Voice mode: listening`,
+  `Voice mode: starting`, `Voice mode: paused`, or `Voice mode: reading aloud`,
+  followed by `in another session` where voice does not follow the session;
 - the selected agent's name, the model, and the thinking level, with a spinner
   while a turn runs; the model is named as in the terminal, by the provider's
   model id (`claude-opus-5-5`, not the settings' `claude:claude-opus-5-5`);
@@ -1325,7 +1343,8 @@ Every other session shows, in place of the checkmark, a close button (**Close
 session**) that runs `/exit` in that session; it is disabled while that session
 would refuse the line (a turn is running). A [guided
 session](#sessions-that-guide-others) also has a link mark, and a session other
-than the selected one where live voice listens has its voice symbol.
+than the selected one where live voice or a `/live` call listens has its voice
+symbol.
 Each row shows what its session does: a bubble with an exclamation mark while a
 request waits for an answer, and a spinner while a turn generates or another
 line works. A click on a row selects that session in the same window.
@@ -1403,7 +1422,8 @@ which follows the graph meanwhile. The session refuses these with
 `ZenCODE: this session is driven from Telegram. Use /telegram off to take
 it back.`:
 
-- any other line, `/voice` included, and a live `@mention` to the shared chat;
+- any other line, `/voice` and `/live` included, and a live `@mention` to the
+  shared chat;
 - the Full Access toggle (⌃G, **Session > Full Access**);
 - attaching files;
 - loading a saved session into it, or deleting saved sessions through it, from
@@ -1472,10 +1492,10 @@ button does. An item that runs a command selects the Chat tab first, so its
 result shows; Stop, **Tasks**, and the **Memory** and **Artifacts** buttons
 leave the tab as it is, and
 the chat reader item and the **Chat** button select it only to open the reader (see
-[Shared chat](#shared-chat)). **Voice Mode**, checked while live voice is on,
+[Shared chat](#shared-chat)). **Voice Mode**, checked while `/voice` is on,
 runs `/voice on` or `/voice off`, and **Pause Voice** (**Resume Voice** while
-live voice is paused), enabled while live voice is on, runs `/voice pause` or
-`/voice resume`; they have no shortcut (see [Voice](#voice)).
+paused), enabled while `/voice` or a `/live` call is on, pauses or resumes it;
+they have no shortcut (see [Voice](#voice)).
 
 **Full Access** (⌃G) is the terminal's Ctrl+G: while it is checked,
 `local.exec` and the destructive tools run without the consent sheet. It
@@ -1522,7 +1542,7 @@ the default mode. It is never saved: every launch starts in the default mode.
 
 The app runs the shared slash commands of the Chat API, with its own
 `/artifacts`, `/memory` (alone), `/tasks` (alone, or with `status`, `list`, or
-`ls`), `/telegram`, `/voice`, and `/exit`, and the
+`ls`), `/telegram`, `/voice`, `/live`, and `/exit`, and the
 terminal's `/feature` and `/cron`.
 
 | Commands | Notes |
@@ -1543,6 +1563,7 @@ terminal's `/feature` and `/cron`.
 | `/cron` | Prompts scheduled in your crontab, as in the terminal; see [Scheduled prompts](#scheduled-prompts) |
 | `/telegram` | Status, `on`, `off` of the Telegram remote control; offered once Telegram is set up; `/telegram` and `/telegram off` run while a turn runs; see [Telegram](#telegram) |
 | `/voice` | `on`, `off`, `pause`, `resume`, and alone to pause or resume live voice or local text-to-speech; runs while a turn runs; see [Voice](#voice) |
+| `/live` | Conversation with GPT-Live about a session: `on`, `off`, `pause`, `resume`, and alone to start, pause or resume; offered with a ChatGPT subscription account; runs while a turn runs; see [live.md](live.md) |
 | `/exit` | Closes the session, and the window with its last session; [asks about the sessions it opened](#closing-a-session-that-opened-others); refused while a turn runs |
 
 ### Features

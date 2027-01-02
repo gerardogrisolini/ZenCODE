@@ -129,7 +129,7 @@ struct BundledFeatureCatalogParityTests {
         // explicit means dropping a platform gate, or adding a macOS-only
         // feature without one, both fail here instead of silently shipping an
         // uninstallable package to Linux users.
-        let macOSOnlyIDs: Set<String> = ["macos-tools", "xcode-tools"]
+        let macOSOnlyIDs: Set<String> = ["gpt-live-tools", "macos-tools", "xcode-tools"]
         let linuxProducts = Set(ZenBundledFeatureCatalog.linuxInstallerProductNames)
         let linuxFeatureIDs = Set(
             ZenBundledFeatureCatalog.all

@@ -34,6 +34,9 @@ extension LocalExecCommandParser {
         /// Whether the word is always the same: no expansion, pattern, or brace
         /// can change it. A leading `~` does not count.
         var isStatic = true
+        /// Whether an expansion in it can give any text, and not only a number as
+        /// `$?` and `$#` do.
+        var expandsText = false
         var isQuoted = false
         var startsWithTilde = false
         var hasPlainEquals = false
@@ -104,6 +107,14 @@ extension LocalExecCommandParser {
         switch scalar {
         case "a"..."z", "A"..."Z", "0"..."9", "_": true
         default: false
+        }
+    }
+
+    /// Whether `text` holds only digits, hexadecimal ones after `0x`.
+    static func isNumber(_ text: some Collection<Unicode.Scalar>) -> Bool {
+        let isHexadecimal = text.starts(with: "0x".unicodeScalars)
+        return text.dropFirst(isHexadecimal ? 2 : 0).allSatisfy {
+            isHexadecimal ? $0.properties.isASCIIHexDigit : "0"..."9" ~= $0
         }
     }
 }
@@ -231,6 +242,7 @@ extension LocalExecCommandParser.Reader {
     mutating func append(to word: inout Word) {
         if text[index] == LocalExecCommandParser.expansionMark {
             word.isStatic = false
+            word.expandsText = true
         }
         word.value.append(text[index])
         word.origins.append(origins[index])
@@ -313,6 +325,7 @@ extension LocalExecCommandParser.Reader {
     private mutating func readSubscript(into word: inout Word) throws {
         let start = index
         let name = word.text
+        let nameEnd = word.value.count
         let wasStatic = word.isStatic
         var depth = 0
         repeat {
@@ -341,6 +354,7 @@ extension LocalExecCommandParser.Reader {
         word.isStatic = wasStatic
         word.element = (name, word.value.count)
         noteArithmetic(text[start..<(index - 1)])
+        noteEvaluated(word, from: nameEnd)
     }
 
     /// Reads a group of a pattern, such as `*.(png|jpg)`. Text that zsh could

@@ -76,6 +76,16 @@ extension DirectSubAgentRuntime {
         }
     }
 
+    /// The text of `toolCall` when the operator receives it
+    /// (``isMessageToOperator(_:)``), and `nil` for any other call.
+    static func messageToOperator(_ toolCall: DirectAgentToolCall) -> String? {
+        guard isMessageToOperator(toolCall) else { return nil }
+        return firstString(sharedChatTextKeys, in: normalizedToolRequest(for: toolCall).arguments)
+    }
+
+    /// The arguments of `agent.message` that may hold its text.
+    static let sharedChatTextKeys = ["message", "prompt", "input"]
+
     /// Executes the root runtime's coordination surface on behalf of a child.
     /// The captured sender identifier supplies message identity, while list/get
     /// observe the agents of `rootSessionID` in the parent's graph instead of the
@@ -152,15 +162,23 @@ extension DirectSubAgentRuntime {
     /// It is the user message that follows the results of its current tool
     /// round (``DirectAgentToolResult/liveChatPrompt``), so the model can reply
     /// immediately and then resume the work already in progress.
+    ///
+    /// The instructions of the turn messages come last, after all that a summary
+    /// of the conversation keeps (``AgentSharedChat/transcript(inDeliveredPrompt:)``).
     static func inlineSharedChatDeliveryBlock(
-        _ messages: [AgentSharedChat.Message]
+        _ messages: [AgentSharedChat.TurnMessage]
     ) -> String {
-        """
+        let instructions = messages.enumerated().compactMap { index, message in
+            message.instruction.nilIfBlank.map { "About [message \(index + 1)]:\n\($0)" }
+        }
+        let context = instructions.isEmpty
+            ? "" : "\n\n" + AgentSpokenContext.marked(instructions.joined(separator: "\n\n"))
+        return """
         [Live chat messages received while you were working]
-        \(AgentSharedChat.promptTranscript(for: messages))
+        \(AgentSharedChat.promptTranscript(for: messages.map(\.message)))
 
         \(AgentSharedChat.promptTrustBoundaryNote)
-        These messages arrived during your current turn. Reply NOW through this chat using the `agent.message` tool: address a delegated agent by its `id`/`name`, use `to: "operator"` for the human operator, or use `to: "coordinator"` for the coordinator. Your ordinary output does not reach this chat, so a reply not sent via `agent.message` is never delivered. After replying, resume the work you were doing.
+        These messages arrived during your current turn. Reply NOW through this chat using the `agent.message` tool: address a delegated agent by its `id`/`name`, use `to: "operator"` for the human operator, or use `to: "coordinator"` for the coordinator. Your ordinary output does not reach this chat, so a reply not sent via `agent.message` is never delivered. After replying, resume the work you were doing.\(context)
         """
     }
 }

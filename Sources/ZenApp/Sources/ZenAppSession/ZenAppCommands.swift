@@ -7,7 +7,7 @@
 //  The slash commands of an app window: the shared ones, with `/artifacts`,
 //  the bare `/memory`, and the bare `/tasks` and its list actions run by the
 //  window, `/feature` after `/tools`, and `/cron` after `/review`, then
-//  `/telegram`, `/voice`, and `/exit`.
+//  `/telegram`, `/voice`, `/live`, and `/exit`.
 //
 
 import Foundation
@@ -129,6 +129,13 @@ public enum ZenAppCommands {
         availableDuringGeneration: true
     )
 
+    /// `/live`, the terminal's, which the window runs through the app's voice
+    /// session as ``voice``: a call with GPT-Live about a session. The call
+    /// stays on the session it was started in, whatever the window shows;
+    /// `/live` and `/live on` in another session move it there. Visible with a
+    /// ChatGPT subscription only (`.chatGPTSubscription`).
+    public static let live = VoiceModeSession.liveCommandDescriptor
+
     /// The shared commands of a window, in their order, with the shared
     /// `/artifacts`, `/memory`, and `/tasks` replaced in place by
     /// ``artifacts``, ``memory``, and ``tasks``.
@@ -143,12 +150,12 @@ public enum ZenAppCommands {
 
     /// The window's own commands and where they go among the shared ones,
     /// as the terminal places them: ``feature`` after `/tools`, ``cron``
-    /// after `/review`, then ``telegram``, ``voice``, and ``exit`` after every
-    /// shared command.
+    /// after `/review`, then ``telegram``, ``voice``, ``live``, and ``exit``
+    /// after every shared command.
     static let channelGroups: [(after: String, descriptors: [ChatCommandDescriptor])] = [
         (after: "/tools", descriptors: [feature]),
         (after: "/review", descriptors: [cron]),
-        (after: "", descriptors: [telegram, voice, exit]),
+        (after: "", descriptors: [telegram, voice, live, exit]),
     ]
 
     /// The registry of every window: the shared commands (``artifacts``,
@@ -184,22 +191,23 @@ public enum ZenAppCommands {
     /// The context of a session whose selected agent is `agent`:
     /// `.builderAgent` for the Builder, ``telegramEnabled`` when
     /// `telegramConfigured`, ``liveVoiceModel`` when `liveVoiceModel`, and
-    /// `.subscriptionAccounts` when `subscriptionAccounts`; otherwise empty.
+    /// `accountFacts` (``ChatSessionController/accountCommandFacts()``);
+    /// otherwise empty.
     public static func context(
         for agent: AgentProfile?,
         telegramConfigured: Bool = false,
         liveVoiceModel isLiveVoiceModel: Bool = false,
-        subscriptionAccounts hasSubscriptionAccounts: Bool = false
+        accountFacts: ChatCommandContext = []
     ) -> ChatCommandContext {
-        var context: ChatCommandContext = AgentProfileStore.isBuilderAgent(agent) ? .builderAgent : []
+        var context = accountFacts
+        if AgentProfileStore.isBuilderAgent(agent) {
+            context.insert(.builderAgent)
+        }
         if telegramConfigured {
             context.insert(telegramEnabled)
         }
         if isLiveVoiceModel {
             context.insert(liveVoiceModel)
-        }
-        if hasSubscriptionAccounts {
-            context.insert(.subscriptionAccounts)
         }
         return context
     }

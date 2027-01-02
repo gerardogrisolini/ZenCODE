@@ -180,6 +180,11 @@ enum LocalExecCommandParser {
         /// arithmetic: bash runs the substitution when it evaluates that value.
         var keepsSubstitutionText = false
         var evaluatesArithmetic = false
+        /// Whether something evaluates as arithmetic a value that is not a number
+        /// for certain: the shells read it as an expression, and run the
+        /// substitutions in it even if their text comes from a file, the
+        /// environment, or the output of a command.
+        var evaluatesUnfixedValue = false
         /// Whether a redirection writes a file. The shell does it, so no approval
         /// of an executable covers the command: it is approved as a whole.
         var writesFile = false
@@ -208,7 +213,7 @@ enum LocalExecCommandParser {
         }
 
         func finish() throws {
-            if keepsSubstitutionText, evaluatesArithmetic {
+            if evaluatesUnfixedValue || keepsSubstitutionText && evaluatesArithmetic {
                 throw IncompleteAnalysis(reason: "An arithmetic evaluation can run a value of the command.")
             }
             if writesFile, !acceptsUnfixedValues {

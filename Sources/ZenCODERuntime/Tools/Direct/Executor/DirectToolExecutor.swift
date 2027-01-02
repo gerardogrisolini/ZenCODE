@@ -402,6 +402,24 @@ public actor DirectToolExecutor {
         )
     }
 
+    func sendSharedChatTurnMessage(
+        text: String,
+        instruction: String,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        try await subAgentRuntime.sendSharedChatTurnMessage(
+            text: text,
+            instruction: instruction,
+            rootSessionID: rootSessionID,
+            messageID: messageID
+        )
+    }
+
+    func takeBackSharedChatTurnMessage(id: UUID, rootSessionID: String) async -> Bool {
+        await subAgentRuntime.takeBackSharedChatTurnMessage(id: id, rootSessionID: rootSessionID)
+    }
+
     public func drainCoordinatorSharedChatMessages(
         rootSessionID: String
     ) async -> [AgentSharedChat.Message] {

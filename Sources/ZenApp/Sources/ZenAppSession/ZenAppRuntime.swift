@@ -30,14 +30,15 @@ import ZenCODECore
 /// in the default mode. It is never persisted: each launch starts in the
 /// default mode.
 ///
-/// Live voice (`/voice`) is app-wide: one microphone, with one state
+/// Voice (`/voice` and `/live`) is app-wide: one microphone, with one state
 /// (``voiceState``) that every session shows. It follows the active session
 /// (``activeVoiceWindowID``), the last one that the window showed
-/// (``windowDidBecomeActive(_:)``) or that ran `/voice`, and runs while that
-/// session's model is a live voice model; the other sessions get none of it.
-/// Live voice stays on a session with the `sessions.*` tools while the window
-/// shows another one (``ZenAppVoice``). It is never persisted: each launch
-/// starts with live voice off.
+/// (``windowDidBecomeActive(_:)``) or that ran `/voice` or `/live`, and live
+/// voice runs while that session's model is a live voice model; the other
+/// sessions get none of it. Live voice stays on a session with the `sessions.*`
+/// tools while the window shows another one, and a `/live` call on the session
+/// it was started in (``ZenAppVoice``). It is never persisted: each launch
+/// starts with voice off.
 ///
 /// The app has one window (``ZenWorkspaceWindow``), which hosts every session;
 /// what the runtime calls a window is one session of it
@@ -373,11 +374,11 @@ public final class ZenAppRuntime {
     /// The UI calls it whenever the app's window becomes the key one or shows
     /// another session; nothing happens for the session live voice follows
     /// already, for a closed one, and after ``shutdown()``. Live voice that
-    /// stays on a session with the `sessions.*` tools (``ZenAppVoice``) does not
-    /// move: the activation only tells where it goes once that one closes, or
-    /// once it went off and the model of `window` is followed again.
-    /// Returns at once; the switch runs in the order it was asked, after the
-    /// voice work asked before it.
+    /// stays on a session with the `sessions.*` tools, and a `/live` call
+    /// (``ZenAppVoice``), do not move: the activation only tells where voice goes
+    /// once that session closes, or once it went off and the model of `window`
+    /// is followed again. Returns at once; the switch runs in the order it was
+    /// asked, after the voice work asked before it.
     public func windowDidBecomeActive(_ window: ZenWindowSession) {
         guard !isShutDown, !window.isClosed, windows.contains(where: { $0 === window }) else { return }
         noteVoiceActivation(of: window)
@@ -385,17 +386,17 @@ public final class ZenAppRuntime {
     }
 
     /// A session has the `sessions.*` tools no more: live voice that stayed on
-    /// it goes to the session on screen.
+    /// it because of them goes to the session on screen.
     func sessionToolsDidEnd() {
         if let shown = workspaceWindow?.selectedSession {
             windowDidBecomeActive(shown)
         }
     }
 
-    /// Runs `line`, a `/voice` line of `window`: the window becomes the one
-    /// voice mode follows first, unless live voice stays on another session and
-    /// the line is not `/voice on`, then voice mode runs the command. Returns
-    /// once it ran.
+    /// Runs `line`, a `/voice` or `/live` line of `window`: the window becomes
+    /// the one voice follows first, unless voice stays on another session and
+    /// the line does not turn it on here, then the app's voice session runs the
+    /// command. Returns once it ran.
     func runVoiceCommand(_ line: String, from window: ZenWindowSession) async {
         guard !isShutDown, !window.isClosed else { return }
         noteVoiceActivation(of: window)

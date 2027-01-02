@@ -149,6 +149,20 @@ public protocol AgentRuntimeBackend: Actor {
         rootSessionID: String,
         messageID: UUID
     ) async throws -> AgentSharedChat.Delivery
+    /// Hands `text` to the turn of the coordinator that is running, as the
+    /// operator. The model reads it beside the result of the next tool that ends,
+    /// with `instruction`, which nobody else gets; no turn starts for it. The
+    /// default throws: the message has to be sent in another way.
+    func sendSharedChatTurnMessage(
+        text: String,
+        instruction: String,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery
+    /// Takes back the message `id` of
+    /// ``sendSharedChatTurnMessage(text:instruction:rootSessionID:messageID:)``,
+    /// once its turn ended; `false` when the turn read it.
+    func takeBackSharedChatTurnMessage(id: UUID, rootSessionID: String) async -> Bool
     func drainCoordinatorSharedChatMessages(
         rootSessionID: String
     ) async -> [AgentSharedChat.Message]
@@ -261,6 +275,19 @@ extension AgentRuntimeBackend {
         messageID _: UUID
     ) async throws -> AgentSharedChat.Delivery {
         throw AgentSharedChat.Error.unavailable
+    }
+
+    public func sendSharedChatTurnMessage(
+        text _: String,
+        instruction _: String,
+        rootSessionID _: String,
+        messageID _: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        throw AgentSharedChat.Error.unavailable
+    }
+
+    public func takeBackSharedChatTurnMessage(id _: UUID, rootSessionID _: String) async -> Bool {
+        true
     }
 
     public func drainCoordinatorSharedChatMessages(

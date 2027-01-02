@@ -24,8 +24,28 @@ package enum RealtimeSockets {
         transport: RemoteTransportCore,
         match: RealtimeModelMatch
     ) -> RealtimeSocketFactory {
-        let request = webSocketRequest(for: match)
-        return {
+        production(transport: transport, request: webSocketRequest(for: match))
+    }
+
+    /// A factory that opens a WebSocket to `url` with `headers` over
+    /// `transport`, for a connection that no model match describes. Every call
+    /// opens a new connection.
+    package static func production(
+        transport: RemoteTransportCore,
+        url: URL,
+        headers: [RemoteHTTPHeader]
+    ) -> RealtimeSocketFactory {
+        production(
+            transport: transport,
+            request: RemoteWebSocketRequest(url: url, headers: headers, timeout: connectTimeout)
+        )
+    }
+
+    private static func production(
+        transport: RemoteTransportCore,
+        request: RemoteWebSocketRequest
+    ) -> RealtimeSocketFactory {
+        {
             let connection = try await transport.connectWebSocket(request)
             return RemoteRealtimeSocket(connection: connection)
         }

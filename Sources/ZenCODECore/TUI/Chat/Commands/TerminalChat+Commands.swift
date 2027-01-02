@@ -18,9 +18,9 @@ extension ChatCommandContext {
 
 struct TerminalOptionalCommandAvailability: Sendable, Equatable {
     var telegramEnabled: Bool
-    /// The session model runs on a subscription with accounts to switch
-    /// (``ChatSessionController/hasSwitchableSubscriptionAccounts()``).
-    var subscriptionAccounts = false
+    /// The facts about the subscription accounts, as
+    /// ``ChatSessionController/accountCommandFacts()`` last read them.
+    var accountFacts: ChatCommandContext = []
 
     static func load() -> Self {
         from(manifest: AgentSettingsManifestStore.load())
@@ -86,24 +86,21 @@ extension TerminalChat {
         Self.commandContext(
             builderAgentEnabled: AgentProfileStore.isBuilderAgent(selectedAgent),
             telegramEnabled: optionalCommandAvailability.telegramEnabled,
-            subscriptionAccounts: optionalCommandAvailability.subscriptionAccounts
+            accountFacts: optionalCommandAvailability.accountFacts
         )
     }
 
     nonisolated static func commandContext(
         builderAgentEnabled: Bool,
         telegramEnabled: Bool,
-        subscriptionAccounts: Bool
+        accountFacts: ChatCommandContext
     ) -> ChatCommandContext {
-        var context: ChatCommandContext = []
+        var context = accountFacts
         if builderAgentEnabled {
             context.insert(.builderAgent)
         }
         if telegramEnabled {
             context.insert(.telegramEnabled)
-        }
-        if subscriptionAccounts {
-            context.insert(.subscriptionAccounts)
         }
         return context
     }
@@ -164,6 +161,7 @@ extension TerminalChat {
                     scope: .channel,
                     availableDuringGeneration: true
                 ),
+                VoiceModeSession.liveCommandDescriptor,
                 ChatCommandDescriptor(
                     command: "/exit",
                     summary: "close session",

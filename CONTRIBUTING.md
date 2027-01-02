@@ -97,9 +97,9 @@ job. If it got no runner, run it again by hand. See
 [Docs/release.md](Docs/release.md).
 
 `Scripts/test-all.sh` runs `swift test` for the root package and the features
-with test targets (ConfluenceTools, GitTools, SwiftTools and, on macOS,
-MacosTools and XcodeTools). It skips packages that declare no test target or are
-unavailable on the platform.
+with test targets (ConfluenceTools, GithubTools, GitTools, SwiftTools and, on macOS,
+GPTLiveTools, MacosTools and XcodeTools). It skips packages that declare no test
+target or are unavailable on the platform.
 Test cases run in parallel inside each package, and up to `--jobs`
 packages (default 2) run at a time. `--only` selects packages,
 `--scratch-root` gives each package its own build directory, and `--serial`

@@ -11,6 +11,7 @@ import Darwin
 import Glibc
 #endif
 import Dispatch
+import FeatureKit
 import Foundation
 import ToolCore
 import ZenCODERuntime
@@ -336,7 +337,7 @@ extension ZenCODEAgentProfileSetupRunner {
             exitSignal.signal()
         }
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             throw ZenCODEAgentProfileSetupError.instructionEditorLaunchFailed(
                 editorCommand.displayText,

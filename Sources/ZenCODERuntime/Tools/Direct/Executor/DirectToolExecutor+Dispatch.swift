@@ -165,12 +165,8 @@ extension DirectToolExecutor {
             senderID: sharedChatSenderID,
             roomID: roomID
         )
-        let messages = await sharedChat.drain(
-            roomID: roomID,
-            participantID: participantID,
-            limit: AgentSharedChat.maximumMessagesPerInjectedPrompt
-        )
-        let deliverable = messages.filter { $0.sender.id != participantID }
+        let messages = await sharedChat.drainForTurn(roomID: roomID, participantID: participantID)
+        let deliverable = messages.filter { $0.message.sender.id != participantID }
         guard !deliverable.isEmpty else { return result }
         return result.delivering(
             liveChatPrompt: DirectSubAgentRuntime.inlineSharedChatDeliveryBlock(deliverable)

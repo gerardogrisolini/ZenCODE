@@ -316,7 +316,7 @@ public enum TerminalToolSelectionCatalog {
         featureStatuses: [SwiftFeatureStatus]
     ) -> [TerminalToolSelectionItem] {
         featureStatuses
-            .filter { $0.enabled && $0.available }
+            .filter { $0.enabled && $0.available && !offersOnlyServices($0) }
             .sorted { lhs, rhs in
                 featureTitle(lhs).localizedStandardCompare(featureTitle(rhs)) == .orderedAscending
             }
@@ -475,10 +475,22 @@ public enum TerminalToolSelectionCatalog {
         aliases.formUnion(status.tools)
         aliases.formUnion(status.toolNamePrefixes)
         aliases.formUnion(status.toolNameAliases)
-        // The `host` block of the status, or else, for one not made from a
-        // record or a bundle, that of the catalog.
-        let host = status.hostDeclaration ?? SwiftBundledFeatureCatalog.host(forFeatureID: status.id)
-        aliases.formUnion(host?.selectionReferences ?? [])
+        aliases.formUnion(hostDeclaration(of: status)?.selectionReferences ?? [])
         return aliases
+    }
+
+    /// Whether the feature works for the host alone: it offers a service and
+    /// names no tool, so there is nothing to select.
+    private static func offersOnlyServices(_ status: SwiftFeatureStatus) -> Bool {
+        status.tools.isEmpty
+            && status.toolNamePrefixes.isEmpty
+            && status.toolNameAliases.isEmpty
+            && hostDeclaration(of: status)?.services.isEmpty == false
+    }
+
+    /// The `host` block of the status, or else, for one not made from a record
+    /// or a bundle, that of the catalog.
+    private static func hostDeclaration(of status: SwiftFeatureStatus) -> SwiftFeatureHostDeclaration? {
+        status.hostDeclaration ?? SwiftBundledFeatureCatalog.host(forFeatureID: status.id)
     }
 }

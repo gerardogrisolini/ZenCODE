@@ -246,11 +246,12 @@ extension TerminalChat {
     }
 
     /// Whether live voice is busy: a live voice turn is open, or its spoken answer
-    /// plays. A paused or starting voice, and text-to-speech, are not busy.
+    /// plays. A paused or starting voice, text-to-speech, and a `/live` call,
+    /// which leaves the session model on its text turns, are not busy.
     fileprivate var isLiveVoiceBusy: Bool {
         if chatSession.isRealtimeVoiceTurnOpen { return true }
         let state = voiceSession.state
-        return state.isSpeaking && !state.isTextToSpeech
+        return state.isSpeaking && !state.isTextToSpeech && !state.isLiveCall
     }
 }
 

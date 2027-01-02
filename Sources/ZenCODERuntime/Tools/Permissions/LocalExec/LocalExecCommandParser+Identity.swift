@@ -446,6 +446,10 @@ extension LocalExecCommandParser.Reader {
             if texts.contains(where: Parser.arithmeticTests.contains) {
                 inventory.evaluatesArithmetic = true
                 arguments.forEach(noteKeptValue)
+                noteEvaluatedOperands(of: arguments)
+            }
+            guard arguments.allSatisfy(isOneWord), !hasUnfixedOperator(arguments) else {
+                throw incomplete("The operators of a test are not fixed.")
             }
         case "set":
             // `-k` makes assignments of all arguments; zsh sets an array with `-A`.
@@ -467,6 +471,39 @@ extension LocalExecCommandParser.Reader {
         default:
             break
         }
+    }
+
+    /// Whether `test` gets `word` as one argument, so that it cannot bring an
+    /// operator with it: an expansion must be in one string in double quotes,
+    /// without `@` or a flag of zsh, which make more words even there.
+    private func isOneWord(_ word: Word) -> Bool {
+        guard !word.isStatic, word.expandsText else {
+            // `=` is not static for zsh, a number such as `$?` is never split.
+            return word.isStatic || !word.value.contains { "*?[{(".unicodeScalars.contains($0) }
+        }
+        let string = text[word.start..<word.end]
+        let content = string.dropFirst().dropLast()
+        return string.first == "\"" && string.last == "\""
+            && !content.contains { $0 == "\"" || $0 == "@" }
+            && !zip(content, content.dropFirst()).contains { opening, flag in
+                (opening == "$" || opening == "{") && "=^+~\\".unicodeScalars.contains(flag)
+                    || opening == "{" && flag == "("
+            }
+    }
+
+    /// Whether an expansion stands where `test` expects an operator, which can
+    /// then be an arithmetic one: first of two words, or second of three.
+    private func hasUnfixedOperator(_ arguments: [Word]) -> Bool {
+        let hasExpansion = { (word: Word) in word.value.contains(Parser.expansionMark) }
+        return arguments
+            .split { $0.isStatic && ["-a", "-o", "!", "(", ")", "]"].contains($0.text) }
+            .contains { words in
+                switch words.count {
+                case 1: false
+                case 2, 3: hasExpansion(words[words.startIndex + words.count - 2])
+                default: words.contains(where: hasExpansion)
+                }
+            }
     }
 
     // MARK: Git

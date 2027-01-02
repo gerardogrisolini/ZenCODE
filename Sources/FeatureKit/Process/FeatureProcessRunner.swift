@@ -58,7 +58,7 @@ public enum FeatureProcessRunner {
         exitMonitor.install(on: process)
 
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             process.terminationHandler = nil
             // Nothing was handed to a child, so every pipe end is still ours.

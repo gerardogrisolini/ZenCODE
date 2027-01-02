@@ -40,6 +40,17 @@ extension TerminalChat {
         _ promptInput: String,
         origin: TerminalPromptOrigin = .local
     ) async -> TerminalSubmittedLineAction {
+        // What was said is never read as a command, nor for the mentions in it:
+        // it answers the question that waits for the user, or is a prompt.
+        if origin.spokenRequest != nil {
+            guard let outcome = await chatSession.pendingReplyAction(for: promptInput) else {
+                return .runPrompt(promptInput)
+            }
+            // Nobody typed the answer: the chat shows what was taken as one.
+            await writeSubmittedPrompt(promptInput, from: origin)
+            return await terminalAction(presenting: outcome)
+        }
+
         let prompt = promptInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else {
             if !pendingAttachments.isEmpty {
@@ -103,8 +114,8 @@ extension TerminalChat {
 
     /// The commands only the terminal runs (`/exit`, `/feature`,
     /// `/tools logs`, `/artifacts`, `/memory`, `/subagent`, `/telegram`, `/cron`,
-    /// `/voice`), once the shared dispatcher resolved them as visible channel
-    /// commands.
+    /// `/voice`, `/live`), once the shared dispatcher resolved them as visible
+    /// channel commands.
     private func channelCommandAction(_ command: String) async -> TerminalSubmittedLineAction {
         switch command {
         case "/exit":
@@ -138,7 +149,8 @@ extension TerminalChat {
         case let command where command == "/cron" || command.hasPrefix("/cron "):
             await handleCronCommand(command)
             return .continueChat
-        case let command where command == "/voice" || command.hasPrefix("/voice "):
+        case let command where VoiceModeCommand(line: command) != nil:
+            // `/voice` and `/live`.
             await handleVoiceCommand(command)
             return .continueChat
         default:
@@ -155,8 +167,10 @@ extension TerminalChat {
     ) -> TerminalPromptAttempt {
         TerminalPromptAttempt(
             prompt: prompt,
-            // The staged attachments wait for a prompt of the user.
-            attachments: isUserVisible && origin == .local ? consumePendingAttachmentsForPrompt() : [],
+            // The staged attachments wait for a prompt of the user, typed or said.
+            attachments: isUserVisible && (origin == .local || origin.spokenRequest != nil)
+                ? consumePendingAttachmentsForPrompt()
+                : [],
             origin: origin,
             locksResponseLanguage: isUserVisible,
             purpose: purpose

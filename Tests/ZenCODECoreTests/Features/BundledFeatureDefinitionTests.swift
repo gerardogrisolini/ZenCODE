@@ -164,6 +164,14 @@ struct BundledFeatureDefinitionTests {
             invocationTimeoutSeconds: 180
         ),
         DefinitionValues(
+            id: "gpt-live-tools",
+            executableName: "gpt-live-tools",
+            description: "WebRTC audio and screen video of a GPT-Live call for the /live command. It adds no tools for the model.",
+            sourceRelativePath: "Sources/Features/GPTLiveTools",
+            toolNamePrefixes: [],
+            invocationTimeoutSeconds: nil
+        ),
+        DefinitionValues(
             id: "github-tools",
             executableName: "github-tools",
             description: "Control GitHub through the REST API: pull requests, issues, Actions runs and logs, releases, and raw API calls.",

@@ -1544,6 +1544,7 @@ Commands start with `/`:
 **Voice:**
 - `/voice on` / `/voice off` — start or stop voice for this interactive session. Live models listen and speak automatically. With other models, `/voice on` reads intermediate messages and final answers aloud locally without using the microphone (`say` on macOS, `espeak-ng` or `espeak` on Linux/WSL). While the `/subagent` detail of one sub-agent is open, it reads that sub-agent's new answers instead of the main chat's (see [voice.md](voice.md#commands)).
 - `/voice pause` / `/voice resume` — suspend or resume voice; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#commands).
+- `/live [on|off|pause|resume]` — talk with GPT-Live about this session on a ChatGPT subscription, while the session's model keeps working in the chat; [what you ask for by voice](live.md#requests-by-voice) goes to the session, and consents are still given in the terminal. macOS only, with the **GPT Live** feature. It turns `/voice` off. Available while a prompt runs. See [live.md](live.md).
 
 **Scheduling:**
 - `/cron` / `/cron list` — show the `MAILTO` recipient and the scheduled prompts, each with its number, schedule, agent, working directory, output kind (`text` or `JSONL`), and prompt. See [Scheduled Prompts (crontab)](#scheduled-prompts-crontab).
@@ -1562,7 +1563,7 @@ Commands start with `/`:
 
 **Agentic workflow:**
 - `/plan <goal>` — delegate planning to a sub-agent using a profile with the `planner` role (the built-in `Planner` by default). It may ask numbered clarification blocks over multiple turns; normal replies continue that runtime-only discussion with the same Planner, while a new goal closes and replaces it. The same command family is routed by the linked Telegram chat and ACP. See [planner.md](planner.md).
-- `/plan save` — save the active plan, or the latest non-empty assistant response, as a reusable unapproved draft in the current project's plan library. When the Planner authored a sequence of plans, it saves all of them (the active plan and the queued ones) in one atomic write, in sequence order; without an active plan it can also promote the latest assistant response that contains several plans in the strict Planner format and save all of them.
+- `/plan save` — save the latest complete version of the plan in the conversation (the active plan, a later revision of it, or a plan an agent wrote) as a reusable unapproved draft in the current project's plan library. A revision replaces the saved copy; a different plan is saved beside it. The plans of a sequence are all saved, in one atomic write and in sequence order. Replies that are not a complete plan are not applied, and `/plan save` says so.
 - `/plan load` — when no plan is active, load the first saved project plan that is not completed (the oldest save among the unfinished drafts) into the current context as unapproved and pending. Use `/plan clear` first to replace an active plan; loading never resumes old execution attempts.
 - `/plan status` — show plan progress from the graph state: the active plan and, when the Planner authored a sequence, the queued plans.
 - `/plan approve` — activate the plan and start implementation. With queued plans it approves and implements only the active (first) plan.
@@ -1666,14 +1667,18 @@ are never abbreviated.
 
 ### Saving and Loading Plans
 
-`/plan save` stores a reusable copy for the current working directory. It uses
-the active plan when one exists; otherwise it can promote the latest non-empty
-assistant response into a plan. If that response is in the strict Planner format
-(`Specifiche concordate`, a numbered `Implementation plan`, and a `Dependencies:`
-line on its own line for every point), the plan is saved with its structured
-tasks and dependencies; any other response is saved as a text-only plan. The
-saved copy is reset to an unapproved draft with pending task statuses, while the
-currently active plan is left unchanged.
+`/plan save` stores a reusable copy for the current working directory of the
+latest complete version of the plan in the conversation: the active plan, a full
+revision of it written later in chat, or a plan an agent wrote. A revision keeps
+the plan id and original goal and replaces the saved copy; a different plan is
+saved beside it. Partial changes and comments are not applied, and `/plan save`
+says so when they came after the saved version: ask for the full updated plan.
+A version in the strict Planner format (`Specifiche concordate`, a numbered
+`Implementation plan`, and a `Dependencies:` line on its own line for every
+point) is saved with its structured tasks and dependencies; any other one is
+saved as a text-only plan. The saved copy is reset to an unapproved draft with
+pending task statuses. The saved plan becomes the active one, except while an
+approved plan is not completed, which stays active.
 
 The Planner may split work that is too large for one coherent plan into several
 plans to be executed in sequence, each starting with its own
@@ -1681,10 +1686,9 @@ plans to be executed in sequence, each starting with its own
 the following ones form a queue of plans saved with the session. `/plan save`
 then saves every plan of the sequence, the active one and the queued ones, in
 one atomic write and in sequence order, so their save times increase in that
-order; without an active plan it can promote and save all the plans of the
-latest assistant response in the strict Planner format, each with its own tasks
-and dependencies. Saving a plan that is already in the library again keeps its
-original position. See [planner.md](planner.md#saving-and-loading-plans).
+order; a later reply with only some complete `Piano N/M` sections updates those
+plans. Saving a plan that is already in the library again keeps its original
+position. See [planner.md](planner.md#saving-and-loading-plans).
 
 To hand a plan to another session, start a new session with `/sessions new` (or
 use any session for the same working directory with no active plan), then run
@@ -1906,11 +1910,11 @@ In a local macOS session, when a plain `Enter` or `Backspace` arrives, or the ch
 
 Full access bypasses every approval prompt: `local.exec`, the destructive tools, and the requests of feature tools such as `macos.run`. A feature's preflight still runs and can refuse a call. The commands of `local.exec` then run without the [sandbox](#command-sandbox). Full access does not expose disabled tools or bypass OS permissions. The status bar shows a red dot while active.
 
-`local.exec` asks only for a command that is to run without the [sandbox](#command-sandbox). The authorization filters shell noise so that only significant commands are part of the request. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), wrappers (`command`, plain `env`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`/`=(...)`, function bodies, and unquoted heredoc bodies are recursively inventoried, while `$((...))` arithmetic expansion and quoted heredoc bodies are treated as literal. Introspection-only forms (`command -v`) are not authorized as executions.
+`local.exec` asks only for a command that is to run without the [sandbox](#command-sandbox). The authorization filters shell noise so that only significant commands are part of the request. Comments, decorative `echo`/`printf` (without output redirections), harmless built-ins (`true`, `false`, `cd`, `pwd`, …), wrappers (`command`, plain `env`, …), and control-flow keywords are stripped or skipped. Nested commands inside shell `-c` payloads, `$(...)`/backtick command substitutions, process substitutions `<(...)`/`>(...)`/`=(...)`, function bodies, and unquoted heredoc bodies are recursively inventoried, while quoted heredoc bodies are treated as literal. Introspection-only forms (`command -v`) are not authorized as executions.
 
 What can make an approved executable run something else is part of what you approve. An environment assignment before the command counts (`GIT_PAGER=cat git log` asks for `GIT_PAGER=cat git`, which `git` alone does not cover), except for the ones that only change language, time zone, colors, or terminal size (`LC_ALL`, `TZ`, `NO_COLOR`, `CI`, …). So do the options `-c`, `--config-env`, and `--exec-path` of `git`. The name of an executable is compared ignoring letter case, the rest exactly. A plain shell variable (`x=1; cmd $x`) does not count, unless it is one that programs or the shell obey, such as `PATH`, `IFS`, `HOME`, `EDITOR`, `GIT_*`, or `LD_*`.
 
-When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. It is also the case when a redirection writes a file, in any part of the command (`ls | sort > names.txt`, `echo x >> ~/.zshrc`): the shell writes it, not an executable you approved. `/dev/null`, `/dev/stdout`, `/dev/stderr`, descriptors (`2>&1`), and redirections that only read do not count. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. A `local.exec` tool call asks at most once, with the full command; all its executables take part in the check.
+When ZenCODE cannot tell every command that would run, it does not guess: the request is for the exact command, and so is its **Always**. This is the case for an executable or an assignment that is not a fixed text (`$BIN --version`, `PATH=$x:$PATH git status`), arithmetic on a variable or a command's output (`ls $((n+1))`, `echo "$(( $(wc -l < file) + 1 ))"`), the other options of `env` (`-i`, `-u`, `-S`, …), and constructs that shells read differently or that are nested too deeply. It is also the case when a redirection writes a file, in any part of the command (`ls | sort > names.txt`, `echo x >> ~/.zshrc`): the shell writes it, not an executable you approved. `/dev/null`, `/dev/stdout`, `/dev/stderr`, descriptors (`2>&1`), and redirections that only read do not count. The request then reads `always · this exact request, across sessions`; its executables are still in bold when they are all known, as in `DIR=$(mktemp -d) swift test`, and nothing is when they are not. A shell `-c` with a payload that is not a fixed text asks for the shell too. An interpreter you approved (`sh`, `python3`, `find`, `xargs`, …) can still run anything. A `local.exec` tool call asks at most once, with the full command; all its executables take part in the check.
 
 **Always** is saved in `permissions.json` and is not asked again: it holds in
 every session, folder, and channel (terminal, macOS app, and Telegram), for
@@ -2866,9 +2870,10 @@ Closed tabs and your own work in the other tabs do not start the agent.
 Permissions, folder access, and attachments that the work it sent waits for
 start it only while voice is on and not paused, with `/voice on`, in live voice
 or text-to-speech: it then says aloud what waits and in which session, and that
-turn uses tokens too. While Telegram drives your tab,
-[the chat](#while-telegram-drives-your-tab) asks for them instead, and one that
-it cannot ask starts a turn that says what waits.
+turn uses tokens too. A [`/live`](live.md) call that is on and not paused starts
+that turn as well, and GPT-Live is given its answer to sum up aloud. While
+Telegram drives your tab, [the chat](#while-telegram-drives-your-tab) asks for
+them instead, and one that it cannot ask starts a turn that says what waits.
 
 In the shared chats of those sessions the agent reads and writes for you. A
 message to you reaches it as a notice: it is told to answer only with what you
@@ -2977,8 +2982,8 @@ When work has multiple units, dependencies, or concurrent delegation, the coordi
 
 Checkpoints are written atomically under `~/.zencode/task-graphs/<project key>/` (see [Project key](#project-key)).
 `/plan save` reuses this checkpoint directory rather than creating a separate
-plan store. It writes a draft copy of the active plan, or the latest non-empty
-assistant response, to a stable project plan-library logical session, so
+plan store. It writes a draft copy of the latest complete version of the plan in
+the conversation to a stable project plan-library logical session, so
 `/sessions new` may delete the live chat checkpoint without deleting explicitly
 saved plans. A sequence of plans is written as several draft graphs in one
 atomic checkpoint write, in sequence order; saving a plan again keeps its
