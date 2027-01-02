@@ -209,10 +209,10 @@ authorization router, shared chat, and task orchestrator. `runner(in:)` returns
 the runner a slot runs on (`nil` for a slot that is not open): use it instead
 of `runner` for the runner-level calls of the slot's sessions, such as
 `subAgentSnapshotEvents(rootSessionID:)`. A dedicated runner starts in the
-standard access mode, so an app with an app-wide mode sets it on each runner
-with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the dedicated runner
-down without disconnecting the shared MCP servers, and `shutdown()` shuts every
-dedicated runner down before the host's.
+standard access mode, so an app that starts a slot in another mode sets it on
+that slot's runner with `setLocalExecAccessMode(_:)`. `closeSlot(_:)` shuts the
+dedicated runner down without disconnecting the shared MCP servers, and
+`shutdown()` shuts every dedicated runner down before the host's.
 
 With the user's configured models, `/models` and `/think` save the choice as
 the default of the settings. A host whose sessions keep their own choices side
@@ -1485,7 +1485,9 @@ so that a request that the chat cannot ask is told in a turn.
 
 The terminal's Ctrl+G switches the runner between two access modes
 (`AgentLocalExecAccessMode`, `.standard` and `.fullAccess`); an app offers the
-same switch through the runner of its host (`sessionHost.runner`):
+same switch through the runner of its host (`sessionHost.runner`), or, for a
+slot with a dedicated runner (`usesDedicatedRunner`), through
+`sessionHost.runner(in:)`, which switches that slot's sessions alone:
 
 - `localExecAccessMode()` returns the current mode, and
   `toggleLocalExecAccessMode()` switches to the other one and returns it.

@@ -16,10 +16,9 @@ extension ZenWindowSession {
     /// defaults of that folder's project (``ChatSessionHost/newSession(in:sessionID:)``),
     /// with the agent's tools and skills and the launch's `--skills` applied.
     /// Every later `/sessions new` typed in the window keeps the selection of
-    /// the session it replaces. The slot's runner takes the app's access mode
-    /// before the first session starts; a toggle that ends while the window
-    /// opens reaches it once ``ZenAppRuntime`` registered the window. On a
-    /// failure the slot is closed, and the host shuts its runner down with it.
+    /// the session it replaces. The slot's runner is new, so its session starts
+    /// in the default access mode. On a failure the slot is closed, and the host
+    /// shuts its runner down with it.
     ///
     /// `agent`, then the model `modelID`, are selected before the window
     /// exists, in place of the defaults, which are then not started first. The
@@ -64,9 +63,6 @@ extension ZenWindowSession {
             guard let runner = await sessionHost.runner(in: slotID) else {
                 throw ChatSessionHostError.unknownSlot
             }
-            // The app's access mode, before the slot's first session starts.
-            let accessMode = runtime.localExecAccessMode
-            await runner.setLocalExecAccessMode(accessMode)
             let sessionID = "\(ChatSlotDescriptor.defaultSessionIDPrefix)-\(UUID().uuidString.lowercased())"
             let incarnation = try await sessionHost.newSession(in: slotID, sessionID: sessionID)
             try await startSession(of: incarnation.controller, agent: agent, modelID: modelID)
@@ -78,8 +74,7 @@ extension ZenWindowSession {
                 presenter: presenter,
                 guide: guide,
                 incarnation: incarnation,
-                runner: runner,
-                localExecAccessMode: accessMode
+                runner: runner
             )
             await window.start()
             // The startup offer of the task graphs earlier sessions left

@@ -2781,7 +2781,9 @@ keep there is lost.
   tab.
 
 Work you do by yourself in the other tabs gets no row. Ask the agent to show a
-session to bring its tab to the front.
+session to bring its tab to the front. Full access (`Ctrl+G`) stays in the tab
+where you turn it on, and a session opened from another tab starts in the
+default mode.
 
 The other sessions stay open after `/sessions new` and `/sessions load`. When you
 exit your `zen`, it asks whether to close them too.

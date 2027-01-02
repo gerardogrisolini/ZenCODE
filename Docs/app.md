@@ -323,15 +323,15 @@ them: 12 points (`ZenFonts.gutter`), and 11 in the details of a tool call
 (`ZenFonts.detailGutter`). The numbers of a block are as wide as each other, and
 so are the markers of a diff, so its code starts in one column.
 On a dark background the primary text is a light gray, as in a terminal profile,
-not pure white. The [status bar](#status-bar) is at 13 points
-(`ZenFonts.status`) and the composer's key hint above it at 12
-(`ZenFonts.keyHint`). The chat reader, the rest of the
-sidebars, the choice popovers, and the dialogs have the same size
+not pure white. The composer's key hint is at 12 points
+(`ZenFonts.keyHint`). The [status bar](#status-bar) below it
+(`ZenFonts.status`), the chat reader, the rest of the
+sidebars, the choice popovers, and the dialogs have the size of the conversation
 (`ZenFonts.text`), with 13 points for the secondary lines outside the
 conversation (`ZenFonts.small`), 15 for the text of their glass buttons
 (`ZenFonts.button`), and larger titles. The only smaller characters are the
-reasoning, the target and details of a tool call, the line numbers, the status
-bar, the key hint, the number on a toolbar badge, and the glyphs of the small
+reasoning, the target and details of a tool call, the line numbers, the key
+hint, the number on a toolbar badge, and the glyphs of the small
 controls. The fonts are in `ZenFonts` alone. What macOS draws has its own font:
 the menu bar, context menus, the title of the window, tooltips, and alerts and
 confirmation dialogs.
@@ -1052,6 +1052,8 @@ bringing the window forward. The guide never moves the screen otherwise.
 - A session that Telegram drives takes no prompt, message, answer, or stop. A
   guide that Telegram drives
   [goes on guiding](#while-telegram-drives-the-guide).
+- The guide's Full Access mode does not pass to the sessions it guides: each
+  session keeps its own.
 
 ### Closing a session that opened others
 
@@ -1220,7 +1222,7 @@ drawn with an SF Symbol for each state:
 - the selected agent's name, the model, and the thinking level, with a spinner
   while a turn runs; the model is named as in the terminal, by the provider's
   model id (`claude-opus-5-5`, not the settings' `claude:claude-opus-5-5`);
-- the context window, `used / max`, with a small gauge. It shows from the start
+- the context window, `used / max`, with a gauge. It shows from the start
   of the session, with the limit configured for the model in the settings
   (`0.0k / <max>`), until the first turn reports the window of the runtime;
   without a configured limit it appears with that first report;
@@ -1335,8 +1337,9 @@ turns. In the app `/models` and `/think` change only their session: they do not
 save the model or the thinking level as the defaults of the settings, as they
 do in the terminal. A change in a session therefore never reaches the sessions
 opened after it, which start from the defaults of their folder and the
-launch options (`--agent`, `--model`, `--skills`). **Full Access** stays
-app-wide, and reaches sessions opened later too (see
+launch options (`--agent`, `--model`, `--skills`). **Full Access** belongs
+to the session that switches it on, and to its sub-agents: the other sessions,
+also those opened later, keep their own mode (see
 [Toolbar and menus](#toolbar-and-menus)).
 
 Sessions in the same folder share its files: a change one session makes is seen
@@ -1480,13 +1483,15 @@ bypasses the same approvals as the terminal (see [zen.md](zen.md)), and it
 does not enable disabled tools or bypass the permissions of macOS. The commands
 of `local.exec` then run without the
 [command sandbox](zen.md#command-sandbox). The mode
-is app-wide: one switch applies to every session, also to a turn that runs,
-from its next tool call. Every open session shows it, with a red dot as the
-first fragment of its status bar and the terminal's message in its
-conversation (`Mode: full access — local.exec commands run without
-approval.`, then `Mode: default — local.exec approvals restored.`); a session
-added later starts in the current mode. It is never saved: every launch
-starts in the default mode.
+belongs to the session shown, and to its sub-agents: a switch applies to them
+also while a turn runs, from its next tool call, and the other sessions keep
+their own mode. The session shows it, with a red dot as the first fragment of
+its status bar and the terminal's message in its conversation (`Mode: full
+access — local.exec commands run without approval.`, then `Mode: default —
+local.exec approvals restored.`). It stays on after `/sessions new` and
+`/sessions load` in the same window, which keep its runner. A session opened
+later, also one that another session opens with the session tools, starts in
+the default mode. It is never saved: every launch starts in the default mode.
 
 ## Keyboard shortcuts
 
@@ -1502,7 +1507,7 @@ starts in the default mode.
 | ←, →, Home, End | Chat tab, reader open | Shows the previous, next, first, or last chat message, also from the composer |
 | ↑, ↓ | Chat tab, reader open | Scrolls the chat message shown, also from the composer, ahead of the history and the suggestions |
 | ⌃Y | Menu bar | Shows or hides the chat reader |
-| ⌃G | Menu bar | Turns Full Access on or off, for every session |
+| ⌃G | Menu bar | Turns Full Access on or off, for the session shown |
 | Esc | Chat tab | Denies the tool call while a tool consent waits, otherwise stops the turn (asking first) and, in the session live voice follows, the spoken answer of live voice; never clears the draft |
 | Esc | Sub-agent tab | Does nothing |
 | ⌘. | Window | Stops the turn, from any tab, asking first |

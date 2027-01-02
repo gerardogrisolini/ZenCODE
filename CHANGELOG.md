@@ -48,6 +48,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
   as Markdown entities, no longer reach your terminal. Only `http` and `https`
   links are clickable.
 
+### Changed
+
+- **macOS app:** the status bar has the size of the conversation, 14 points
+  instead of 13, as in the terminal. The composer's key hint above it stays at 12.
+  The gauge of the context window is twice as wide and three times as high.
+- **macOS app:** Full Access (⌃G) applies only to the session in which you turn it
+  on, as the terminal's Ctrl+G does. Before, it applied to every session, also to
+  those opened later and to the one Telegram drives. Now a session opened later,
+  also by another session, starts in the default mode.
+
 ### Fixed
 
 - Linux: setup downloads the speech recognition model of Telegram voice messages

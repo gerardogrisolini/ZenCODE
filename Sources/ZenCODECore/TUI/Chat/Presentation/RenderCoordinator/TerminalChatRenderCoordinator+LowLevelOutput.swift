@@ -12,7 +12,14 @@ import ZenCODERuntime
 extension TerminalChatRenderCoordinator {
     // MARK: - Low-level output
 
-    func renderMarkdownMessage(_ markdown: String, to channel: OutputChannel = .standardOutput) {
+    /// `preservingSGR` keeps the colors already in `markdown`: only for Markdown
+    /// whose layout removes the sequences of the model's text, such as
+    /// ``TerminalTaskGraphLayout``.
+    func renderMarkdownMessage(
+        _ markdown: String,
+        to channel: OutputChannel = .standardOutput,
+        preservingSGR: Bool = false
+    ) {
         guard !markdown.isEmpty else {
             return
         }
@@ -21,9 +28,10 @@ extension TerminalChatRenderCoordinator {
             presentationPrefixWidth: TerminalANSIText.visibleWidth(""),
             codeBlocksUseEraseToEndOfLine: true
         )
+        formatter.preservesSGR = preservingSGR
         // Sub-agent responses, plans, and notices carry text of the model.
         let source = TerminalTranscriptRendering.panelSafeText(
-            markdown, preservingTabs: true, preservingJoiners: true
+            markdown, preservingTabs: true, preservingSGR: preservingSGR, preservingJoiners: true
         )
         let rendered = Self.indentedMarkdown(
             formatter.consume(source) + formatter.finish(),

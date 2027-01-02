@@ -26,11 +26,11 @@ import ZenCODECore
 /// menu key equivalent, ⌃Y reaches it before the focused composer, whose text
 /// view would read it as the emacs yank.
 ///
-/// Full Access (⌃G) is checked while the app's runners run `local.exec` and
+/// Full Access (⌃G) is checked while the session shown runs `local.exec` and
 /// the destructive tools without asking (``ZenWindowSession/isFullAccess``);
-/// it switches the mode on the runner of every session, as the terminal's
-/// Ctrl+G, also while a turn generates. As a menu key equivalent, ⌃G reaches
-/// it before the focused composer's text view, like ⌃Y.
+/// it switches the mode of that session alone, on its runner, as the
+/// terminal's Ctrl+G, also while a turn generates. As a menu key equivalent,
+/// ⌃G reaches it before the focused composer's text view, like ⌃Y.
 ///
 /// Voice Mode is checked while the app's voice mode is on
 /// (``ZenWindowSession/voiceState``, one for every session) and runs

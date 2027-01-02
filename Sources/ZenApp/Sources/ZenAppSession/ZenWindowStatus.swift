@@ -35,8 +35,8 @@ public struct ZenWindowStatus: Equatable, Sendable {
     public var gitStatus: TerminalGitStatusSummary?
     /// The window's workspace.
     public var workspace: URL
-    /// The app's access mode, the same on every window's runner and in every
-    /// window (``ZenAppRuntime/localExecAccessMode``).
+    /// The access mode of the window's session, as its runner has it
+    /// (``ZenWindowSession/toggleFullAccess()``).
     public var localExecAccessMode: AgentLocalExecAccessMode
 
     public init(workspace: URL, localExecAccessMode: AgentLocalExecAccessMode = .standard) {

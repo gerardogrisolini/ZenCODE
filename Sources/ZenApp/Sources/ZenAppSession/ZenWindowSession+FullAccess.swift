@@ -4,7 +4,7 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The app's access mode as a window shows and switches it.
+//  The session's access mode, as the window shows and switches it.
 //
 
 import Foundation
@@ -13,38 +13,40 @@ import ZenCODECore
 extension ZenWindowSession {
     // MARK: - Full access
 
-    /// The app's runners, this window's among them, run `local.exec` and the
-    /// destructive direct tools without asking for consent
-    /// (``ZenAppRuntime/localExecAccessMode``).
+    /// The session runs `local.exec` and the destructive direct tools without
+    /// asking for consent: its access mode is
+    /// ``AgentLocalExecAccessMode/fullAccess`` (``ZenWindowStatus/localExecAccessMode``).
     public var isFullAccess: Bool {
-        runtime?.localExecAccessMode == .fullAccess
+        status.localExecAccessMode == .fullAccess
     }
 
-    /// Switches the app's access mode, for every session, as the terminal's
-    /// Ctrl+G does (``ZenAppRuntime/toggleLocalExecAccessMode()``); also
-    /// while a turn runs. Refused while Telegram drives the slot: the session
-    /// the chat drives keeps its access mode. Does nothing once the window
-    /// closed.
+    /// Switches the access mode of this session alone, on its runner
+    /// (``runner``), as the terminal's Ctrl+G does; also while a turn runs,
+    /// from its next gated tool call, and for its sub-agents too. The other
+    /// sessions keep their own mode. Refused while Telegram drives the slot:
+    /// the session the chat drives keeps its access mode. Does nothing once
+    /// the window closed.
     public func toggleFullAccess() {
         guard !isClosed else { return }
         guard !refusedWhileDormant() else { return }
-        runtime?.toggleLocalExecAccessMode()
+        let previous = accessModeToggle
+        let runner = runner
+        accessModeToggle = Task { [weak self] in
+            await previous?.value
+            guard let self, !self.isClosed else { return }
+            let mode = await runner.toggleLocalExecAccessMode()
+            self.localExecAccessModeDidChange(mode)
+        }
     }
 
-    /// The runtime's access mode changed to `mode`: the status bar shows it
-    /// and the transcript gets the terminal's message.
+    /// The session's access mode became `mode`: the status bar shows it, and
+    /// the transcript gets the terminal's message.
     func localExecAccessModeDidChange(_ mode: AgentLocalExecAccessMode) {
         guard !isClosed else { return }
-        adoptLocalExecAccessMode(mode)
+        status.localExecAccessMode = mode
         appendLocalNow(.local(
             text: ChatSessionNoticeText.localExecAccessModeChangeText(mode),
             isFailure: false
         ))
-    }
-
-    /// Shows `mode` in the status bar, without a message row.
-    func adoptLocalExecAccessMode(_ mode: AgentLocalExecAccessMode) {
-        guard !isClosed, status.localExecAccessMode != mode else { return }
-        status.localExecAccessMode = mode
     }
 }

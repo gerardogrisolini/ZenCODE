@@ -201,12 +201,14 @@ extension TerminalMarkdownStreamFormatter {
         // Leave room for the chat inset (`reservedInsetWidth`) plus any
         // presentation-only prefix applied by the caller after Markdown has
         // been laid out.
-        TerminalSwiftMarkdownRenderer(
+        var renderer = TerminalSwiftMarkdownRenderer(
             supportsHyperlinks: supportsHyperlinks,
             renderWidth: codeBlockWidth,
             palette: palette,
             codeBlocksUseEraseToEndOfLine: codeBlocksUseEraseToEndOfLine
         )
+        renderer.preservesSGR = preservesSGR
+        return renderer
     }
 
     /// Code is emitted directly by the stream (rather than via `makeRenderer`)

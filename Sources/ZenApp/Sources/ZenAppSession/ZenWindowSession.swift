@@ -90,11 +90,12 @@ import ZenCODECore
 /// model, agent, thinking level, tools, and skills of its sessions change
 /// while the sessions of the other slots run, without restarting them.
 ///
-/// The access mode (``ZenAppRuntime/localExecAccessMode``, the terminal's
-/// Ctrl+G) is app-wide: ``toggleFullAccess()`` changes it on the runner of
-/// every session, and each open session shows the change in its status bar
-/// (``ZenWindowStatus/localExecAccessMode``) and in a message row. A session
-/// added later starts with the current mode, without the row.
+/// The access mode (``ZenWindowStatus/localExecAccessMode``, the terminal's
+/// Ctrl+G) is the session's own: ``toggleFullAccess()`` changes it on the
+/// window's runner only, and the status bar shows the change with a message
+/// row. Its sub-agents run on the same runner, so they follow it. A session
+/// that opens, also one that another session opens, starts in the default
+/// mode, and the mode is never persisted.
 ///
 /// `/telegram on` hands the window's slot to the Telegram chat that setup
 /// linked, as in the terminal: the chat drives the session, and the window is
@@ -451,6 +452,9 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored var gitTask: Task<Void, Never>?
     @ObservationIgnored var gitRefreshPending = false
     @ObservationIgnored var statusTask: Task<Void, Never>?
+    /// The latest toggle of the access mode; each one waits for the one
+    /// before it, so they reach the runner in order.
+    @ObservationIgnored var accessModeToggle: Task<Void, Never>?
     /// The model, thinking level, agent, or command context of the next turn
     /// may have changed since they were read.
     @ObservationIgnored var statusFactsAreStale = true
@@ -504,8 +508,7 @@ public final class ZenWindowSession: Identifiable {
         presenter: ZenWindowPresenter,
         guide: ZenSessionGuide,
         incarnation: ChatSessionIncarnation,
-        runner: AgentCoreSessionRunner,
-        localExecAccessMode: AgentLocalExecAccessMode
+        runner: AgentCoreSessionRunner
     ) {
         self.id = id
         self.workspace = workspace
@@ -517,10 +520,7 @@ public final class ZenWindowSession: Identifiable {
         self.presenter = presenter
         self.guide = guide
         self.current = incarnation
-        self.status = ZenWindowStatus(
-            workspace: workspace,
-            localExecAccessMode: localExecAccessMode
-        )
+        self.status = ZenWindowStatus(workspace: workspace)
         self.sharedChatObservation = ZenSharedChatObservation(environment: .runner(runner))
         self.voiceHost = ZenWindowVoiceHost(windowID: id, voice: runtime.voice)
         let sessionHost = runtime.sessionHost

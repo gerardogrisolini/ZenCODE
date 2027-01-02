@@ -23,9 +23,10 @@ import SwiftUI
 /// Only the text of the reasoning and the target and the details of a tool call
 /// are smaller, with ``detail``. The composer and the turns of the artifacts
 /// sidebar have ``transcript`` too. The rest of the app has ``text``, in the
-/// same size; only the status bar, with ``status``, and the composer's key hint
-/// above it, with ``keyHint``, are smaller. ``small`` is for the secondary lines
-/// of the sidebars, the popovers, and the dialogs, never for the conversation.
+/// same size, and so has the status bar, with ``status``, as in the terminal;
+/// only the composer's key hint above it, with ``keyHint``, is smaller.
+/// ``small`` is for the secondary lines of the sidebars, the popovers, and the
+/// dialogs, never for the conversation.
 ///
 /// A glass button, and a glass menu, ignore the font of their environment: a
 /// text in their label sets ``button`` itself.
@@ -57,9 +58,9 @@ public enum ZenFonts {
     /// The line numbers in the details of a tool call, two points under
     /// ``detail``.
     public static let detailGutter: Font = font(.regular, size: 11)
-    /// The status bar: one point under ``text``.
-    public static let status: Font = font(.regular, size: 13)
-    /// The composer's key hint, above the status bar: one point under
+    /// The status bar, in the size of ``text``.
+    public static let status: Font = font(.regular, size: size)
+    /// The composer's key hint, above the status bar: two points under
     /// ``status``.
     public static let keyHint: Font = font(.regular, size: 12)
     /// Secondary lines outside the conversation.

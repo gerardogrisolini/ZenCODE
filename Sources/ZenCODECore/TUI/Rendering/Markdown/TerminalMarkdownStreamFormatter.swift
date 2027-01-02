@@ -57,6 +57,8 @@ public struct TerminalMarkdownStreamFormatter {
     /// instead of padding spaces. Only for surfaces whose rows end up in the
     /// terminal scrollback, where padding spaces would be wrapped on a resize.
     let codeBlocksUseEraseToEndOfLine: Bool
+    /// See ``TerminalSwiftMarkdownRenderer/preservesSGR``.
+    var preservesSGR = false
 
     /// Visible terminal width used for structured Markdown reflow. When no fixed
     /// width was injected (production), this is re-read on each access so output

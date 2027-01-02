@@ -21,6 +21,9 @@ package enum TerminalTaskGraphLayout {
         tasks: [TaskRecordView],
         ansiEnabled: Bool = AgentOutput.standardErrorIsTerminal
     ) -> String {
+        // The terminal keeps the SGR sequences of the colored form, so the text
+        // of a model must not carry its own.
+        let modelText: (String) -> String = { ansiEnabled ? withoutSequences($0) : $0 }
         let summary = TaskPresentation.summarySegments(tasks).map { segment in
             segment.role.map {
                 summarySegment(
@@ -44,7 +47,7 @@ package enum TerminalTaskGraphLayout {
             "🫧 \(taskHeader)  \(graphBadge)",
             summary.joined(separator: " "),
             "",
-            "**Graph:** `\(graph.id)` · **revision:** `\(graph.revision)`",
+            "**Graph:** `\(modelText(graph.id))` · **revision:** `\(graph.revision)`",
         ]
         if tasks.isEmpty {
             lines.append("No tasks.")
@@ -66,22 +69,29 @@ package enum TerminalTaskGraphLayout {
             var suffix: [String] = []
             suffix.append("complexity: `\(view.task.complexity)/10`")
             if let agentID = view.task.assigneeAgentID {
-                suffix.append(agentID)
+                suffix.append(modelText(agentID))
             }
             switch TaskPresentation.blockage(of: view) {
             case let .waitsFor(taskIDs):
-                suffix.append("waits: " + taskIDs.map { "`\($0)`" }.joined(separator: ", "))
+                suffix.append("waits: " + taskIDs.map { "`\(modelText($0))`" }.joined(separator: ", "))
             case let .reason(reason):
-                suffix.append(reason)
+                suffix.append(modelText(reason))
             case nil:
                 break
             }
             let metadata = suffix.joined(separator: " · ")
-            let title = ChatSessionNoticeText.escapedTaskMarkdown(view.task.title)
-            lines.append("\(marker) `\(view.task.id)`  \(title)  \(percentBadge)")
+            let title = modelText(ChatSessionNoticeText.escapedTaskMarkdown(view.task.title))
+            lines.append("\(marker) `\(modelText(view.task.id))`  \(title)  \(percentBadge)")
             lines.append(contentsOf: detailLines(metadata, ansiEnabled: ansiEnabled))
         }
         return lines.joined(separator: "\n   ") + "\n\n"
+    }
+
+    /// `text` without escape characters, also those written as a numeric entity,
+    /// which Markdown would decode.
+    private static func withoutSequences(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{1B}", with: " ")
+            .replacingOccurrences(of: "&#", with: "&amp;#")
     }
 
     /// Renders task metadata as indented detail lines under the task's header

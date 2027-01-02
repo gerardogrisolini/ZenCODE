@@ -68,6 +68,10 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     /// padding spaces (see `TerminalCodeBlockRenderer.renderBackgroundRow`).
     private let codeBlocksUseEraseToEndOfLine: Bool
 
+    /// Whether the text of the source keeps its SGR sequences: only for Markdown
+    /// that ZenCODE itself colored, such as the task section.
+    var preservesSGR = false
+
     /// Visible width used for rules, tables, and code surfaces. The shared
     /// lookup is short-lived and has no terminal input/output interaction.
     var renderWidth: Int {
@@ -348,7 +352,9 @@ struct TerminalSwiftMarkdownRenderer: MarkupVisitor {
     /// character only here, in the parsed text. The joiners that the source of
     /// the main chat kept stay.
     mutating func visitText(_ text: Text) -> String {
-        TerminalTranscriptRendering.panelSafeText(text.string, preservingTabs: true, preservingJoiners: true)
+        TerminalTranscriptRendering.panelSafeText(
+            text.string, preservingTabs: true, preservingSGR: preservesSGR, preservingJoiners: true
+        )
     }
 
     /// A link or image destination, where entities decode too, on one line and

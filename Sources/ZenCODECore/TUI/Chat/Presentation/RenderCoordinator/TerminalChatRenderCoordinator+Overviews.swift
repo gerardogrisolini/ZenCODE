@@ -239,7 +239,8 @@ extension TerminalChatRenderCoordinator {
         }
         switch overview.content {
         case let .markdown(markdown):
-            renderMarkdownMessage(markdown)
+            // The task section, which its layout already colored.
+            renderMarkdownMessage(markdown, preservingSGR: true)
         case let .subAgents(
             text,
             partialResponses,

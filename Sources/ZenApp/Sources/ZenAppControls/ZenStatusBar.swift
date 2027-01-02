@@ -35,7 +35,7 @@ public struct ZenStatusBarState: Equatable, Sendable {
     public var subscriptionUsage: DirectAgentSubscriptionUsageStatus?
     /// The git working-tree summary of the workspace.
     public var gitStatus: TerminalGitStatusSummary?
-    /// The app's access mode: full access shows a red dot first.
+    /// The access mode of the session shown: full access shows a red dot first.
     public var localExecAccessMode: AgentLocalExecAccessMode
     /// The app's voice mode, one for every window: while it is on, its
     /// indicator follows the red dot.
@@ -83,7 +83,7 @@ public struct ZenStatusBarState: Equatable, Sendable {
 /// listening, `mic.slash` paused, `waveform` reading aloud, with its tooltip,
 /// which says when live voice follows another session), a
 /// spinner while generating, the agent's name, model and thinking, the
-/// context window with a small gauge, the live elapsed time (refreshed every
+/// context window with a gauge, the live elapsed time (refreshed every
 /// second) or the last response duration, token counts, subscription usage,
 /// and the git summary.
 public struct ZenStatusBar: View {
@@ -185,20 +185,24 @@ public struct ZenStatusBar: View {
     }
 }
 
-/// The small linear gauge next to the context-window counter.
+/// The linear gauge next to the context-window counter.
 struct ZenContextGauge: View {
+    private static let size = CGSize(width: 64, height: 12)
+
     @Environment(\.zenPalette) private var palette
     let fraction: Double
 
     var body: some View {
         Capsule()
             .fill(palette.textMuted.opacity(0.35))
-            .frame(width: 32, height: 4)
+            .frame(width: Self.size.width, height: Self.size.height)
             .overlay(alignment: .leading) {
                 Capsule()
                     .fill(palette.accentCount)
-                    .frame(width: max(2, 32 * fraction), height: 4)
+                    .frame(width: max(2, Self.size.width * fraction), height: Self.size.height)
             }
+            // A fill narrower than the height would stick out of the round end.
+            .clipShape(Capsule())
             .accessibilityLabel("Context window")
             .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
     }

@@ -24,12 +24,13 @@ import ZenCODECore
 /// `/think` change only their session: the app does not
 /// persist the model selections (`persistsModelSelections: false`).
 ///
-/// The access mode (``localExecAccessMode``, the terminal's Ctrl+G) is
-/// app-wide: one toggle (``toggleLocalExecAccessMode()``) changes it on the
-/// host's runner and on the runner of every session, and every open session
-/// shows it. It is never persisted: each launch starts in the default mode.
+/// The access mode (``ZenWindowStatus/localExecAccessMode``, the terminal's
+/// Ctrl+G) belongs to each session: ``ZenWindowSession/toggleFullAccess()``
+/// changes it on the session's runner only, and a session that opens starts
+/// in the default mode. It is never persisted: each launch starts in the
+/// default mode.
 ///
-/// Live voice (`/voice`) is app-wide too: one microphone, with one state
+/// Live voice (`/voice`) is app-wide: one microphone, with one state
 /// (``voiceState``) that every session shows. It follows the active session
 /// (``activeVoiceWindowID``), the last one that the window showed
 /// (``windowDidBecomeActive(_:)``) or that ran `/voice`, and runs while that
@@ -58,12 +59,6 @@ public final class ZenAppRuntime {
     @ObservationIgnored weak var workspaceWindow: ZenWorkspaceWindow?
     /// ``shutdown()`` ran.
     public internal(set) var isShutDown = false
-    /// The app's access mode for `local.exec` and the destructive direct
-    /// tools, as of the last toggle that finished, on the host's runner and
-    /// on every session's: in
-    /// ``AgentLocalExecAccessMode/fullAccess`` they run without asking for
-    /// consent.
-    public internal(set) var localExecAccessMode: AgentLocalExecAccessMode
     /// What voice mode does now, for every session: on, paused, speaking,
     /// starting. `isSpeaking` follows the controller's reports at once, ahead
     /// of the session's own state, so Esc can stop a spoken answer as soon as
@@ -85,10 +80,6 @@ public final class ZenAppRuntime {
 
     @ObservationIgnored let authorizer: ChatToolConsentAuthorizer
     @ObservationIgnored let openExternal: @Sendable (ChatOpenTarget) async throws -> Void
-    /// The host's runner: the source of the access mode, which every session's
-    /// runner follows (``ZenWindowSession/runner``, the sibling each slot
-    /// runs its sessions on).
-    @ObservationIgnored let runner: AgentCoreSessionRunner
     /// The open sessions, in the order they opened.
     var windows: [ZenWindowSession] = []
     @ObservationIgnored var workspaceOpenings: [String: Int] = [:]
@@ -102,10 +93,6 @@ public final class ZenAppRuntime {
     /// app's window appears, and it works also once that one closed.
     @ObservationIgnored package var showWorktreeClosure: (@MainActor () -> Void)?
     @ObservationIgnored var shellObservation: Task<Void, Never>?
-    /// The latest toggle of the access mode, or alignment of a window that
-    /// opened; each one waits for the one before it, so they reach the
-    /// runners in order.
-    @ObservationIgnored var accessModeToggle: Task<Void, Never>?
     /// Voice mode, for every session.
     @ObservationIgnored let voice: ZenAppVoice
     /// `/cron` of every session, on the user's crontab: one for the app, as
@@ -261,7 +248,6 @@ public final class ZenAppRuntime {
             sleepAssertionReason: "ZenCODE app session active"
         )
         let shell = await sessionHost.shellSnapshot
-        let accessMode = await runner.localExecAccessMode()
         let voice = await ZenAppVoice(session: VoiceModeSession())
         let projects = ZenProjectRegistry(directoryURL: ZenProjectRegistry.defaultDirectoryURL)
         await projects.reload()
@@ -270,9 +256,7 @@ public final class ZenAppRuntime {
         self.sessionHost = sessionHost
         self.authorizer = authorizer
         self.openExternal = openExternal
-        self.runner = runner
         self.shell = shell
-        self.localExecAccessMode = accessMode
         self.voice = voice
         if let worktree = configuration.worktree {
             // Weak: the runtime owns the closure.
@@ -343,8 +327,6 @@ public final class ZenAppRuntime {
         windows.append(window)
         projects.record(workspace)
         usedMenuWorktrees.formUnion(menuWorktrees.keys.filter { Self.isInside(path, directory: $0) })
-        // A toggle that finished while the window was opening, or still runs.
-        alignLocalExecAccessMode(of: window)
         return window
     }
 

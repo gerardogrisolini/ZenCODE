@@ -10,6 +10,7 @@
 import Foundation
 import Markdown
 import Testing
+import ZenCODERuntime
 @testable import ZenCODECore
 
 @Suite(.timeLimit(.minutes(1)))
@@ -52,5 +53,39 @@ struct TerminalModelTextSafetyTests {
         #expect(links.components(separatedBy: "\u{1B}]8;;").count == 3) // One open, one close.
         #expect(links.contains("\u{1B}]8;;https://example.com/  x\u{1B}\\"))
         #expect(!links.unicodeScalars.contains("\u{07}"))
+    }
+
+    /// The task section is the one Markdown that ZenCODE colors before the
+    /// renderer: its colors stay sequences, those of the model's text do not.
+    @Test
+    func theTaskSectionKeepsItsColorsAndNoSequenceOfTheModel() async {
+        let hidden = "\u{1B}[8m \u{1B}]52;c;QQ==\u{07} &#27;[8m"
+        let tasks = [
+            TaskRecord(id: "first", title: "First", order: 1, status: .completed),
+            TaskRecord(id: "second\u{1B}[8m", title: "Second \(hidden)", order: 2),
+        ]
+        let graph = TaskGraphSnapshot(id: "graph", source: .manual, state: .active, tasks: tasks)
+        let views = tasks.map {
+            TaskRecordView(
+                graphID: graph.id, graphRevision: 1, graphState: .active, task: $0,
+                isRunnable: false, blockedBy: [], blockedReason: "reason \(hidden)", dependents: []
+            )
+        }
+        let coordinator = TerminalChatRenderCoordinator(
+            stdinIsTerminal: true, standardOutput: nil, standardError: nil,
+            standardOutputIsTerminal: true, standardErrorIsTerminal: true, capturesWrites: true
+        )
+        await coordinator.renderTaskGraphOverview(
+            signature: "tasks",
+            markdown: TerminalTaskGraphLayout.markdown(graph: graph, tasks: views, ansiEnabled: true)
+        )
+        let output = await coordinator.capturedWriteEvents().map(\.text).joined()
+
+        #expect(output.contains("\(TerminalStyle.Accent.primary)Tasks:\(TerminalStyle.reset)"))
+        #expect(output.contains("\(TerminalStyle.Status.color(for: .inactive))[0%]\(TerminalStyle.reset)"))
+        #expect(!output.contains("\u{1B}[8m"))
+        let text = output.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+        #expect(text.contains("Second") && text.contains("reason"))
+        #expect(!text.unicodeScalars.contains("\u{1B}") && !text.unicodeScalars.contains("\u{07}"))
     }
 }
