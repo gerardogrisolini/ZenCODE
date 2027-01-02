@@ -73,6 +73,24 @@ extension DirectToolRuntimeBackend {
         )
     }
 
+    public func sendSharedChatTurnMessage(
+        text: String,
+        instruction: String,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        try await toolExecutor.sendSharedChatTurnMessage(
+            text: text,
+            instruction: instruction,
+            rootSessionID: rootSessionID,
+            messageID: messageID
+        )
+    }
+
+    public func takeBackSharedChatTurnMessage(id: UUID, rootSessionID: String) async -> Bool {
+        await toolExecutor.takeBackSharedChatTurnMessage(id: id, rootSessionID: rootSessionID)
+    }
+
     public func drainCoordinatorSharedChatMessages(
         rootSessionID: String
     ) async -> [AgentSharedChat.Message] {

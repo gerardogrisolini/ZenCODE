@@ -97,6 +97,8 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
     /// Mutable context stored separately from the stable system prompt (v5+).
     /// Optional decoding keeps v1–v4 snapshots restorable as legacy prompts.
     public let dynamicContext: String?
+    /// The conversation of the runtime, without what was said in the live calls
+    /// that led to its prompts, whoever saves it.
     public let history: [AgentRuntimeMessage]
     public let transcriptHistory: [AgentRuntimeMessage]?
     public let activePlan: TerminalSessionPlan?
@@ -173,7 +175,7 @@ public struct TerminalSavedSession: Codable, Equatable, Sendable {
         self.contextWindow = contextWindow
         self.systemPrompt = systemPrompt?.nilIfBlank
         self.dynamicContext = dynamicContext?.nilIfBlank
-        self.history = history
+        self.history = history.map(\.withoutSpokenContext)
         self.transcriptHistory = transcriptHistory
         self.activePlan = activePlan
         self.queuedPlans = queuedPlans

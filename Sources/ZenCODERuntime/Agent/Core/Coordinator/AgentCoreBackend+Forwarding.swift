@@ -98,6 +98,30 @@ extension AgentCoreBackend {
         )
     }
 
+    /// See ``AgentRuntimeBackend/sendSharedChatTurnMessage(text:instruction:rootSessionID:messageID:)``.
+    func sendSharedChatTurnMessage(
+        text: String,
+        instruction: String,
+        rootSessionID: String,
+        messageID: UUID
+    ) async throws -> AgentSharedChat.Delivery {
+        guard let activeBackend else {
+            throw AgentSharedChat.Error.unavailable
+        }
+        return try await activeBackend.sendSharedChatTurnMessage(
+            text: text,
+            instruction: instruction,
+            rootSessionID: rootSessionID,
+            messageID: messageID
+        )
+    }
+
+    /// See ``AgentRuntimeBackend/takeBackSharedChatTurnMessage(id:rootSessionID:)``.
+    /// Without a backend nothing was read.
+    func takeBackSharedChatTurnMessage(id: UUID, rootSessionID: String) async -> Bool {
+        await activeBackend?.takeBackSharedChatTurnMessage(id: id, rootSessionID: rootSessionID) ?? true
+    }
+
     /// Resolves the backend, whose runtime holds the rooms, for a message that
     /// comes before the first prompt. It does not load the model, and does
     /// nothing once a backend is resolved.

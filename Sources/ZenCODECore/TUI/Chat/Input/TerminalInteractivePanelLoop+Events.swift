@@ -13,7 +13,9 @@ extension TerminalInteractivePanelLoop {
         _ line: String,
         origin: TerminalPromptOrigin = .local
     ) async -> Bool {
-        let shouldSuspendPanel = TerminalChat.shouldSuspendPanelInput(for: line)
+        // What was said is never a command, so it suspends no panel.
+        let shouldSuspendPanel = origin.spokenRequest == nil
+            && TerminalChat.shouldSuspendPanelInput(for: line)
         let wasDormant = chat.sessionHost.activeChannel(in: chat.terminalSlotID) != .primary
         if shouldSuspendPanel {
             await stopPanelInput(clearPanel: false)
@@ -425,6 +427,15 @@ extension TerminalInteractivePanelLoop {
             return true
         }
         let nextPrompt = queuedPrompts.dequeue()!
+        // A plan may wait for its goal since the request by voice was queued,
+        // and what was said never gives it.
+        if let request = nextPrompt.origin.spokenRequest,
+           let reason = chat.chatSession.spokenRequestRefusal() {
+            await refreshQueuedPromptCount()
+            await refuse(request, reason: reason)
+            scheduleQueuedPromptIfNeeded()
+            return true
+        }
         lineInProgress = nextPrompt
         if nextPrompt.origin == .link {
             chat.sessionLink?.news?.lineWillStart()
@@ -436,12 +447,15 @@ extension TerminalInteractivePanelLoop {
         await refreshQueuedPromptCount()
         if nextPrompt.mode == .directPrompt {
             await startDirectPrompt(nextPrompt.text, origin: nextPrompt.origin)
+            await spokenLineDidEnd(nextPrompt.origin)
             return true
         }
-        guard await handleSubmittedPanelLine(
+        let goesOn = await handleSubmittedPanelLine(
             nextPrompt.text,
             origin: nextPrompt.origin
-        ) else {
+        )
+        await spokenLineDidEnd(nextPrompt.origin)
+        guard goesOn else {
             return false
         }
         scheduleQueuedPromptIfNeeded()

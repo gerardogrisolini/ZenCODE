@@ -24,4 +24,23 @@
 /// and ``ChatSessionPresenter/presentSubAgentOverview(_:origin:publication:)``
 /// to it, with the channel's reservation, which is harmless only while an
 /// observer keeps the no-op defaults of the reservations.
-public protocol ChatSessionObserver: AnyObject, ChatSessionPresenter {}
+public protocol ChatSessionObserver: AnyObject, ChatSessionPresenter {
+    /// `request`, by voice, was not read by a turn: `outcome` is what became of
+    /// it then. Either the running turn was handed it and ended its work without
+    /// reading it, so it does not answer it; this is then called before the
+    /// final response of the turn
+    /// (``ChatSessionPresenter/presentFinalResponse(_:)``) and before its end.
+    /// Or no turn starts for it: it did not leave the queue of a channel (see
+    /// ``ChatSessionController/spokenRequestWasRefused(_:reason:)``), or its line
+    /// ended without one (see
+    /// ``ChatSessionController/spokenRequestLineDidEnd(_:)``). The default does
+    /// nothing.
+    func spokenRequestWasNotRead(_ request: ChatSpokenRequest, outcome: ChatSpokenRequestOutcome) async
+}
+
+extension ChatSessionObserver {
+    public func spokenRequestWasNotRead(
+        _: ChatSpokenRequest,
+        outcome _: ChatSpokenRequestOutcome
+    ) async {}
+}

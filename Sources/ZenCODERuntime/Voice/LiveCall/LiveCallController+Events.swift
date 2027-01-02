@@ -45,28 +45,31 @@ extension LiveCallController {
         case let .sessionStarted(model):
             self.call?.model = model
             await announce(in: id)
+            if self.call?.id == id {
+                await becomeReady()
+            }
         case let .sessionUpdated(model):
             self.call?.model = model ?? call.model
-        case let .transcriptAdded(speaker, _):
+        case let .transcriptAdded(speaker, text):
             touch()
             if speaker == .assistant {
                 isAnswering = true
                 lastAnswerText = .now
+            } else {
+                self.call?.unfinishedWords += text
             }
         case let .turnDone(speaker, transcript):
             touch()
-            remember(SpokenTurn(speaker: speaker, text: transcript))
+            let turn = SpokenTurn(speaker: speaker, text: transcript)
+            remember(turn)
+            addToExchange(turn)
             if speaker == .assistant {
                 isAnswering = false
                 await endSilence()
             }
-        case let .delegationCreated(delegationID, _):
-            // The model waits for an answer, and the call goes on without one.
-            try? await call.channel.append(
-                Self.delegationAnswer,
-                channel: .speakable,
-                delegationID: delegationID
-            )
+        case let .delegationCreated(delegationID, text):
+            touch()
+            await delegate(text, id: delegationID, in: id)
         case let .error(message, code):
             guard let problem = message ?? code, self.call?.shownProblems.insert(problem).inserted == true else {
                 return
@@ -75,8 +78,9 @@ extension LiveCallController {
         case .reconnecting:
             // The end of the answer may be lost.
             isAnswering = false
+            self.call?.reach = .reconnecting
         case .reconnected:
-            break
+            await becomeReady()
         case .ended(.closed), .ended(.callEnded):
             await callDropped(id, reason: "GPT-Live closed the call.")
         case let .ended(.failed(error)):
@@ -142,6 +146,8 @@ extension LiveCallController {
         silenceTask = nil
         await applyPlayback()
         await reportSpeaking()
+        // What arrived in the meantime can be heard now.
+        await sendTexts()
     }
 
     // MARK: - Session
@@ -159,8 +165,16 @@ extension LiveCallController {
         }
         // The server may not have named its model yet.
         await announce(in: id)
+        guard let call, call.id == id else {
+            return
+        }
+        if call.reach == .starting {
+            await becomeReady()
+        } else {
+            await sendTexts()
+        }
         await share(session.screen, in: id)
-        if call?.id == id {
+        if self.call?.id == id {
             await pauseIfIdle()
         }
     }

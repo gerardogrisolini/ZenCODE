@@ -314,7 +314,7 @@ final class ZenSessionGuide {
     /// refuses it is not guided for that.
     func submit(_ line: String, to session: ZenWindowSession) throws -> String {
         try requireGuidable(session)
-        let submission = session.submitFromGuide(line)
+        let submission = session.submit(line, origin: .guide)
         let reply = try SessionToolReply.submitted(
             line,
             to: id(of: session),

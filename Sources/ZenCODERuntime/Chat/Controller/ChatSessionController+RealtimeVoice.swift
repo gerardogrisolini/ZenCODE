@@ -234,7 +234,7 @@ extension ChatSessionController {
         defer {
             if case let .toolStarted(call) = event { gate.markProcessed(call.id) }
         }
-        guard realtimeVoiceLink === link, runningTurnPresenter == nil else { return }
+        guard realtimeVoiceLink === link, runningTurn == nil else { return }
         await presentRealtimeVoiceEvent(event, link: link, configuration: configuration)
     }
 
@@ -305,7 +305,7 @@ extension ChatSessionController {
     ) async -> ChatRealtimeVoiceTurn? {
         guard realtimeVoiceLink === link else { return nil }
         if let realtimeVoiceTurn { return realtimeVoiceTurn }
-        guard runningTurnPresenter == nil else { return nil }
+        guard runningTurn == nil else { return nil }
         let turnSessionID = sessionID
         let presenter = effectivePresenter(for: nil)
         let artifactHistory = fileArtifactHistory
@@ -341,7 +341,7 @@ extension ChatSessionController {
     /// `true` while a voice turn of `link` may still open in `turnSessionID`.
     private func admitsRealtimeVoiceTurn(link: RealtimeVoiceLink, sessionID turnSessionID: String) -> Bool {
         realtimeVoiceLink === link && realtimeVoiceTurn == nil
-            && runningTurnPresenter == nil && sessionID == turnSessionID
+            && runningTurn == nil && sessionID == turnSessionID
     }
 
     /// Drops the artifact recording of a voice turn that did not open.

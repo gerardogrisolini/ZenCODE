@@ -23,6 +23,7 @@ struct LiveCallControllerTests {
             let creation = LiveCallController.creation(
                 session: try fixture.makeController(),
                 bundles: [],
+                submitRequest: { _ in .started },
                 callbacks: callbacks
             )
             guard case let .unavailable(message) = creation else {
@@ -83,6 +84,12 @@ struct LiveCallControllerTests {
         #expect(notice.contains("gpt-live-test") && notice.contains("sees the screen") && notice.contains("OpenAI"))
         let instructions = LiveCallController.instructions(projectName: "Demo", language: "Italian")
         #expect(instructions.contains("\"Demo\"") && instructions.contains("Speak Italian"))
+        for rule in ["about the project or the computer", "about current facts", "every correction",
+                     "request to stop it", "a question that ZenCODE asked", "until ZenCODE reports it",
+                     "on the screen only"] {
+            #expect(instructions.contains(rule))
+        }
+        #expect(await eventuallyHolds { channel.allNotes == [.commentary(LiveCallController.videoNote)] })
         await bench.controller.stop()
         #expect(!bench.media.isMicrophoneOpen)
         #expect(channel.isClosed)
@@ -112,7 +119,9 @@ struct LiveCallControllerTests {
         #expect(bench.media.offers == [true, false])
         bench.share(LiveCallScreen(sequence: 1, jpeg: SampleScreen.jpeg))
         #expect(await eventuallyHolds { !channel.notes.isEmpty })
-        #expect(channel.notes == [.commentary(LiveCallController.unseenSharingNote)])
+        #expect(channel.allNotes == [
+            .commentary(LiveCallController.noVideoNote), .commentary(LiveCallController.unseenSharingNote)
+        ])
         #expect(bench.media.shown.isEmpty)
         #expect(bench.reports.notices.first?.contains("does not see your screen") == true)
         await bench.controller.stop()
@@ -179,7 +188,7 @@ struct LiveCallControllerTests {
 
     // MARK: - Conversation
 
-    @Test("An interrupted answer is silent until it ends, or until no more of it arrives")
+    @Test("An interrupted answer is silent until it ends, or until no more of it arrives, and a result waits for that")
     func interruptsTheAnswer() async throws {
         let bench = LiveCallBench()
         await bench.start()
@@ -192,10 +201,15 @@ struct LiveCallControllerTests {
         await bench.controller.interruptPlayback()
         #expect(bench.media.playback == [false])
         #expect(bench.reports.speaking == [true, false])
+        bench.controller.receive(.finalAnswer("Green"))
+        let reading = bench.readings
+        #expect(await eventuallyHolds { bench.readings > reading + 2 })
         #expect(channel.notes == [.commentary(LiveCallController.interruptionNote)])
         bench.media.emit(.speaking(false))
         channel.emit(.turnDone(.assistant, transcript: "Well"))
-        #expect(await eventuallyHolds { bench.media.playback == [false, true] })
+        #expect(await eventuallyHolds { channel.notes.count == 2 })
+        #expect(channel.notes.last?.channel == .speakable)
+        #expect(bench.media.playback == [false, true])
         await bench.controller.stop()
 
         let unfinished = LiveCallBench(timing: .test(silence: .milliseconds(20)))
@@ -208,8 +222,8 @@ struct LiveCallControllerTests {
         await unfinished.controller.stop()
     }
 
-    @Test("A delegation is answered aloud, and a problem of the server is shown once")
-    func answersTheServer() async throws {
+    @Test("A problem of the server is shown once")
+    func showsTheProblemsOfTheServer() async throws {
         let bench = LiveCallBench()
         await bench.start()
         let channel = try await bench.channel(0)
@@ -219,11 +233,198 @@ struct LiveCallControllerTests {
             channel.emit(event)
         }
         #expect(await eventuallyHolds { !channel.notes.isEmpty })
-        #expect(channel.notes == [
-            .init(text: LiveCallController.delegationAnswer, channel: .speakable, delegationID: "d1")
-        ])
         #expect(bench.reports.notices.dropFirst() == [LiveCallController.problemMessage("Limit")])
         #expect(await bench.controller.isActive)
+        await bench.controller.stop()
+    }
+
+    // MARK: - Requests
+
+    @Test("Each delegation is one request, made after the one before it, with what was said since then")
+    func passesTheRequestsOn() async throws {
+        let bench = LiveCallBench()
+        await bench.start()
+        let channel = try await bench.channel(0)
+        channel.emit(.turnDone(.user, transcript: "Is it green?"))
+        channel.emit(.turnDone(.assistant, transcript: "I do not know."))
+        // The model delegates before the user ended the turn.
+        channel.emit(.transcriptAdded(.user, text: "Run all the tests, "))
+        channel.emit(.transcriptAdded(.user, text: "no, one"))
+        channel.emit(.delegationCreated(id: "d1", text: " "))
+        channel.emit(.delegationCreated(id: "d1", text: "Again"))
+        channel.emit(.transcriptAdded(.user, text: " and fast"))
+        channel.emit(.turnDone(.user, transcript: "Run all the tests, no, one and fast"))
+        channel.emit(.delegationCreated(id: "d2", text: "Be fast"))
+        #expect(await eventuallyHolds { channel.notes.count == 2 })
+
+        #expect(bench.session.requests.map(\.text) == ["Run all the tests, no, one", "Be fast"])
+        #expect(!bench.session.requestsOverlapped)
+        let instructions = bench.session.requests.map(\.turnInstruction)
+        #expect(instructions.first?.contains("""
+            User: Is it green?
+            Voice assistant: I do not know.
+            User: Run all the tests, no, one
+            """) == true)
+        #expect(instructions.first?.contains("the last correction counts") == true)
+        #expect(instructions.first?.contains("at most three simple sentences") == true)
+        #expect(instructions.last?.contains("User: and fast\n") == true)
+        #expect(instructions.last?.contains("green") == false)
+        await bench.controller.stop()
+    }
+
+    @Test("GPT-Live only knows that a request started, waits, or joined the running turn, and says a refusal")
+    func tellsWhatBecameOfTheRequests() async throws {
+        let bench = LiveCallBench(outcomes: [.started, .queued(position: 2), .forwarded, .refused(reason: "No model.")])
+        await bench.start()
+        let channel = try await bench.channel(0)
+        for id in ["d1", "d2", "d3", "d4"] {
+            channel.emit(.delegationCreated(id: id, text: "Work"))
+        }
+        #expect(await eventuallyHolds { channel.notes.count == 4 })
+        #expect(channel.notes == [
+            .init(text: LiveCallController.startedNote, channel: .commentary, delegationID: "d1"),
+            .init(text: LiveCallController.queuedNote(position: 2), channel: .commentary, delegationID: "d2"),
+            .init(text: LiveCallController.forwardedNote, channel: .commentary, delegationID: "d3"),
+            .init(text: LiveCallController.refusedNote(reason: "No model."), channel: .speakable, delegationID: "d4")
+        ])
+
+        // One that waits may be refused before it starts: it is said, and no longer awaited.
+        let queued = bench.session.requests[1]
+        bench.controller.receive(.requestReturned(requestID: queued.id, outcome: .refused(reason: "Not now.")))
+        bench.controller.receive(.turnStarted(requestID: queued.id))
+        #expect(await eventuallyHolds { channel.notes.count == 6 })
+        #expect(channel.notes.dropFirst(4) == [
+            .init(text: LiveCallController.refusedNote(reason: "Not now."), channel: .speakable, delegationID: "d2"),
+            .commentary(LiveCallController.turnStartedNote)
+        ])
+        await bench.controller.stop()
+    }
+
+    @Test("What a turn does answers the last delegation that it serves; without one it goes to the session of the call")
+    func bindsTheResultsToTheirRequest() async throws {
+        let bench = LiveCallBench(outcomes: [.queued(position: 1), .forwarded])
+        await bench.start()
+        let channel = try await bench.channel(0)
+        bench.controller.receive(.turnStarted(requestID: nil))
+        #expect(await eventuallyHolds { channel.notes.count == 1 })
+        channel.emit(.delegationCreated(id: "d1", text: "Later"))
+        #expect(await eventuallyHolds { channel.notes.count == 2 })
+        let request = try #require(bench.session.requests.first)
+        for event in [LiveCallSessionEvent.textBlock("Reading"), .consentPending(toolName: "local.exec"),
+                      .finalAnswer("Typed"), .turnEnded(.completed), .operatorMessage("Hello"),
+                      .turnStarted(requestID: request.id)] {
+            bench.controller.receive(event)
+        }
+        #expect(await eventuallyHolds { channel.notes.count == 7 })
+        channel.emit(.delegationCreated(id: "d2", text: "Also this"))
+        #expect(await eventuallyHolds { channel.notes.count == 8 })
+        for event in [LiveCallSessionEvent.finalAnswer("Both"), .turnEnded(.completed),
+                      .turnStarted(requestID: nil), .turnEnded(.stoppedByUser),
+                      .turnStarted(requestID: nil), .turnEnded(.failed(reason: "No network"))] {
+            bench.controller.receive(event)
+        }
+        #expect(await eventuallyHolds { channel.notes.count == 13 })
+        typealias Texts = LiveCallController
+        #expect(channel.notes == [
+            .commentary(Texts.turnStartedNote),
+            .init(text: Texts.queuedNote(position: 1), channel: .commentary, delegationID: "d1"),
+            .commentary("\(Texts.textBlockHeading)\nReading"),
+            .speakable(Texts.consentNote(toolName: "local.exec")),
+            .speakable("\(Texts.finalAnswerHeading)\nTyped"),
+            .speakable("\(Texts.operatorMessageHeading)\nHello"),
+            .init(text: Texts.startedNote, channel: .commentary, delegationID: "d1"),
+            .init(text: Texts.forwardedNote, channel: .commentary, delegationID: "d2"),
+            .init(text: "\(Texts.finalAnswerHeading)\nBoth", channel: .speakable, delegationID: "d2"),
+            .commentary(Texts.turnStartedNote),
+            .commentary(Texts.stoppedNote),
+            .commentary(Texts.turnStartedNote),
+            .speakable("\(Texts.failureHeading)\nNo network")
+        ])
+        await bench.controller.stop()
+    }
+
+    @Test("A turn that did not read a request it was handed does not answer it; the turn that runs it later does")
+    func unbindsARequestThatWasNotRead() async throws {
+        let bench = LiveCallBench(outcomes: [.forwarded])
+        await bench.start()
+        let channel = try await bench.channel(0)
+        bench.controller.receive(.turnStarted(requestID: nil))
+        channel.emit(.delegationCreated(id: "d1", text: "Also this"))
+        #expect(await eventuallyHolds { channel.notes.count == 2 })
+        let request = try #require(bench.session.requests.first)
+        for event in [LiveCallSessionEvent.requestReturned(requestID: request.id, outcome: .queued(position: 1)),
+                      .finalAnswer("Typed"), .turnEnded(.completed), .turnStarted(requestID: request.id)] {
+            bench.controller.receive(event)
+        }
+        #expect(await eventuallyHolds { channel.notes.count == 5 })
+        typealias Texts = LiveCallController
+        #expect(channel.notes.dropFirst(2) == [
+            .init(text: Texts.queuedNote(position: 1), channel: .commentary, delegationID: "d1"),
+            .speakable("\(Texts.finalAnswerHeading)\nTyped"),
+            .init(text: Texts.startedNote, channel: .commentary, delegationID: "d1")
+        ])
+        await bench.controller.stop()
+    }
+
+    @Test("A long text keeps its beginning and its end, and code stays on the screen")
+    func fitsTheTexts() {
+        let text = "Begin\n```swift\nlet hidden = 1\n```\n- ~~~\nhidden\n~~~\n"
+            + String(repeating: "è", count: 4_000) + "\nEnd"
+        let fitted = LiveCallController.fitted(text)
+        #expect(fitted.utf8.count <= 4_000)
+        #expect(fitted.hasPrefix("Begin\n[code on screen]\n[code on screen]\nè"))
+        #expect(fitted.contains("è\n[The rest is on screen.]\nè"))
+        #expect(fitted.hasSuffix("è\nEnd"))
+        #expect(!fitted.contains("hidden"))
+    }
+
+    @Test("A result that comes while the call opens again is said by the next one, and nothing is said of a pause")
+    func keepsTheResultsForTheNextCall() async throws {
+        let bench = LiveCallBench()
+        let controller = bench.controller
+        await bench.start()
+        let first = try await bench.channel(0)
+        first.emit(.delegationCreated(id: "d1", text: "Work"))
+        #expect(await eventuallyHolds { first.notes.count == 1 })
+        controller.receive(.turnStarted(requestID: bench.session.requests.first?.id))
+
+        bench.media.revokePermission()
+        bench.media.emit(.connectionLost)
+        #expect(await eventuallyHolds { bench.media.offers.count == 2 })
+        controller.receive(.textBlock("Reading"))
+        controller.receive(.finalAnswer("Done"))
+        try await withDeadline { while await controller.turn?.isAnswered != true { await Task.yield() } }
+        bench.media.grantPermission()
+        let second = try await bench.channel(1)
+        #expect(await eventuallyHolds { second.notes.count == 2 })
+        #expect(second.notes == [
+            .commentary(LiveCallController.workingNote),
+            .speakable("\(LiveCallController.finalAnswerHeading)\nDone")
+        ])
+
+        await controller.setPaused(true)
+        controller.receive(.operatorMessage("Hello"))
+        controller.receive(.turnEnded(.completed))
+        try await withDeadline { while await controller.turn != nil { await Task.yield() } }
+        await controller.setPaused(false)
+        let third = try await bench.channel(2)
+        controller.receive(.operatorMessage("Back"))
+        #expect(await eventuallyHolds { !third.notes.isEmpty })
+        #expect(third.notes == [.speakable("\(LiveCallController.operatorMessageHeading)\nBack")])
+        await controller.stop()
+    }
+
+    @Test("A text that the control channel does not take is sent later, and the call goes on")
+    func sendsARefusedTextLater() async throws {
+        let bench = LiveCallBench()
+        await bench.start()
+        let channel = try await bench.channel(0)
+        #expect(await eventuallyHolds { !channel.allNotes.isEmpty })
+        channel.refuseNextText(.queueFull)
+        bench.controller.receive(.operatorMessage("Hello"))
+        #expect(await eventuallyHolds { !channel.notes.isEmpty })
+        #expect(channel.notes == [.speakable("\(LiveCallController.operatorMessageHeading)\nHello")])
+        #expect(bench.media.offers.count == 1)
         await bench.controller.stop()
     }
 
@@ -254,10 +455,19 @@ struct LiveCallControllerTests {
         await bench.controller.stop()
     }
 
-    @Test("A call in which nobody speaks pauses itself")
+    @Test("A call in which nobody speaks pauses itself, but not while the session works")
     func pausesWhenNobodySpeaks() async throws {
-        let bench = LiveCallBench(timing: .test(idlePause: .milliseconds(1)))
+        let bench = LiveCallBench(timing: .test(idlePause: .milliseconds(1)), asksPermission: true)
+        let controller = bench.controller
         await bench.start()
+        controller.receive(.turnStarted(requestID: nil))
+        try await withDeadline { while await controller.turn == nil { await Task.yield() } }
+        bench.media.grantPermission()
+        _ = try await bench.channel(0)
+        let reading = bench.readings
+        #expect(await eventuallyHolds { bench.readings > reading + 5 })
+        #expect(bench.reports.autoPauses == 0)
+        controller.receive(.turnEnded(.stoppedByUser))
         #expect(await eventuallyHolds { bench.reports.autoPauses == 1 })
         #expect(await bench.controller.isPaused)
         #expect(await bench.controller.isActive)
@@ -309,14 +519,18 @@ struct LiveCallControllerTests {
         await bench.controller.stop()
     }
 
-    @Test("A controller that is dropped without being stopped closes its call")
+    @Test("A controller that is dropped without being stopped closes its call, also while it makes a request")
     func closesWhenReleased() async throws {
-        var bench: LiveCallBench? = LiveCallBench()
+        var bench: LiveCallBench? = LiveCallBench(holdsRequests: true)
         await bench?.start()
         let channel = try #require(try await bench?.channel(0))
         let media = try #require(bench?.media)
+        let session = try #require(bench?.session)
+        channel.emit(.delegationCreated(id: "d1", text: "Work"))
+        #expect(await eventuallyHolds { session.requests.count == 1 })
         bench = nil
         #expect(await eventuallyHolds { !media.isMicrophoneOpen && channel.isClosed })
+        #expect(await eventuallyHolds { !session.isTakingRequest })
     }
 }
 
@@ -359,12 +573,18 @@ private final class LiveCallBench: Sendable {
         videoSupport: LiveCallVideoSupport = LiveCallVideoSupport(),
         callFailures: [LiveCallError] = [],
         asksPermission: Bool = false,
-        channelsOpen: Bool = true
+        channelsOpen: Bool = true,
+        outcomes: [ChatSpokenRequestOutcome] = [],
+        holdsRequests: Bool = false
     ) {
         let media = FakeLiveMedia(asksPermission: asksPermission)
         let calls = FakeLiveCalls(failures: callFailures)
         let channels = FakeLiveChannels(open: channelsOpen)
-        let session = SharedSession(LiveCallSessionReading(transcript: transcript))
+        let session = SharedSession(
+            LiveCallSessionReading(transcript: transcript),
+            outcomes: outcomes,
+            holdsRequests: holdsRequests
+        )
         self.media = media
         self.calls = calls
         self.channels = channels
@@ -375,7 +595,8 @@ private final class LiveCallBench: Sendable {
                 media: media,
                 calls: calls,
                 makeChannel: { _ in channels.make() },
-                readSession: { session.read() }
+                readSession: { session.read() },
+                submitRequest: { await session.submit($0) }
             ),
             instructions: "Be brief.",
             videoSupport: videoSupport,
@@ -405,13 +626,50 @@ private final class LiveCallBench: Sendable {
     }
 }
 
-/// The session that the controller reads.
+/// The session that the controller reads, and asks for work.
 private final class SharedSession: Sendable {
+    private struct Requests {
+        var taken: [ChatSpokenRequest] = []
+        var outcomes: [ChatSpokenRequestOutcome]
+        var isTaking = false
+        var overlapped = false
+    }
+
     let readings = Mutex(0)
     private let reading: Mutex<LiveCallSessionReading?>
+    private let state: Mutex<Requests>
+    private let holdsRequests: Bool
 
-    init(_ reading: LiveCallSessionReading) {
+    /// The first requests have `outcomes`, in order, and the later ones start.
+    /// With `holdsRequests` the session takes none, until its caller is
+    /// cancelled.
+    init(_ reading: LiveCallSessionReading, outcomes: [ChatSpokenRequestOutcome], holdsRequests: Bool) {
         self.reading = Mutex(reading)
+        state = Mutex(Requests(outcomes: outcomes))
+        self.holdsRequests = holdsRequests
+    }
+
+    var requests: [ChatSpokenRequest] { state.withLock { $0.taken } }
+    var isTakingRequest: Bool { state.withLock { $0.isTaking } }
+    /// Whether a request was made before the session took the one before it.
+    var requestsOverlapped: Bool { state.withLock { $0.overlapped } }
+
+    func submit(_ request: ChatSpokenRequest) async -> ChatSpokenRequestOutcome {
+        state.withLock { state in
+            state.taken.append(request)
+            state.overlapped = state.overlapped || state.isTaking
+            state.isTaking = true
+        }
+        if holdsRequests {
+            try? await Task.sleep(for: .seconds(3_600))
+        }
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+        return state.withLock { state in
+            state.isTaking = false
+            return state.outcomes.isEmpty ? .started : state.outcomes.removeFirst()
+        }
     }
 
     func read() -> LiveCallSessionReading? {
@@ -481,6 +739,11 @@ private final class FakeLiveMedia: LiveCallMedia {
 
     func grantPermission() {
         state.withLock { $0.hasPermission = true }
+    }
+
+    /// The next offer waits for the permission again.
+    func revokePermission() {
+        state.withLock { $0.hasPermission = false }
     }
 
     func emit(_ event: LiveCallMediaEvent) {
@@ -591,11 +854,15 @@ private final class FakeLiveChannel: LiveCallControlChannel {
         static func commentary(_ text: String) -> Note {
             Note(text: text, channel: .commentary, delegationID: nil)
         }
+
+        static func speakable(_ text: String) -> Note {
+            Note(text: text, channel: .speakable, delegationID: nil)
+        }
     }
 
     let events: AsyncStream<LiveCallSidebandEvent>
     private let continuation: AsyncStream<LiveCallSidebandEvent>.Continuation
-    private let state = Mutex((notes: [Note](), isClosed: false))
+    private let state = Mutex((notes: [Note](), refusal: LiveCallError?.none, isClosed: false))
     private let opens: Bool
 
     /// A channel that does not open waits until it is cancelled.
@@ -604,8 +871,16 @@ private final class FakeLiveChannel: LiveCallControlChannel {
         (events, continuation) = AsyncStream.makeStream()
     }
 
-    var notes: [Note] { state.withLock { $0.notes } }
+    var allNotes: [Note] { state.withLock { $0.notes } }
+    /// Without the one that every call starts with, about its video.
+    var notes: [Note] {
+        allNotes.filter { ![LiveCallController.videoNote, LiveCallController.noVideoNote].contains($0.text) }
+    }
     var isClosed: Bool { state.withLock { $0.isClosed } }
+
+    func refuseNextText(_ error: LiveCallError) {
+        state.withLock { $0.refusal = error }
+    }
 
     func emit(_ event: LiveCallSidebandEvent) {
         continuation.yield(event)
@@ -621,6 +896,10 @@ private final class FakeLiveChannel: LiveCallControlChannel {
         try state.withLock { state in
             guard !state.isClosed else {
                 throw LiveCallError.channelClosed
+            }
+            if let refusal = state.refusal {
+                state.refusal = nil
+                throw refusal
             }
             state.notes.append(Note(text: text, channel: channel, delegationID: delegationID))
         }

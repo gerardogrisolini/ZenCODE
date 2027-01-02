@@ -72,8 +72,11 @@ public final class VoiceModeSession {
 
     let makeRealtimeController: RealtimeControllerFactory
     var makeTextToSpeechController: @Sendable (VoiceModeCallbacks) -> VoiceModeControllerCreation = TextToSpeechController.creation
-    /// Builds the controller of a live call about a chat session.
-    var makeLiveCallController: @Sendable (ChatSessionController, VoiceModeCallbacks) -> VoiceModeControllerCreation = LiveCallController.creation(session:callbacks:)
+    /// Builds the controller of a live call about a chat session, which makes its
+    /// requests with the submission it is given.
+    var makeLiveCallController: @Sendable (
+        ChatSessionController, @escaping LiveCallController.RequestSubmission, VoiceModeCallbacks
+    ) -> VoiceModeControllerCreation = LiveCallController.creation(session:submitRequest:callbacks:)
     nonisolated let relay = VoiceModeSessionRelay()
     private var stateStreams: [UUID: AsyncStream<VoiceModeSessionState>.Continuation] = [:]
     /// What the session knows of its current controller; ``state`` is

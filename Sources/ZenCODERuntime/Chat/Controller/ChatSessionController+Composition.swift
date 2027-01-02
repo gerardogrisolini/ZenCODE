@@ -294,6 +294,20 @@ extension ChatSessionController {
         return addition == section || addition.hasSuffix("\n\n" + section)
     }
 
+    /// The channel's instruction for a turn, then that of the request by voice
+    /// the turn runs, which no saved session holds (``AgentSpokenContext``).
+    nonisolated static func instruction(
+        _ channelInstruction: String?,
+        for spokenRequest: ChatSpokenRequest?
+    ) -> String? {
+        guard let spoken = spokenRequest?.turnInstruction.nilIfBlank else {
+            return channelInstruction
+        }
+        return [channelInstruction?.nilIfBlank, AgentSpokenContext.marked(spoken)]
+            .compactMap(\.self)
+            .joined(separator: "\n\n")
+    }
+
     /// The turn instruction of a request: the channel's, then the progress
     /// section, a blank line apart; either alone when the other is blank.
     nonisolated static func turnInstruction(

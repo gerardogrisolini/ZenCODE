@@ -31,7 +31,7 @@ extension ChatSessionController {
     /// `true` while a turn runs or records file changes: undo neither plans
     /// nor writes then, since its writes would become the turn's changes.
     var isRecordingFileChanges: Bool {
-        activeFileArtifactTurn != nil || runningTurnPresenter != nil || realtimeVoiceTurn != nil
+        activeFileArtifactTurn != nil || runningTurn != nil || realtimeVoiceTurn != nil
     }
 
     /// Plans `selection`, checks every file of it, and applies it at once: the

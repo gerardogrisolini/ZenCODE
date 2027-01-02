@@ -18,7 +18,7 @@ extension VoiceModeSession {
     public nonisolated static let liveCommandDescriptor = ChatCommandDescriptor(
         command: VoiceModeCommand.Mode.live.command,
         summary: "talk with GPT-Live about this session",
-        help: "/live starts a conversation by voice with GPT-Live about this session, whatever its model is, on the ChatGPT subscription; while it is on, /live pauses or resumes it. Use /live on, /live off, /live pause, or /live resume to say which. GPT-Live hears the microphone, gets the recent text of the chat, and sees the screen while the session shares it; it runs no tools. Esc stops the answer being spoken. /live and /voice turn each other off, and a live model, which already speaks by itself, does not need /live.",
+        help: "/live starts a conversation by voice with GPT-Live about this session, whatever its model is, on the ChatGPT subscription; while it is on, /live pauses or resumes it. Use /live on, /live off, /live pause, or /live resume to say which. GPT-Live hears the microphone, gets the text of the chat, sees the screen while the session shares it, and passes what you ask for to the session, which does the work; you give consents on screen only. Esc stops the answer being spoken. /live and /voice turn each other off, and a live model, which already speaks by itself, does not need /live.",
         scope: .channel,
         availability: .chatGPTSubscription,
         availableDuringGeneration: true
@@ -59,7 +59,9 @@ extension VoiceModeSession {
         // Created before anything is stopped: when no feature can carry a call,
         // `/voice` goes on.
         let creation: VoiceModeControllerCreation = session.map {
-            makeLiveCallController($0, makeCallbacks(generation: generation, isLiveCall: true))
+            makeLiveCallController(
+                $0, makeRequestSubmission(to: $0), makeCallbacks(generation: generation, isLiveCall: true)
+            )
         } ?? .unavailable(Self.liveCallWithoutSessionMessage)
         let controller: any VoiceModeController
         switch creation {
@@ -83,6 +85,27 @@ extension VoiceModeSession {
         facts.isPaused = isPaused
         await run(controller, generation: generation, facts: facts)
     }
+
+    // MARK: - Requests
+
+    /// Hands what the user asks for in a live call about `session` to it, and to
+    /// the queue of the host that shows it. The host is kept with a request that
+    /// a turn was handed, which may outlive the call.
+    private func makeRequestSubmission(
+        to session: ChatSessionController
+    ) -> LiveCallController.RequestSubmission {
+        { [weak self, weak session] request in
+            guard let session, let host = await self?.host,
+                  await host.voiceModeChatSession() === session else {
+                return .refused(reason: Self.otherSessionReason)
+            }
+            return await session.submitSpokenRequest(request) { await host.voiceModeSubmit($0) }
+        }
+    }
+
+    /// Why a request is not done while the host changes session.
+    nonisolated static let otherSessionReason =
+        "The chat is moving to another session. The user can ask again in a moment."
 
     // MARK: - Session of the host
 

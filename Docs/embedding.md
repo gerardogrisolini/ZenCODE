@@ -1028,6 +1028,16 @@ await runner.detachSharedChatObservation(observation)
   `failureMessage(description:)` are the replies to a mention without text, to
   one addressed to an agent that left the room, and to one the room did not
   take; they have no line ending, and each channel adds its own.
+- `deliverSharedChatMessage(_:instruction:to:rootSessionID:messageID:)` with an
+  `instruction` publishes a message for the running turn of the coordinator
+  alone, which reads both with the result of its next tool. No turn starts for
+  it, and it works for `.coordinator` only. When the turn ends, take it back
+  with `takeBackSharedChatMessage(id:rootSessionID:)`, which returns `false`
+  when the turn read it. `submitSpokenRequest(_:enqueue:)` does both for a
+  request by voice (see [Live calls](#live-calls)). A runtime or a backend of
+  your own delivers no such message unless it implements it (on
+  `AgentRuntimeBackend`: `sendSharedChatTurnMessage` and
+  `takeBackSharedChatTurnMessage`), so a request by voice waits in the queue.
 
 ## Observing the Host
 
@@ -1261,7 +1271,8 @@ others, each ending with a newline), shown with
 `voiceModeShowFailureMessage(_:)` for a failure; the lifecycle,
 `voiceModeDidStart()` and `voiceModeDidStop()`; and the chat session the window
 shows, `voiceModeChatSession()`, with the three live voice requirements that
-come from it (see [Live voice](#live-voice)). Its one
+come from it (see [Live voice](#live-voice)), and `voiceModeSubmit(_:)` for
+what is asked for in a live call (see [Live calls](#live-calls)). Its one
 `nonisolated` requirement, `voiceModeDeliverSpeakingChanged(_:)`, is called from
 the controller's context, also while the window awaits the session: it puts the
 start or the end of a spoken answer into the window's serialized context
@@ -1373,6 +1384,64 @@ A call shows the screen its session shares, which the controller reads from its
 runtime with `ChatSessionManagementRuntime.sharedScreen(sessionID:)`. A runtime
 of your own returns its latest image there (`LiveCallScreen`); the default
 returns `nil`, and the call sees no screen.
+
+#### Requests by voice
+
+What the user asks for in a call is a `ChatSpokenRequest`: its `text`, and a
+`turnInstruction` that the chat does not show. The voice session gives it to
+`controller.submitSpokenRequest(_:enqueue:)`, which hands it to the turn that
+runs or, when none can take it, calls `voiceModeSubmit(_:)` of your host. The
+default refuses, so implement it to take requests. It must:
+
+- put the request in the queue of the prompts of `voiceModeChatSession()` and
+  return at once: `.started`, `.queued(position:)`, or `.refused` with one or
+  more whole sentences for the user;
+- never wait for the turn that runs. It is also called from inside that turn,
+  right before it ends, and once the call is over.
+
+The line of a request is not a typed one. Never run it as a command or read it
+for `@mentions`; offer it to `pendingReplyAction(for:)`, and pass the request in
+`ChatTurnRequest(spokenRequest:)`. Then tell the controller what happened:
+
+- before you start a request that waited, ask `spokenRequestRefusal()`: no
+  request starts a turn while `/plan approve` waits for its goal;
+- when you do not run a queued request, for that reason or another, such as the
+  user removing it, call `spokenRequestWasRefused(_:reason:)`. Show the refusal
+  in the chat, unless the user made it;
+- when its line ran, however it ended, call `spokenRequestLineDidEnd(_:)`, so
+  that the call does not wait for ever for a turn that never started.
+
+`ChatSessionObserver.spokenRequestWasNotRead(_:outcome:)` tells an observer of a
+request that a turn did not read, or that no turn starts for.
+
+```swift
+@ChatSessionActor
+extension AppWindow {
+    /// `lines` is a `ChatPromptQueue<ChatSpokenRequest?>`, `nil` for a typed
+    /// line. `runNextLineIfIdle()` starts a task and does not wait for it.
+    func voiceModeSubmit(_ request: ChatSpokenRequest) async -> SessionToolSubmission {
+        let startsNow = !isRunningLine && lines.isEmpty
+        guard lines.enqueue(ChatQueuedPrompt(text: request.text, origin: request)) else {
+            return .refused("The prompt queue is full, so nothing was done about this request.")
+        }
+        let position = lines.count
+        runNextLineIfIdle()
+        return startsNow ? .started : .queued(position: position)
+    }
+
+    /// Runs a request that was taken from the queue.
+    func run(_ request: ChatSpokenRequest) async {
+        if let reason = controller.spokenRequestRefusal() {
+            await showFailure("a request by voice was not done: \(reason)")
+            await controller.spokenRequestWasRefused(request, reason: reason)
+            return
+        }
+        // Steps 3 to 6 of "Running a Line", with `spokenRequest: request`.
+        await runPrompt(request.text, spokenRequest: request)
+        await controller.spokenRequestLineDidEnd(request)
+    }
+}
+```
 
 ## Session Tools
 
@@ -1781,7 +1850,8 @@ it comprises:
   `ChatSessionRecreationReason`, and `ChatSelectionCommand`,
   `ChatToolConsentAuthorizer`, `ChatConsentCommandLine`, `ChatConsentText`,
   `ChatSessionRuntime`, and `ChatSessionManagementRuntime`; the turn
-  (`ChatTurnRequest`, `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`); the notices
+  (`ChatTurnRequest`, `ChatTurnResult`, `ChatTurnFailure`, and `ChatTurnPurpose`), with
+  `ChatSpokenRequest` and `ChatSpokenRequestOutcome` for what is asked for by voice; the notices
   (`ChatSessionNotice` with its payloads, and `ChatSessionNoticeText`); the
   outcomes (`ChatCommandOutcome`, `ChatSelectionOutcome`,
   `ChatSessionOperationOutcome`, and the others); the overviews

@@ -4,8 +4,8 @@
 //
 //  Created by Gerardo Grisolini on 02/01/27.
 //
-//  The live call of a chat session: the feature that serves its media, and what
-//  it reads of the session.
+//  The live call of a chat session: the feature that serves its media, what it
+//  reads of the session, and what it is told of it.
 //
 
 import Foundation
@@ -14,13 +14,23 @@ extension LiveCallController {
     /// The kind of service a feature offers to carry the media of a call.
     static let serviceKind = "live.call"
 
+    /// Hands what the user asks for in a call to its session (see
+    /// ``Services/submitRequest``).
+    typealias RequestSubmission = @Sendable (ChatSpokenRequest) async -> ChatSpokenRequestOutcome
+
     /// The live call about `session`, or what to install when no active feature
     /// can carry one. The session is not retained.
-    package static func creation(
+    static func creation(
         session: ChatSessionController,
+        submitRequest: @escaping RequestSubmission,
         callbacks: VoiceModeCallbacks
     ) -> VoiceModeControllerCreation {
-        creation(session: session, bundles: SwiftFeatureRuntime.defaultFeatureBundles(), callbacks: callbacks)
+        creation(
+            session: session,
+            bundles: SwiftFeatureRuntime.defaultFeatureBundles(),
+            submitRequest: submitRequest,
+            callbacks: callbacks
+        )
     }
 
     /// `bundles` are the features that are installed and enabled. Of those that
@@ -28,6 +38,7 @@ extension LiveCallController {
     static func creation(
         session: ChatSessionController,
         bundles: [SwiftFeatureBundle],
+        submitRequest: @escaping RequestSubmission,
         callbacks: VoiceModeCallbacks
     ) -> VoiceModeControllerCreation {
         guard let provider = SwiftBundledFeatureCatalog
@@ -50,6 +61,14 @@ extension LiveCallController {
                         return nil
                     }
                     return await reading(of: session)
+                },
+                submitRequest: submitRequest,
+                observeSession: { [weak session] report in
+                    let observer = LiveCallSessionObserver(report: report)
+                    if let session {
+                        await observer.start(on: session)
+                    }
+                    await observer.stopWhenCancelled()
                 }
             ),
             instructions: instructions(

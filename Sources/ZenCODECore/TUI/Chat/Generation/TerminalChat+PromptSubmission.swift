@@ -40,6 +40,17 @@ extension TerminalChat {
         _ promptInput: String,
         origin: TerminalPromptOrigin = .local
     ) async -> TerminalSubmittedLineAction {
+        // What was said is never read as a command, nor for the mentions in it:
+        // it answers the question that waits for the user, or is a prompt.
+        if origin.spokenRequest != nil {
+            guard let outcome = await chatSession.pendingReplyAction(for: promptInput) else {
+                return .runPrompt(promptInput)
+            }
+            // Nobody typed the answer: the chat shows what was taken as one.
+            await writeSubmittedPrompt(promptInput, from: origin)
+            return await terminalAction(presenting: outcome)
+        }
+
         let prompt = promptInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else {
             if !pendingAttachments.isEmpty {
@@ -156,8 +167,10 @@ extension TerminalChat {
     ) -> TerminalPromptAttempt {
         TerminalPromptAttempt(
             prompt: prompt,
-            // The staged attachments wait for a prompt of the user.
-            attachments: isUserVisible && origin == .local ? consumePendingAttachmentsForPrompt() : [],
+            // The staged attachments wait for a prompt of the user, typed or said.
+            attachments: isUserVisible && (origin == .local || origin.spokenRequest != nil)
+                ? consumePendingAttachmentsForPrompt()
+                : [],
             origin: origin,
             locksResponseLanguage: isUserVisible,
             purpose: purpose

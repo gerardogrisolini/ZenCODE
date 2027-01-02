@@ -425,6 +425,17 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
         return isClosing ? nil : link
     }
 
+    // MARK: Requests by voice
+
+    /// Puts what the user asked for in a live call among the lines of this
+    /// window (``ZenWindowSession/submit(_:origin:)``), also once the call is
+    /// over and while the window shows another session. It waits for no turn:
+    /// it may be called from inside the one that runs.
+    func voiceModeSubmit(_ request: ChatSpokenRequest) async -> SessionToolSubmission {
+        await window.value?.submit(request.text, origin: .live(request))
+            ?? .refused("This session is closed, so it takes no more requests.")
+    }
+
     // MARK: From the controller's context
 
     nonisolated func voiceModeDeliverSpeakingChanged(_ isSpeaking: Bool) async {

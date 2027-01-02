@@ -51,9 +51,8 @@ extension ChatSessionController {
     /// binds a presenter to its turn, as ACP does, renders the event on it),
     /// and the controller's otherwise.
     private func subAgentToolEventPresenter() -> any ChatSessionPresenter {
-        if let runningTurnPresenter,
-           isCurrentTurn(runningTurnPresenter.token, sessionID: runningTurnPresenter.sessionID) {
-            return runningTurnPresenter.presenter
+        if let runningTurn, isCurrentTurn(runningTurn.token, sessionID: runningTurn.sessionID) {
+            return runningTurn.presenter
         }
         return effectivePresenter(for: nil)
     }

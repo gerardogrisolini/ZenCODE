@@ -86,4 +86,40 @@ extension AgentCoreSessionRunner {
             return .failed(error)
         }
     }
+
+    /// ``deliverSharedChatMessage(_:to:rootSessionID:messageID:)``, or with an
+    /// `instruction` a message for the running turn of the coordinator alone
+    /// (``ChatSessionManagementRuntime/deliverSharedChatMessage(_:instruction:to:rootSessionID:messageID:)``).
+    public func deliverSharedChatMessage(
+        _ text: String,
+        instruction: String?,
+        to destination: AgentSharedChat.Destination,
+        rootSessionID: String,
+        messageID: UUID
+    ) async -> SharedChatOperatorDelivery {
+        guard let instruction else {
+            return await deliverSharedChatMessage(
+                text, to: destination, rootSessionID: rootSessionID, messageID: messageID
+            )
+        }
+        // A turn that runs has a backend, so none is resolved here.
+        guard destination == .coordinator, let backend else {
+            return .failed(AgentSharedChat.Error.unavailable)
+        }
+        do {
+            return .delivered(try await backend.sendSharedChatTurnMessage(
+                text: text,
+                instruction: instruction,
+                rootSessionID: rootSessionID,
+                messageID: messageID
+            ))
+        } catch {
+            return .failed(error)
+        }
+    }
+
+    /// See ``ChatSessionManagementRuntime/takeBackSharedChatMessage(id:rootSessionID:)``.
+    public func takeBackSharedChatMessage(id: UUID, rootSessionID: String) async -> Bool {
+        await backend?.takeBackSharedChatTurnMessage(id: id, rootSessionID: rootSessionID) ?? true
+    }
 }

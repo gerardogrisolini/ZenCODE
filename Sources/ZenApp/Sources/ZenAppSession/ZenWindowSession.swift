@@ -438,6 +438,12 @@ public final class ZenWindowSession: Identifiable {
     @ObservationIgnored var isOfferingTaskGraphs = false
     /// The lines that run, and who opened the requests that wait.
     @ObservationIgnored var lines = ZenRunningLines()
+    /// The requests by voice that wait and whose turn takes no staged
+    /// attachment: some were added after them.
+    @ObservationIgnored var requestsWithoutAttachments: Set<UUID> = []
+    /// `/exit` was answered with a close, which may still close the sessions
+    /// this one opened before ``closeRequested``.
+    @ObservationIgnored var isLeaving = false
     /// The stop asked during a turn while it is being decided or its question
     /// is on screen; `nil` otherwise. Another stop waits for it.
     @ObservationIgnored var stopRequest: ZenStopRequest?

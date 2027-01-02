@@ -6,7 +6,8 @@
 //
 //  The terminal's live voice and live calls: `VoiceModeSession` coordinates
 //  them as in every channel, and `TerminalVoiceModeHost` is its host here (the
-//  terminal's texts, the panel's speaking state, the panel loop's FIFO).
+//  terminal's texts, the panel's speaking state, the panel loop's FIFO and
+//  queue).
 //
 
 import Foundation
@@ -95,6 +96,9 @@ enum TerminalSubmittedInputOutcome: Sendable, Equatable {
 final class TerminalVoiceModeHost: VoiceModeSessionHost {
     weak var chat: TerminalChat?
     nonisolated let reader: TerminalInteractiveLineReader
+    /// The running panel loop, which queues what a `/live` call asks for; `nil`
+    /// outside it. Weak: the loop holds the chat, which holds this host.
+    weak var loop: TerminalInteractivePanelLoop?
     private nonisolated let eventQueueStorage = Mutex<TerminalChatEventQueue?>(nil)
 
     init(reader: TerminalInteractiveLineReader) {
@@ -135,6 +139,28 @@ final class TerminalVoiceModeHost: VoiceModeSessionHost {
     func voiceModeChatSession() async -> ChatSessionController? {
         chat?.chatSession
     }
+
+    // MARK: Requests by voice
+
+    /// Queues the request behind the prompts that wait in the panel loop, and
+    /// returns without waiting for the turn that runs.
+    func voiceModeSubmit(_ request: ChatSpokenRequest) async -> SessionToolSubmission {
+        guard let loop, !loop.isExitRequested else {
+            return .refused(Self.closingChatReason)
+        }
+        let submission = await loop.enqueue(request.text, origin: .live(request))
+        // The queue refuses only when it is full.
+        guard case .refused = submission else { return submission }
+        return .refused(Self.fullQueueReason)
+    }
+
+    /// Why a request by voice is not done by a chat that ends.
+    static let closingChatReason =
+        "The chat in the terminal is closing, so nothing was done about this request."
+    /// Why a request by voice is not done when too many prompts wait.
+    static let fullQueueReason =
+        "The prompt queue of the terminal is full, so nothing was done about this request. "
+        + "The user can ask again once a queued prompt has started."
 
     // MARK: From the controller's context
 

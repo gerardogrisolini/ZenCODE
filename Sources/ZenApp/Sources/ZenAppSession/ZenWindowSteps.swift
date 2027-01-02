@@ -18,12 +18,15 @@ import ZenCODECore
 struct ZenTurnStart: Sendable {
     let prompt: String
     let purpose: ChatTurnPurpose
-    /// The operator typed the prompt, or the session that guides this one sent
-    /// it: it locks the response language and shows. A prompt a command built
-    /// does neither.
+    /// The operator typed the prompt or asked for it by voice, or the session
+    /// that guides this one sent it: it locks the response language and shows.
+    /// A prompt a command built does neither.
     let typedByOperator: Bool
-    /// The operator typed the prompt: it takes the attachments they staged.
+    /// The operator typed or said the prompt: it takes the attachments they
+    /// staged.
     let takesAttachments: Bool
+    /// The request by voice that the turn runs (``ChatTurnRequest/spokenRequest``).
+    let spokenRequest: ChatSpokenRequest?
     /// The stop of the line that runs the turn.
     let stop: ZenLineStop
 }
@@ -190,7 +193,8 @@ enum ZenWindowSteps {
                 purpose: start.purpose,
                 sessionConfiguration: configuration,
                 includesActivePlanProgress: true,
-                origin: .app
+                origin: .app,
+                spokenRequest: start.spokenRequest
             ))
             outcome = .finished
         } catch {

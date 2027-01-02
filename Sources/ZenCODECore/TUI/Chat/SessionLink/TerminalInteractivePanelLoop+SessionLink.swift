@@ -4,20 +4,22 @@
 //
 //  Created by Gerardo Grisolini on 29/12/26.
 //
-//  What a linked session (``TerminalSessionLink``) does in the panel loop: its
-//  prompts wait in the queue of the user's, and its stop and exit do not.
-//  Neither waits in the FIFO, which may be waiting for the user.
+//  What reaches the panel loop from beside its FIFO, which may be waiting for
+//  the user: the prompts of a linked session (``TerminalSessionLink``) and of
+//  the voice, which wait in the queue of the typed ones, and the stop and exit
+//  of a linked session, which do not wait at all.
 //
 
 import Foundation
 import ZenCODERuntime
 
 extension TerminalInteractivePanelLoop {
-    /// Queues `line`, which starts by itself once the loop is free. The draft and
-    /// the staged attachments stay as they are.
-    func enqueueFromLink(_ line: String) async -> SessionToolSubmission {
+    /// Queues `line` of `origin`, which starts by itself once the loop is free.
+    /// The draft and the staged attachments stay as they are. It never waits for
+    /// the turn that runs, which may be what calls it.
+    func enqueue(_ line: String, origin: TerminalPromptOrigin) async -> SessionToolSubmission {
         let startsNow = !isGenerating && lineInProgress == nil && queuedPrompts.isEmpty
-        guard queuedPrompts.enqueue(ChatQueuedPrompt(text: line, origin: .link)) else {
+        guard queuedPrompts.enqueue(ChatQueuedPrompt(text: line, origin: origin)) else {
             return .refused(ChatSessionNoticeText.promptQueueFullText(isPromptRunning: isGenerating))
         }
         let position = queuedPrompts.count
@@ -30,8 +32,10 @@ extension TerminalInteractivePanelLoop {
     /// may wait for the user.
     var isLineOfWork: Bool {
         guard !isGenerating else { return true }
-        guard let line = lineInProgress?.text else { return false }
-        guard let command = TerminalChat.commandToken(from: line) else { return true }
+        guard let line = lineInProgress else { return false }
+        // What was said is never a command.
+        guard line.origin.spokenRequest == nil,
+              let command = TerminalChat.commandToken(from: line.text) else { return true }
         return SessionToolPrompt.workCommands.contains(command)
     }
 
@@ -68,7 +72,7 @@ extension TerminalInteractivePanelLoop {
     func exitFromLink() async {
         guard !isExitRequested else { return }
         isExitRequested = true
-        queuedPrompts = ChatPromptQueue<TerminalPromptOrigin>()
+        await dropQueuedPrompts()
         // A menu of a command, and the card of `Esc`, hold the loop.
         runningCommand?.cancel()
         stopQuestion?.cancel()

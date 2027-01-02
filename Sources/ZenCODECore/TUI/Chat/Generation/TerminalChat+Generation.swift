@@ -28,7 +28,8 @@ extension TerminalChat {
             attachments: attempt.attachments,
             purpose: attempt.purpose,
             sessionConfiguration: await turnSessionConfiguration(for: attempt.purpose),
-            includesActivePlanProgress: true
+            includesActivePlanProgress: true,
+            spokenRequest: attempt.origin.spokenRequest
         )
         do {
             let result = try await chatSession.runTurn(request)

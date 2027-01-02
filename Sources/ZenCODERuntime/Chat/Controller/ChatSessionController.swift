@@ -95,11 +95,12 @@ public final class ChatSessionController {
     /// ``fileArtifactHistory``; ``lastFileChangeSummary`` is the remaining
     /// part of its last turn.
     var fileUndoHistory = TurnFileChangeUndoHistory()
-    /// The presenter of the turn running now, with the turn's token and
-    /// session, from the start of ``runTurn(_:)`` to its end: what a delegated
-    /// tool event is presented on while the turn is current (see
-    /// ``presentSubAgentToolEvent(_:)``).
-    var runningTurnPresenter: (token: UUID, sessionID: String, presenter: any ChatSessionPresenter)?
+    /// The turn running now, from the start of ``runTurn(_:)`` to its end.
+    var runningTurn: ChatRunningTurn?
+    /// The last request by voice that started a turn. One turn runs at a time,
+    /// and the line of a request ends before the next one starts (see
+    /// ``spokenRequestLineDidEnd(_:)``).
+    var startedSpokenRequestID: UUID?
     var realtimeVoiceAttachToken: UUID?
     var realtimeVoiceLink: RealtimeVoiceLink?
     /// Holds each voice tool call of ``realtimeVoiceLink`` until its start was

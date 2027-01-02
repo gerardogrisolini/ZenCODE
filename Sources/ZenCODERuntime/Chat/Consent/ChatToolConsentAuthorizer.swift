@@ -64,6 +64,9 @@ public actor ChatToolConsentAuthorizer {
     /// The host that asks the operator for the requests of one session, when
     /// a ``ChatSessionHost`` routes them (see ``setConsentHostResolver(_:)``).
     private nonisolated let hostResolver = Mutex<ConsentHostResolver?>(nil)
+    /// Who is told that the operator is asked, by the session that asks (see
+    /// ``addConsentObserver(sessionID:_:)``).
+    private nonisolated let consentObservers = Mutex<[UUID: (sessionID: String, observer: ConsentObserver)]>([:])
     /// The "always" approvals that could not be saved: they last as long as the
     /// authorizer. The saved ones are read from the permissions manifest at every
     /// request, so an approval removed from the file is asked again.
@@ -104,6 +107,37 @@ public actor ChatToolConsentAuthorizer {
     /// The host that asks the operator about `request`.
     private nonisolated func consentHost(for request: AgentToolAuthorizationRequest) -> any ChatInteractionHost {
         hostResolver.withLock { $0 }?(request) ?? host
+    }
+
+    // MARK: - Consent observers
+
+    /// Is told the name of a tool, and nothing else of the call. It returns at
+    /// once, and nothing it does changes the answer.
+    typealias ConsentObserver = @Sendable (_ toolName: String) -> Void
+
+    /// Tells `observer` right before the operator is asked about a tool call of
+    /// the session `sessionID` or of its sub-agents. A call that an earlier
+    /// decision covers, that only asks whether one does
+    /// (``AgentToolAuthorizationContext/preapprovalCheck``), or that no host can
+    /// ask about is not told. Returns what removes the observer.
+    nonisolated func addConsentObserver(sessionID: String, _ observer: @escaping ConsentObserver) -> UUID {
+        let id = UUID()
+        consentObservers.withLock { $0[id] = (sessionID, observer) }
+        return id
+    }
+
+    nonisolated func removeConsentObserver(_ id: UUID) {
+        consentObservers.withLock { _ = $0.removeValue(forKey: id) }
+    }
+
+    private nonisolated func announceConsent(for request: AgentToolAuthorizationRequest) {
+        let sessionID = Self.ownerSessionID(for: request)
+        let observers = consentObservers.withLock { observers in
+            observers.values.filter { $0.sessionID == sessionID }.map(\.observer)
+        }
+        for observer in observers {
+            observer(request.toolName)
+        }
     }
 
     // MARK: - Authorization
@@ -174,6 +208,9 @@ public actor ChatToolConsentAuthorizer {
             }
         }
 
+        if !Task.isCancelled {
+            announceConsent(for: request)
+        }
         guard let decision = await askingHost.requestToolConsent(request) else {
             return Task.isCancelled ? .cancelled : .unavailable
         }

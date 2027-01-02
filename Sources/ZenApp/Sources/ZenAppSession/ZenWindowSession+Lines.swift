@@ -132,6 +132,71 @@ extension ZenWindowSession {
         return true
     }
 
+    /// Routes `line`, which `origin` sent and the composer did not, without
+    /// touching the draft, the history, or the selected tab: a line of the
+    /// session that guides this one, or what the user asked for in a live call
+    /// (``ZenWindowVoiceHost/voiceModeSubmit(_:)``). It returns at once and
+    /// waits for no turn. A line the session would refuse now is refused here,
+    /// so no row of the transcript tells it.
+    ///
+    /// A line of the guide is routed as a submitted one (``ZenLineRoute``), but
+    /// its `/exit` waits in the queue while a line runs, as a prompt does: it
+    /// ends the session after the work ahead of it, and interrupts none of it.
+    /// A request by voice is a prompt whatever its text: it starts, or waits
+    /// behind the line that runs and those that wait.
+    func submit(_ line: String, origin: ZenLineOrigin) -> SessionToolSubmission {
+        let isSpoken = origin.spokenRequest != nil
+        let route: ZenLineRoute
+        if isSpoken {
+            if let reason = spokenLineRefusal { return .refused(reason) }
+            route = isLineRunningOrWaiting ? .queue : .run
+        } else {
+            guard !isDrivenFromTelegram else { return .refused(Self.dormantRefusalText) }
+            let isExitToQueue = line == SessionToolPrompt.exitCommand && isLineRunning
+            route = isExitToQueue ? .queue : currentRoute(for: line)
+        }
+        switch route {
+        case let .refuse(message):
+            return .refused(message)
+        case .queue where queuedLines.count >= Self.queueCapacity:
+            return .refused(ChatSessionNoticeText.promptQueueFullText(isPromptRunning: isLineRunning))
+        case .queue:
+            enqueue(line, origin: origin)
+        case .run where isSpoken:
+            // Not `route(_:)`, which would read the text as a command.
+            startLine(line, origin: origin)
+        case .run, .runBeside:
+            self.route(line, origin: origin)
+        }
+        return route == .queue && !queuedLines.isEmpty ? .queued(position: queuedLines.count) : .started
+    }
+
+    /// Why a request by voice cannot join the lines of this window now, in
+    /// whole sentences for the user; `nil` when it can. A session about to
+    /// close would drop it without a word.
+    private var spokenLineRefusal: String? {
+        if isClosed || isLeaving || closeRequested || isExitRunningOrWaiting {
+            "This session is closing, so it takes no more requests."
+        } else if closeQuestion != nil {
+            "The app asks whether to close this session. The user has to answer in its window first, "
+                + "and can then ask again."
+        } else if isDrivenFromTelegram {
+            "This session is driven from Telegram now, and takes requests from there only."
+        } else {
+            nil
+        }
+    }
+
+    /// An `/exit` runs or waits: no line behind it would run.
+    private var isExitRunningOrWaiting: Bool {
+        func isExit(_ text: String?, from origin: ZenLineOrigin) -> Bool {
+            origin.spokenRequest == nil
+                && text.map(ZenLineRoute.commandToken(of:)) == ZenAppCommands.exit.command
+        }
+        return queuedLines.contains { isExit($0.text, from: $0.origin) }
+            || lines.exclusive.map { isExit($0.text, from: $0.origin) } == true
+    }
+
     /// Adds `line` to the queue, which has room for it.
     func enqueue(_ line: String, origin: ZenLineOrigin) {
         queuedLines.append(ZenQueuedLine(text: line, origin: origin))
@@ -185,7 +250,33 @@ extension ZenWindowSession {
         guard !isBusy, !isClosed, !isDrivenFromTelegram, adoptedTelegramPromptID == nil,
               closeQuestion == nil, !closeRequested, !queuedLines.isEmpty else { return }
         let next = queuedLines.removeFirst()
-        startLine(next.text, origin: next.origin)
+        if let request = next.origin.spokenRequest {
+            startQueuedSpokenLine(request)
+        } else {
+            startLine(next.text, origin: next.origin)
+        }
+    }
+
+    /// Starts the line of a request by voice that waited in the queue. When no
+    /// request may start a turn by now
+    /// (``ChatSessionController/spokenRequestRefusal()``), it runs none: the
+    /// conversation and the live call are told why.
+    private func startQueuedSpokenLine(_ request: ChatSpokenRequest) {
+        let origin = ZenLineOrigin.live(request)
+        startExclusive(origin, text: request.text) { [weak self] stop in
+            guard let self else { return }
+            if let controller = await sessionHost.incarnation(in: slotID)?.controller,
+               let reason = await controller.spokenRequestRefusal() {
+                await ZenWindowSteps.present(
+                    [.operationFailed(description: "a request by voice was not done: \(reason)")],
+                    in: sessionHost,
+                    slotID: slotID
+                )
+                await controller.spokenRequestWasRefused(request, reason: reason)
+                return
+            }
+            await execute(request.text, origin: origin, stop: stop)
+        }
     }
 
     private func startBeside(_ line: String, origin: ZenLineOrigin, menuAnchor: ZenMenuAnchor? = nil) {
@@ -205,13 +296,23 @@ extension ZenWindowSession {
     }
 
     /// Removes a prompt from the queue before it runs. The session that sent
-    /// it is told: it would wait for its end.
+    /// it is told: it would wait for its end. So is the live call that asked
+    /// for it; the chat adds nothing, as the user removed it.
     public func removeQueuedLine(_ id: UUID) {
         guard let index = queuedLines.firstIndex(where: { $0.id == id }) else { return }
         let line = queuedLines.remove(at: index)
         sharedChatConsumerStateDidChange()
         if line.origin == .guide {
             guidedBy?.userRemovedLine(line.text, in: self)
+        }
+        if let request = line.origin.spokenRequest {
+            Task { [sessionHost, slotID] in
+                await sessionHost.incarnation(in: slotID)?.controller.spokenRequestWasRefused(
+                    request,
+                    reason: "The user removed this request from the queue before it started. "
+                        + "Nothing was done about it, and the user can ask again."
+                )
+            }
         }
     }
 
@@ -242,13 +343,17 @@ extension ZenWindowSession {
             guidedBy?.lineWillStart(in: self)
         }
         let reply = await perform(line, origin: origin, stop: stop)
+        // A request by voice may have started no turn: its call hears of it.
+        if let request = origin.spokenRequest {
+            await sessionHost.incarnation(in: slotID)?.controller.spokenRequestLineDidEnd(request)
+        }
         guard !isClosed else { return }
         if isStillOfGuide(origin) {
             // A `/exit` that closes the session is no line without a turn: the
             // guide is told that the session closed.
             guidedBy?.lineDidEnd(line, reply: closeRequested ? nil : reply, in: self)
         }
-        if ZenAppCommands.changesStatusFacts(line) {
+        if origin.spokenRequest == nil, ZenAppCommands.changesStatusFacts(line) {
             statusFactsAreStale = true
         }
         if statusFactsAreStale {
@@ -260,9 +365,13 @@ extension ZenWindowSession {
     /// What `line` answered when it started no turn; `nil` when it ran one, and
     /// once the window closed.
     private func perform(_ line: String, origin: ZenLineOrigin, stop: ZenLineStop) async -> ZenLineReply? {
+        // A request by voice was heard, not typed: nothing of its text is a
+        // command, of the app or of the session. And none starts while Telegram
+        // drives the slot (``submit(_:origin:)``, ``drainQueueIfIdle()``).
+        let isSpoken = origin.spokenRequest != nil
         // While Telegram drives the slot the host admits `/exit`, `/artifacts`
         // and `/memory` as well as the lines that take it back.
-        if case let .refused(text) = await sessionHost.admitLine(
+        if !isSpoken, case let .refused(text) = await sessionHost.admitLine(
             line, in: slotID, dormantCommands: [.exit, .browsing]
         ) {
             await appendLocal(.local(text: text, isFailure: true))
@@ -271,14 +380,14 @@ extension ZenWindowSession {
         // The bare `/memory` is the window's: it shows or hides the memory
         // sidebar, echoed as `/artifacts` is; `/memory context` and any other
         // argument go on to the shared command.
-        if Self.memoryCommandTogglesSidebar(line) {
+        if !isSpoken, Self.memoryCommandTogglesSidebar(line) {
             await appendLocal(.commandLine(line))
             toggleMemorySidebar()
             return ZenLineReply()
         }
         // So are the bare `/tasks` and its list actions, for the tasks
         // sidebar; every other action goes on to the shared command.
-        if Self.tasksCommandTogglesSidebar(line) {
+        if !isSpoken, Self.tasksCommandTogglesSidebar(line) {
             await appendLocal(.commandLine(line))
             toggleTasksSidebar()
             return ZenLineReply()
@@ -293,7 +402,7 @@ extension ZenWindowSession {
         var purpose = ChatTurnPurpose.normal
         var typedByOperator = true
 
-        let isCommand = line.hasPrefix("/")
+        let isCommand = !isSpoken && line.hasPrefix("/")
         let outcome: ChatCommandOutcome?
         if isCommand {
             await appendLocal(.commandLine(line))
@@ -312,6 +421,7 @@ extension ZenWindowSession {
         }
         guard !isClosed else { return nil }
         if let outcome {
+            keepNewAttachmentsForLaterPrompt(outcome.notices)
             await ZenWindowSteps.present(outcome.notices, in: sessionHost, slotID: slotID)
             switch outcome.action {
             case let .startTurn(commandPrompt, commandPurpose, locksResponseLanguage):
@@ -335,12 +445,14 @@ extension ZenWindowSession {
             }
         }
         guard !isClosed else { return nil }
+        let leavesAttachments = origin.spokenRequest.map { requestsWithoutAttachments.remove($0.id) != nil } ?? false
         switch await runTurn(
             prompt: prompt,
             purpose: purpose,
             typedByOperator: typedByOperator,
-            takesAttachments: typedByOperator && origin == .user,
+            takesAttachments: typedByOperator && origin.isOfUser && !leavesAttachments,
             isWorkOfGuide: isStillOfGuide(origin),
+            spokenRequest: origin.spokenRequest,
             stop: stop,
             controller: controller
         ) {
@@ -348,6 +460,14 @@ extension ZenWindowSession {
         case let .refused(error): return ZenLineReply(Self.text(for: error), isFailure: true)
         case .cancelledBeforeStart: return ZenLineReply(Self.turnCancelledText)
         }
+    }
+
+    /// A request by voice takes the attachments that were ready when it was
+    /// said, as a typed prompt does. What `notices` say is attached now came
+    /// later, for another prompt: the requests that wait leave it alone.
+    private func keepNewAttachmentsForLaterPrompt(_ notices: [ChatSessionNotice]) {
+        guard notices.contains(where: { if case .attachmentsAdded = $0 { true } else { false } }) else { return }
+        requestsWithoutAttachments.formUnion(queuedLines.compactMap { $0.origin.spokenRequest?.id })
     }
 
     /// `true` when `outcome` starts a turn whose prompt shows: one the
@@ -491,7 +611,8 @@ extension ZenWindowSession {
     /// Runs one turn in one chat-actor step (see
     /// ``ZenWindowSteps/runTurn(_:controller:in:slotID:hooks:hiddenPrompts:)``),
     /// then shows how it ended, tells it to the session that guides this one,
-    /// and returns it. `isWorkOfGuide` says whether that session started it.
+    /// and returns it. `isWorkOfGuide` says whether that session started it,
+    /// and `spokenRequest` is the request by voice that it runs.
     @discardableResult
     func runTurn(
         prompt: String,
@@ -499,6 +620,7 @@ extension ZenWindowSession {
         typedByOperator: Bool,
         takesAttachments: Bool = false,
         isWorkOfGuide: Bool = false,
+        spokenRequest: ChatSpokenRequest? = nil,
         stop: ZenLineStop,
         controller: ChatSessionController
     ) async -> ZenTurnOutcome {
@@ -510,6 +632,7 @@ extension ZenWindowSession {
                 purpose: purpose,
                 typedByOperator: typedByOperator,
                 takesAttachments: takesAttachments,
+                spokenRequest: spokenRequest,
                 stop: stop
             ),
             controller: controller,

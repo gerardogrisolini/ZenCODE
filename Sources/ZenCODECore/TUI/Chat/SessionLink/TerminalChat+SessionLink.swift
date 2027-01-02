@@ -33,6 +33,11 @@ extension TerminalChat {
                 SharedChatMentionParser.terminalSafeText(prompt),
                 heading: "From the other session:"
             )
+        case .live:
+            await renderCoordinator.writeSubmittedPrompt(
+                SharedChatMentionParser.terminalSafeText(prompt),
+                heading: "By voice:"
+            )
         }
     }
 

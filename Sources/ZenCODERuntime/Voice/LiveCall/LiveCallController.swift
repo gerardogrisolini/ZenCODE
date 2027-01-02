@@ -5,8 +5,9 @@
 //  Created by Gerardo Grisolini on 02/01/27.
 //
 //  A conversation by voice with GPT-Live about the session of a chat: when the
-//  call is open, paused, opened again, and over. Neither the audio nor what is
-//  said is ever written anywhere, the logs included.
+//  call is open, paused, opened again, and over. The controller never writes the
+//  audio or what is said anywhere, the logs included: only what it asks the
+//  session for reaches the chat, which is saved as usual.
 //
 
 import Foundation
@@ -48,6 +49,11 @@ final class LiveCallVideoSupport: Sendable {
 /// ``closeCall()`` forgets both before it suspends, and the next opening starts
 /// only when the closing ended: two calls never have the microphone together.
 ///
+/// **Session.** What the model delegates is a ``ChatSpokenRequest`` for the
+/// session, which works on its own: neither a pause nor the end of the
+/// controller stops it. Its events come back through ``receive(_:)``. Requests
+/// and events are handled one at a time and in order, whatever the call does.
+///
 /// **Lifetime.** No task of the controller holds it, so a controller that is
 /// dropped without ``stop()`` closes its call too.
 package actor LiveCallController: VoiceModeController {
@@ -74,6 +80,15 @@ package actor LiveCallController: VoiceModeController {
         let makeChannel: @Sendable (LiveCall) -> any LiveCallControlChannel
         /// Reads the session; `nil` when it ended.
         let readSession: @Sendable () async -> LiveCallSessionReading?
+        /// Hands a request to the session, and returns what the session did with
+        /// it as soon as that is known, without waiting for the work. Until then
+        /// no other request is made, and no event of the session is handled.
+        /// The work must go on when the task that called this is cancelled, as
+        /// the end of the call does.
+        let submitRequest: @Sendable (ChatSpokenRequest) async -> ChatSpokenRequestOutcome
+        /// Hands over what happens in the session, in order, until the task that
+        /// called this is cancelled, as the end of the controller does.
+        var observeSession: @Sendable (@escaping @Sendable (LiveCallSessionEvent) -> Void) async -> Void = { _ in }
     }
 
     private enum Phase {
@@ -85,6 +100,16 @@ package actor LiveCallController: VoiceModeController {
     private struct Opening: Sendable {
         let id: UUID
         let task: Task<Void, Never>
+    }
+
+    /// Whether the control channel can take texts for the model.
+    enum Reach: Sendable {
+        /// Not yet: the session of the server may not run.
+        case starting
+        case ready
+        /// The channel is connecting again. A call that ends then loses the
+        /// texts that wait in its channel.
+        case reconnecting
     }
 
     /// A connected call.
@@ -107,6 +132,14 @@ package actor LiveCallController: VoiceModeController {
         var isPlaying = true
         /// The problems of the server that the user was told about.
         var shownProblems: Set<String> = []
+        var reach = Reach.starting
+        /// The delegations that were received.
+        var delegationIDs: Set<String> = []
+        /// What the user said in the turn that did not end yet, and that no
+        /// request took.
+        var unfinishedWords = ""
+        /// Whether a request took the beginning of that turn.
+        var isTurnShared = false
     }
 
     static let maximumReopenings = 3
@@ -135,6 +168,8 @@ package actor LiveCallController: VoiceModeController {
 
     /// What was said, for the next call of this controller. Only in memory.
     var spokenTurns: [SpokenTurn] = []
+    /// What was said since the last request, for the next one. Only in memory.
+    var exchange: [SpokenTurn] = []
     private var lastActivity = ContinuousClock.now
 
     /// The voice of the model is heard.
@@ -146,6 +181,19 @@ package actor LiveCallController: VoiceModeController {
     var lastAnswerText = ContinuousClock.now
     var silenceTask: Task<Void, Never>?
     private var isApplyingPlayback = false
+
+    /// What is to be done about the session, in order.
+    let sessionWork: AsyncStream<SessionWork>.Continuation
+    private let sessionWorks: AsyncStream<SessionWork>
+    private var sessionTask: Task<Void, Never>?
+    private var observationTask: Task<Void, Never>?
+    /// The requests whose turn did not start yet, by ``ChatSpokenRequest/id``.
+    var requests: [UUID: PendingRequest] = [:]
+    /// The turn of the session that runs now.
+    var turn: Turn?
+    /// What the model still has to be told, the next text first.
+    var waitingTexts: [WaitingText] = []
+    var isSendingTexts = false
 
     init(
         services: Services,
@@ -159,6 +207,8 @@ package actor LiveCallController: VoiceModeController {
         self.videoSupport = videoSupport
         self.timing = timing
         self.callbacks = callbacks
+        // The requests and the events of a session are few, and none may be lost.
+        (sessionWorks, sessionWork) = AsyncStream.makeStream()
     }
 
     deinit {
@@ -168,6 +218,8 @@ package actor LiveCallController: VoiceModeController {
         }
         opening?.task.cancel()
         silenceTask?.cancel()
+        sessionTask?.cancel()
+        observationTask?.cancel()
         call?.tasks.forEach { $0.cancel() }
         Task(name: "Live call release") { [media = services.media, channel = call?.channel] in
             await media.close()
@@ -187,6 +239,7 @@ package actor LiveCallController: VoiceModeController {
             return
         }
         phase = .running
+        followSession()
         await callbacks.listeningChanged(false)
         open()
     }
@@ -197,7 +250,7 @@ package actor LiveCallController: VoiceModeController {
             await closing?.value
             return
         }
-        phase = .ended
+        end()
         await closeCall()
     }
 
@@ -210,6 +263,8 @@ package actor LiveCallController: VoiceModeController {
         }
         isPaused = paused
         if paused {
+            // The next call starts from the recent conversation, which has it.
+            waitingTexts.removeAll()
             await closeCall()
         } else {
             reopenings = 0
@@ -217,6 +272,43 @@ package actor LiveCallController: VoiceModeController {
             open()
         }
         return true
+    }
+
+    /// What the session already started goes on.
+    private func end() {
+        phase = .ended
+        sessionWork.finish()
+        sessionTask?.cancel()
+        sessionTask = nil
+        observationTask?.cancel()
+        observationTask = nil
+    }
+
+    // MARK: - Session
+
+    /// Starts to hand the requests to the session and to handle its events, one
+    /// at a time. It goes on while the call is paused or opens again.
+    private func followSession() {
+        observationTask = Task(name: "Live call session observation") { [weak self, services] in
+            await services.observeSession { [weak self] event in
+                self?.receive(event)
+            }
+        }
+        sessionTask = Task(name: "Live call session work") { [weak self, sessionWorks, services] in
+            for await work in sessionWorks {
+                // A cancelled task still gets what the stream holds.
+                guard !Task.isCancelled else {
+                    return
+                }
+                switch work {
+                case let .request(request):
+                    let outcome = await services.submitRequest(request)
+                    await self?.handle(outcome, of: request.id)
+                case let .event(event):
+                    await self?.handle(event)
+                }
+            }
+        }
     }
 
     // MARK: - Opening
@@ -264,6 +356,9 @@ package actor LiveCallController: VoiceModeController {
         }
         opening = nil
         call = Call(id: id, channel: connection.channel, sendsVideo: connection.sendsVideo)
+        // Before what waited for this call.
+        waitingTexts = Self.openingTexts(sendsVideo: connection.sendsVideo, isSessionWorking: turn != nil)
+            .map { WaitingText(text: $0, channel: .commentary, delegation: nil) } + waitingTexts
         touch()
         call?.tasks = [
             Task(name: "Live call media events") { [weak self] in
@@ -336,7 +431,7 @@ package actor LiveCallController: VoiceModeController {
         guard phase == .running else {
             return
         }
-        phase = .ended
+        end()
         await closeCall()
         await callbacks.failureMessage(message)
     }
@@ -352,6 +447,8 @@ package actor LiveCallController: VoiceModeController {
         isVoiceHeard = false
         isAnswering = false
         isSilenced = false
+        // The next call hears only what has to be said.
+        waitingTexts.removeAll { $0.channel == .commentary }
         silenceTask?.cancel()
         silenceTask = nil
         opening?.task.cancel()
@@ -378,9 +475,10 @@ package actor LiveCallController: VoiceModeController {
         lastActivity = .now
     }
 
-    /// Pauses the call when nobody spoke for too long.
+    /// Pauses the call when nobody spoke for too long, unless the session works:
+    /// the user waits for what it will say.
     func pauseIfIdle() async {
-        guard !isSpeaking, lastActivity.duration(to: .now) >= timing.idlePause else {
+        guard !isSpeaking, turn == nil, lastActivity.duration(to: .now) >= timing.idlePause else {
             return
         }
         await setPaused(true)

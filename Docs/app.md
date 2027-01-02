@@ -627,7 +627,9 @@ The composer is at the bottom of the window.
   once, beside the turn, and any other command, your `/exit`
   included, is refused with the terminal's message, keeping your draft. So is
   `/telegram on` (see [Telegram](#telegram)). A message to the chat is never
-  queued either: it is sent at once.
+  queued either: it is sent at once. What you ask for by voice in a `/live` call
+  can wait among the prompts too (see
+  [Requests by voice](live.md#requests-by-voice)).
 - The paperclip opens the attachment picker (images and movies), and files
   dropped on the composer are attached, one `/attach` each. While a line runs
   or Telegram drives the session, the paperclip and drops are disabled instead
@@ -922,7 +924,8 @@ composer names `Esc stop reading` (see [Composer](#composer)).
 [the session it stays on](live.md#which-session-the-call-is-about). It takes the
 one microphone, so it and `/voice` are never on together. The app shows it as it
 shows live voice, in the status bar and in the sidebar, and `Esc` stops its
-answer.
+answer. [What you ask for by voice](live.md#requests-by-voice) runs in the
+session of the call, also while the window shows another one.
 
 ### Menu and status bar
 
@@ -1125,8 +1128,8 @@ text-to-speech: then a turn starts to say aloud what waits and in which session,
 and it uses tokens too. The guide still cannot answer that request, and one you
 resolve before the turn starts is not told. Text-to-speech reads the session on
 screen, so there this holds only while the window shows the guide. A `/live`
-call of the guide that is not paused starts that turn too, but the answer is
-only written. While Telegram drives the guide,
+call of the guide that is not paused starts that turn too, and GPT-Live is given
+its answer to sum up aloud. While Telegram drives the guide,
 [the chat asks the request](#while-telegram-drives-the-guide) instead, and one
 that it cannot ask starts a turn. No notice moves the screen.
 
@@ -1198,6 +1201,8 @@ after the sheet appears, after any other key it receives, and after a window of
 the app becomes the active one again, as when you come back from another app,
 so you pause before Return answers. Key repeats are always ignored, so a
 keystroke meant for the composer or for another app cannot approve a call.
+Neither can your voice in a [`/live` call](live.md#requests-by-voice): GPT-Live
+is only told that a consent waits.
 
 The menus of the commands (`/models`, `/think`, `/agents`, `/tools`,
 `/skills`, `/sessions`, `/open`, and the others) open in a popover, and not

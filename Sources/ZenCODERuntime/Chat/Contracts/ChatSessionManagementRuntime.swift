@@ -87,6 +87,32 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
     /// counts.
     func sharedScreen(sessionID: String) async -> LiveCallScreen?
 
+    // MARK: Shared chat
+
+    /// Publishes `text` as the operator's message to `destination`, in the room
+    /// of `rootSessionID`.
+    ///
+    /// With an `instruction` the message is for the running turn of the
+    /// coordinator alone. Its model reads it beside the result of the next tool
+    /// that ends, with the instruction, which neither the room nor anybody else
+    /// gets, and no turn ever starts for it: whoever sent it takes it back when
+    /// the turn ends (``takeBackSharedChatMessage(id:rootSessionID:)``).
+    ///
+    /// The default delivers nothing and answers a failure.
+    func deliverSharedChatMessage(
+        _ text: String,
+        instruction: String?,
+        to destination: AgentSharedChat.Destination,
+        rootSessionID: String,
+        messageID: UUID
+    ) async -> SharedChatOperatorDelivery
+
+    /// Takes back a message that was delivered with an `instruction`, once its
+    /// turn ended; `false` when the turn read it. In one step: a message that is
+    /// taken back is never read. The default answers `true`, since it delivers
+    /// nothing.
+    func takeBackSharedChatMessage(id: UUID, rootSessionID: String) async -> Bool
+
     // MARK: Task graphs
 
     @discardableResult
@@ -209,6 +235,21 @@ extension ChatSessionManagementRuntime {
         configuration _: AgentCoreSessionConfiguration
     ) async -> Bool {
         false
+    }
+
+    /// A runtime without a shared chat takes no message.
+    public func deliverSharedChatMessage(
+        _: String,
+        instruction _: String?,
+        to _: AgentSharedChat.Destination,
+        rootSessionID _: String,
+        messageID _: UUID
+    ) async -> SharedChatOperatorDelivery {
+        .failed(AgentSharedChat.Error.unavailable)
+    }
+
+    public func takeBackSharedChatMessage(id _: UUID, rootSessionID _: String) async -> Bool {
+        true
     }
 
     /// A runtime without feature processes shares no screen.

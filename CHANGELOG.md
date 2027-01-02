@@ -89,11 +89,22 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - **`/live`: talk with GPT-Live about your session.** On a Mac with a ChatGPT
   subscription, in the terminal and in the app, GPT-Live hears you, answers by
   voice, and can see the shared screen, while the session's model (of any
-  provider, but not a live one) keeps doing the work in the chat. The
-  microphone, the recent chat, and the shared screen are sent to OpenAI.
+  provider, but not a live one) keeps doing the work in the chat. What you ask
+  for by voice goes to the session, also to a turn that is running; consents are
+  still given on screen only. The microphone, the recent chat, what the session
+  writes during the call, and the shared screen are sent to OpenAI.
   **Install the `GPT Live` feature** with `zen --setup` > Features. It uses a
   route that is not a public API, which OpenAI can change or refuse. See
-  [Docs/live.md](Docs/live.md).
+  [Docs/live.md](Docs/live.md). For host apps, the requests add
+  `ChatSpokenRequest`, `ChatSpokenRequestOutcome`,
+  `ChatTurnRequest.spokenRequest`, `VoiceModeSessionHost.voiceModeSubmit(_:)`,
+  `ChatSessionObserver.spokenRequestWasNotRead(_:outcome:)`, on
+  `ChatSessionController` `submitSpokenRequest(_:enqueue:)`,
+  `spokenRequestRefusal()`, `spokenRequestWasRefused(_:reason:)`, and
+  `spokenRequestLineDidEnd(_:)`, and
+  `deliverSharedChatMessage(_:instruction:to:rootSessionID:messageID:)` with
+  `takeBackSharedChatMessage(id:rootSessionID:)` (see
+  [Docs/embedding.md](Docs/embedding.md#live-calls)).
 - `git.diff` and `git.show` take `stat` to return only the per-file summary.
 - `git.log` takes `file` to list the history of one file or folder. Its `path`
   argument now means that file or folder, no longer the repository directory,

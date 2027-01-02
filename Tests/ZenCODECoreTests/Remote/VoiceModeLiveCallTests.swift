@@ -241,7 +241,7 @@ private final class Bench {
                 return true
             })
         }
-        voice.makeLiveCallController = { [records] session, callbacks in
+        voice.makeLiveCallController = { [records] session, _, callbacks in
             let call = FakeController(callbacks) { [released = records.microphone.withLock { $0 }] in
                 await released?.pass()
                 records.steps.withLock { $0.append("release") }
@@ -287,7 +287,7 @@ private final class Bench {
     }
 
     func removeFeature(answering message: String) {
-        voice.makeLiveCallController = { _, _ in .unavailable(message) }
+        voice.makeLiveCallController = { _, _, _ in .unavailable(message) }
     }
 }
 

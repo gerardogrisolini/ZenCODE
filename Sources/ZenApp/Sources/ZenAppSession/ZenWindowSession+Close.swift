@@ -101,7 +101,9 @@ extension ZenWindowSession {
             return
         }
         closeQuestion = nil
-        // The session leaves: its queued lines do not run.
+        // The session leaves: its queued lines do not run, and no request by
+        // voice joins them.
+        isLeaving = true
         queuedLines = []
         guard choice == .openedToo else {
             closeRequested = true
