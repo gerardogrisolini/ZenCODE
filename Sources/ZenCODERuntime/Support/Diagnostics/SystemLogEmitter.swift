@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
 
+import FeatureKit
 import Foundation
 #if canImport(OSLog)
 import OSLog
@@ -173,7 +174,7 @@ enum SystemLogEmitter {
         }
         let process = makeLoggerProcess(executable: executable, record: record)
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
             process.waitUntilExit()
         } catch {
             // Isolated by contract: never surface or propagate.

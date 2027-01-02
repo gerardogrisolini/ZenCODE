@@ -21,6 +21,22 @@ import Testing
 struct FeatureProcessRunnerLifecycleTests {
     private static let shell = URL(fileURLWithPath: "/bin/sh")
 
+    /// On Linux `Process.run()` hands the child the signal mask of the calling
+    /// thread, a libdispatch worker that blocks SIGTERM.
+    @Test
+    func aChildReceivesSIGTERM() async throws {
+        // perl, not the shell: it restores the default action even if the child
+        // inherited SIGTERM ignored, as another test of this process may leave it.
+        let result = try await FeatureProcessRunner.run(
+            executableURL: URL(fileURLWithPath: "/usr/bin/perl"),
+            arguments: ["-e", #"$SIG{TERM} = "DEFAULT"; kill "TERM", $$; print "survived""#],
+            timeout: 30
+        )
+
+        #expect(result.stdoutData.isEmpty)
+        #expect(result.exitCode == SIGTERM)
+    }
+
     @Test
     func timeoutEscalatesToKillWhenTheChildIgnoresSIGTERM() async throws {
         let result = try await FeatureProcessRunner.run(

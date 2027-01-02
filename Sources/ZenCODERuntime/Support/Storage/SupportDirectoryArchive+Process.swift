@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 30/05/26.
 //
 
+import FeatureKit
 import Foundation
 
 extension SupportDirectoryArchive {
@@ -110,7 +111,7 @@ extension SupportDirectoryArchive {
         if let standardInput {
             let inputPipe = Pipe()
             process.standardInput = inputPipe
-            try process.run()
+            try FeatureProcessLauncher.run(process)
             // Feed the list while the child consumes it so large lists never
             // block on a full pipe buffer.
             do {
@@ -121,7 +122,7 @@ extension SupportDirectoryArchive {
                 // through the child's exit status below.
             }
         } else {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         }
 
         let stdoutHandle = standardOutput.fileHandleForReading

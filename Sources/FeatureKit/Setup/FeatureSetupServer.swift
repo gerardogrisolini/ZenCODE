@@ -101,7 +101,7 @@ public enum FeatureBrowserLauncher {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        return (try? process.run()) != nil
+        return (try? FeatureProcessLauncher.run(process)) != nil
     }
 }
 

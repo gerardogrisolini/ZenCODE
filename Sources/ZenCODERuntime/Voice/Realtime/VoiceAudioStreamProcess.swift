@@ -10,6 +10,7 @@
 //  written through a serial queue, and exactly one exit event closes the stream.
 //
 
+import FeatureKit
 import Foundation
 import Dispatch
 #if canImport(Darwin)
@@ -308,7 +309,7 @@ package final class VoiceAudioStreamProcess: @unchecked Sendable {
                 signaled: finished.terminationReason == .uncaughtSignal
             ))
         }
-        try process.run()
+        try FeatureProcessLauncher.run(process)
 
         let stderrStore = StderrTail()
         Self.startReader(

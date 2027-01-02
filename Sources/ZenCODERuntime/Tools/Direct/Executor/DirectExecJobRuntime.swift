@@ -214,7 +214,7 @@ public actor DirectExecJobRuntime {
         exitMonitor.install(on: process)
 
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             process.terminationHandler = nil
             stdoutPipe.fileHandleForReading.readabilityHandler = nil

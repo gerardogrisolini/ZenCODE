@@ -5,6 +5,7 @@
 //  Created by Gerardo Grisolini on 12/12/26.
 //
 
+import FeatureKit
 import Foundation
 
 #if canImport(Darwin)
@@ -333,7 +334,7 @@ private final class CronProcessSession: @unchecked Sendable {
             )
         }
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             phase = .finished
             lock.unlock()

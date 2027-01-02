@@ -372,7 +372,7 @@ public actor FeaturePersistentProcess {
         monitor.install(on: process)
 
         do {
-            try process.run()
+            try FeatureProcessLauncher.run(process)
         } catch {
             process.terminationHandler = nil
             throw error
