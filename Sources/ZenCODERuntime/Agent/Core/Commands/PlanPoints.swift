@@ -138,21 +138,33 @@ extension PlanningCommandKernel {
     static func planSectionTexts(
         in text: String
     ) -> [(heading: String?, text: String)]? {
+        let sections = planHeadingSections(in: text)
+        guard let firstSection = sections.first else { return [(nil, text)] }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.firstIndex(where: { $0.nilIfBlank != nil }) == firstSection.line,
+              sections.enumerated().allSatisfy({ offset, section in
+                  section.number == offset + 1 && section.total == sections.count
+              }) else {
+            return nil
+        }
+        return sections.map { ($0.heading, $0.text) }
+    }
+
+    /// Every `Piano N/M` section of `text`, whatever its numbering: the line
+    /// of its heading, and the text from there to the next heading, trimmed.
+    static func planHeadingSections(
+        in text: String
+    ) -> [(line: Int, number: Int, total: Int, heading: String, text: String)] {
         let lines = text.components(separatedBy: "\n")
         let headings = lines.indices.compactMap { index in
             planSequenceHeading(lines[index]).map { (index: index, value: $0) }
         }
-        guard let firstHeading = headings.first else { return [(nil, text)] }
-        guard lines.firstIndex(where: { $0.nilIfBlank != nil }) == firstHeading.index,
-              headings.enumerated().allSatisfy({ offset, heading in
-                  heading.value.number == offset + 1
-                      && heading.value.total == headings.count
-              }) else {
-            return nil
-        }
         return headings.enumerated().map { offset, heading in
             let end = offset + 1 < headings.count ? headings[offset + 1].index : lines.count
             return (
+                heading.index,
+                heading.value.number,
+                heading.value.total,
                 heading.value.heading,
                 lines[heading.index..<end]
                     .joined(separator: "\n")

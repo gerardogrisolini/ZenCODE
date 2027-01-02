@@ -30,56 +30,14 @@ extension PlanningCommandKernel {
         )
     }
 
-    /// Promotes the latest assistant answer to one plan per plan section: a
-    /// multi-plan Planner output yields its plans in sequence order, each with
-    /// its own points, text, and heading-prefixed goal; any other answer yields
-    /// at most one plan.
-    static func plansFromLatestAssistantMessage(
-        in messages: [AgentRuntimeMessage],
-        createdAt: Date = Date()
-    ) -> [TerminalSessionPlan] {
-        guard let assistantIndex = messages.indices.reversed().first(where: { index in
-            messages[index].role == .assistant
-                && messages[index].content.nilIfBlank != nil
-        }), let content = messages[assistantIndex].content.nilIfBlank,
-              !isPlannerQuestionResponse(content) else {
-            return []
-        }
-        let originalGoal = planGoal(
-            in: messages,
-            beforeAssistantAt: assistantIndex
-        ) ?? "Saved plan"
-        // A promoted answer that passes the strict Planner parser keeps every
-        // point and dependency, exactly like a plan created by `/plan`. Any
-        // other text stays text-only and receives one generic task at approval.
-        if let sections = planSections(derivedFromFinalText: content) {
-            return sections.map { section in
-                TerminalSessionPlan(
-                    id: planID(from: section.points),
-                    originalGoal: planGoal(originalGoal, for: section),
-                    consolidatedText: section.text,
-                    createdAt: createdAt,
-                    points: section.points
-                )
-            }
-        }
-        return [
-            TerminalSessionPlan(
-                originalGoal: originalGoal,
-                consolidatedText: content,
-                createdAt: createdAt
-            ),
-        ]
-    }
-
-    /// Finds the request that originated a text-only plan. A Planner may ask
-    /// one or more clarification questions before the final response; the
-    /// latest user message in that exchange is therefore often only a reply
+    /// Finds the request that originated a plan of the conversation. A Planner
+    /// may ask one or more clarification questions before the final response;
+    /// the latest user message in that exchange is therefore often only a reply
     /// (for example, an approval to prepare the plan), not the plan's goal.
     /// Keep the extraction based on the existing Planner protocol when it is
     /// present, while retaining a conservative fallback for older or ordinary
     /// conversations that do not contain its heading.
-    private static func planGoal(
+    static func planGoal(
         in messages: [AgentRuntimeMessage],
         beforeAssistantAt assistantIndex: Int
     ) -> String? {

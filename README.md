@@ -214,8 +214,9 @@ swift build -c release --product zen
 [ZenCODE guide](Docs/zen.md#terminal-tui-commands) for the complete command
 reference.
 
-`/plan save` writes the active plan — or the latest non-empty assistant response
-when no plan is active — to the current project's reusable plan library. In a
+`/plan save` writes the latest complete version of the plan in the conversation
+— the active plan, a later revision of it, or a plan an agent wrote — to the
+current project's reusable plan library; a revision replaces its saved copy. In a
 session with no active plan, `/plan load` presents the latest saved plan as an
 unapproved draft for review; use `/plan approve` only when it is ready to
 implement. The [Planner guide](Docs/planner.md#saving-and-loading-plans)

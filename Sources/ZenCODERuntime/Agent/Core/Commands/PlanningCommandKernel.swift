@@ -139,18 +139,31 @@ package enum PlanningCommandKernel {
         return text.components(separatedBy: .newlines).contains { isPlannerPlanHeading($0) }
     }
 
+    /// A heading line lowercased, without its Markdown heading markers or the
+    /// bold markers around the title (`**Title**`, `**Title:**`, `**Title**:`).
     private static func normalizedPlannerHeading(_ line: String) -> String {
-        String(
+        var heading = String(
             line.trimmingCharacters(in: .whitespacesAndNewlines)
                 .drop(while: { $0 == "#" || $0.isWhitespace })
         )
         .trimmingCharacters(in: .whitespacesAndNewlines)
         .lowercased()
+        let colon = heading.hasSuffix(":") ? ":" : ""
+        let title = heading.dropLast(colon.count)
+        if title.count > 4, title.hasPrefix("**"), title.hasSuffix("**") {
+            heading = title.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespaces) + colon
+        }
+        return heading
+    }
+
+    /// Whether `line` is the heading `title`, with or without its colon.
+    static func isPlannerHeading(_ line: String, titled title: String) -> Bool {
+        let heading = normalizedPlannerHeading(line)
+        return heading == title || heading == title + ":"
     }
 
     private static func isPlannerQuestionsHeading(_ line: String) -> Bool {
-        let heading = normalizedPlannerHeading(line)
-        return heading == "planner questions" || heading == "planner questions:"
+        isPlannerHeading(line, titled: "planner questions")
     }
 
     private static func isPlannerQuestionsHeadingLike(_ line: String) -> Bool {
@@ -159,11 +172,8 @@ package enum PlanningCommandKernel {
     }
 
     private static func isPlannerPlanHeading(_ line: String) -> Bool {
-        let heading = normalizedPlannerHeading(line)
-        return heading == "specifiche concordate"
-            || heading == "specifiche concordate:"
-            || heading == "implementation plan"
-            || heading == "implementation plan:"
+        isPlannerHeading(line, titled: "specifiche concordate")
+            || isPlannerHeading(line, titled: "implementation plan")
             || planSequenceHeading(line) != nil
     }
 

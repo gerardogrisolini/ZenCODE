@@ -72,6 +72,29 @@ extension ChatSessionNoticeText {
         "ZenCODE: no plan is available to save. Run /plan <goal>, or ask an agent "
         + "to produce a plan before using /plan save.\n"
 
+    static let planSaveIgnoredLaterRepliesMessage =
+        "Later replies do not hold a complete plan, so their changes are not in the saved copy. "
+        + "Ask for the full updated plan, with its \"Specifiche concordate\" and "
+        + "\"Implementation plan\" headings, then run /plan save again.\n"
+
+    static let runningPlanKeptActiveMessage =
+        "The approved plan is not completed, so it stays the active plan of this session.\n"
+
+    /// `/plan save` after a revision replaced saved copies.
+    static func savedPlansUpdatedText(planIDs: [String], removedPlanIDs: [String]) -> String {
+        var text = planIDs.count == 1
+            ? "Updated saved plan: \(planIDs[0]). "
+            : "Updated \(planIDs.count) saved plans to run in sequence: \(planIDs.joined(separator: ", ")). "
+        if !removedPlanIDs.isEmpty {
+            text += "Removed from the library the plans the revision dropped: "
+                + "\(removedPlanIDs.joined(separator: ", ")). "
+        }
+        text += planIDs.count == 1
+            ? "Use /plan load in a new session to review or revise it.\n"
+            : "Use /plan load in a new session to load the first one that is not completed.\n"
+        return text
+    }
+
     static let savedPlanUnavailableMessage =
         "ZenCODE: no saved plan is available for this project. Use /plan save first.\n"
 

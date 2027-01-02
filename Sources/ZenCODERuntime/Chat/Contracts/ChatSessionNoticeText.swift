@@ -150,6 +150,12 @@ public enum ChatSessionNoticeText {
         case let .planSequenceSaved(planIDs):
             return "Saved \(planIDs.count) plans to run in sequence: \(planIDs.joined(separator: ", ")). "
                 + "Use /plan load in a new session to load the first one that is not completed.\n"
+        case let .savedPlansUpdated(planIDs, removedPlanIDs):
+            return savedPlansUpdatedText(planIDs: planIDs, removedPlanIDs: removedPlanIDs)
+        case .planSaveIgnoredLaterReplies:
+            return planSaveIgnoredLaterRepliesMessage
+        case .runningPlanKeptActive:
+            return runningPlanKeptActiveMessage
         case .activePlanAlreadyExists:
             return failureText(
                 "an active plan already exists. Use /plan clear before loading a saved plan."
