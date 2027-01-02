@@ -1563,7 +1563,7 @@ Commands start with `/`:
 
 **Agentic workflow:**
 - `/plan <goal>` — delegate planning to a sub-agent using a profile with the `planner` role (the built-in `Planner` by default). It may ask numbered clarification blocks over multiple turns; normal replies continue that runtime-only discussion with the same Planner, while a new goal closes and replaces it. The same command family is routed by the linked Telegram chat and ACP. See [planner.md](planner.md).
-- `/plan save` — save the active plan, or the latest non-empty assistant response, as a reusable unapproved draft in the current project's plan library. When the Planner authored a sequence of plans, it saves all of them (the active plan and the queued ones) in one atomic write, in sequence order; without an active plan it can also promote the latest assistant response that contains several plans in the strict Planner format and save all of them.
+- `/plan save` — save the latest complete version of the plan in the conversation (the active plan, a later revision of it, or a plan an agent wrote) as a reusable unapproved draft in the current project's plan library. A revision replaces the saved copy; a different plan is saved beside it. The plans of a sequence are all saved, in one atomic write and in sequence order. Replies that are not a complete plan are not applied, and `/plan save` says so.
 - `/plan load` — when no plan is active, load the first saved project plan that is not completed (the oldest save among the unfinished drafts) into the current context as unapproved and pending. Use `/plan clear` first to replace an active plan; loading never resumes old execution attempts.
 - `/plan status` — show plan progress from the graph state: the active plan and, when the Planner authored a sequence, the queued plans.
 - `/plan approve` — activate the plan and start implementation. With queued plans it approves and implements only the active (first) plan.
@@ -1667,14 +1667,18 @@ are never abbreviated.
 
 ### Saving and Loading Plans
 
-`/plan save` stores a reusable copy for the current working directory. It uses
-the active plan when one exists; otherwise it can promote the latest non-empty
-assistant response into a plan. If that response is in the strict Planner format
-(`Specifiche concordate`, a numbered `Implementation plan`, and a `Dependencies:`
-line on its own line for every point), the plan is saved with its structured
-tasks and dependencies; any other response is saved as a text-only plan. The
-saved copy is reset to an unapproved draft with pending task statuses, while the
-currently active plan is left unchanged.
+`/plan save` stores a reusable copy for the current working directory of the
+latest complete version of the plan in the conversation: the active plan, a full
+revision of it written later in chat, or a plan an agent wrote. A revision keeps
+the plan id and original goal and replaces the saved copy; a different plan is
+saved beside it. Partial changes and comments are not applied, and `/plan save`
+says so when they came after the saved version: ask for the full updated plan.
+A version in the strict Planner format (`Specifiche concordate`, a numbered
+`Implementation plan`, and a `Dependencies:` line on its own line for every
+point) is saved with its structured tasks and dependencies; any other one is
+saved as a text-only plan. The saved copy is reset to an unapproved draft with
+pending task statuses. The saved plan becomes the active one, except while an
+approved plan is not completed, which stays active.
 
 The Planner may split work that is too large for one coherent plan into several
 plans to be executed in sequence, each starting with its own
@@ -1682,10 +1686,9 @@ plans to be executed in sequence, each starting with its own
 the following ones form a queue of plans saved with the session. `/plan save`
 then saves every plan of the sequence, the active one and the queued ones, in
 one atomic write and in sequence order, so their save times increase in that
-order; without an active plan it can promote and save all the plans of the
-latest assistant response in the strict Planner format, each with its own tasks
-and dependencies. Saving a plan that is already in the library again keeps its
-original position. See [planner.md](planner.md#saving-and-loading-plans).
+order; a later reply with only some complete `Piano N/M` sections updates those
+plans. Saving a plan that is already in the library again keeps its original
+position. See [planner.md](planner.md#saving-and-loading-plans).
 
 To hand a plan to another session, start a new session with `/sessions new` (or
 use any session for the same working directory with no active plan), then run
@@ -2979,8 +2982,8 @@ When work has multiple units, dependencies, or concurrent delegation, the coordi
 
 Checkpoints are written atomically under `~/.zencode/task-graphs/<project key>/` (see [Project key](#project-key)).
 `/plan save` reuses this checkpoint directory rather than creating a separate
-plan store. It writes a draft copy of the active plan, or the latest non-empty
-assistant response, to a stable project plan-library logical session, so
+plan store. It writes a draft copy of the latest complete version of the plan in
+the conversation to a stable project plan-library logical session, so
 `/sessions new` may delete the live chat checkpoint without deleting explicitly
 saved plans. A sequence of plans is written as several draft graphs in one
 atomic checkpoint write, in sequence order; saving a plan again keeps its

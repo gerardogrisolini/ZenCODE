@@ -62,13 +62,14 @@ package struct ChatPlanningCommandPolicy: Sendable {
 
     /// `/plan save`.
     enum PlanSave: Sendable {
-        /// The terminal's candidates
-        /// (``ChatSessionController/reusablePlanCandidates(createdAt:)``),
-        /// saved by the selected agent.
+        /// The terminal's selection
+        /// (``ChatSessionController/reusablePlanSelection(savedDrafts:createdAt:)``): the
+        /// latest plan of the transcript, then of the history, saved by the
+        /// selected agent.
         case terminal
-        /// ACP's candidates: the active plan whatever its goal and its queued
-        /// plans, otherwise the latest plans in the runtime session's history
-        /// (`fallbackHistory` when the runtime has no session); a sequence
+        /// ACP's selection: the latest plan of the runtime session's history
+        /// (`fallbackHistory` when the runtime has no session), starting from
+        /// the active plan whatever its goal and its queued plans; a sequence
         /// with a plan without text is refused; `savingAgent` (the ACP
         /// session's agent) is recorded as the saver.
         case acp(savingAgent: AgentProfile?, fallbackHistory: [AgentRuntimeMessage])

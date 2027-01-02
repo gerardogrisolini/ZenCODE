@@ -54,7 +54,7 @@ each plan's own points from the Planner's text.
 
 ```text
 /plan <goal>          # delegate planning to a read-only Planner
-/plan save            # persist reusable drafts, all plans of a sequence
+/plan save            # persist the latest complete version of the plan(s)
 /plan load            # load the first unfinished saved draft as unapproved
 /plan status          # show plan progress and the queued plans
 /plan approve         # activate the plan and start implementation
@@ -80,11 +80,13 @@ before command routing.
 When a material decision is genuinely blocking, the Planner returns only a
 numbered `Planner questions` block and no plan. A question block, or any output
 without a `Specifiche concordate`, `Implementation plan`, or `Piano N/M`
-heading, keeps the discussion open. Ordinary follow-up messages return to the
-same Planner, or to a new Planner with the goal and transcript if the previous
-one no longer exists. Slash commands and live-chat mentions retain their normal
-meanings. A new `/plan <goal>` closes the previous Planner and replaces the
-unfinished discussion, while `/plan clear` cancels it.
+heading, keeps the discussion open. A title in bold (`**Specifiche concordate**`,
+`**Implementation plan:**`, `**Planner questions**:`) is recognized as a heading
+too, although the strict point parser below does not read it. Ordinary follow-up
+messages return to the same Planner, or to a new Planner with the goal and
+transcript if the previous one no longer exists. Slash commands and live-chat
+mentions retain their normal meanings. A new `/plan <goal>` closes the previous
+Planner and replaces the unfinished discussion, while `/plan clear` cancels it.
 The clarification control state and Planner ownership are runtime-only: neither is
 saved in sessions, checkpoints, or the plan library, and collection must restart
 after a new session, load/resume, close, or shutdown. Visible
@@ -128,15 +130,17 @@ The Planner returned no output for this /plan turn; only the Planner's own outpu
 
 ## Saving and Loading Plans
 
-`/plan save` writes a reusable copy of the active plan to a stable,
-project-scoped plan-library checkpoint owned by the existing task-graph store.
+`/plan save` writes a reusable copy of the latest complete version of the plan in
+the conversation to a stable, project-scoped plan-library checkpoint owned by the
+existing task-graph store.
 The graph tasks contain the structured items read from the plan text;
 optional checkpoint metadata retains the original goal and complete plan text.
 The saved copy is reset to an unapproved draft with pending task statuses, so it
-does not carry execution progress or active attempts into another session. It
-does not alter the plan that remains active in the current session. No separate
-plan store or directory is created, and `/sessions new` can discard the live
-chat checkpoint without deleting the saved plan.
+does not carry execution progress or active attempts into another session. In
+the current session the saved plan becomes the active one, with its queue; an
+approved plan that is not completed stays active when another plan is saved. No
+separate plan store or directory is created, and `/sessions new` can discard the
+live chat checkpoint without deleting the saved plan.
 
 When the Planner authored a sequence of plans, the first plan becomes the
 active, unapproved plan of the session and the following ones form a queue of
@@ -148,19 +152,49 @@ plan that is already in the library keeps its original position (its original
 save time) instead of moving it to the end. Each plan of a sequence is saved
 with the goal `Piano N/M: <title> — <original goal>`.
 
-If no plan is active, `/plan save` can promote the latest non-empty assistant
-response into an active plan and persist it through the same checkpoint
-mechanism. This supports plans written outside `/plan`. When the promoted answer
-is in the strict Planner format — `Specifiche concordate`, a numbered
-`Implementation plan`, and a `Dependencies:` line on its own line for every
-point, with closed and acyclic dependencies — it is saved with its structured
-tasks and dependencies exactly like a plan produced by `/plan`, so `/plan load`
-and `/plan approve` use one task per point. When the response contains several
-plans in that format, each under its own `Piano N/M: <title>` line, `/plan save`
-saves all of them, each with its own tasks and dependencies. Any other answer
-stays a text-only plan, which receives one stable implementation task at
-approval time rather than an invented task breakdown. Plans already in the
-library are not rewritten.
+### Which version is saved
+
+`/plan save` follows the versions of the plan through the conversation, from the
+active plan on (from the start without one), and saves the latest complete one.
+Text before the first plan heading of a reply is dropped.
+
+- A reply in the strict Planner format — `Specifiche concordate`, a numbered
+  `Implementation plan`, and a `Dependencies:` line on its own line for every
+  point, with closed and acyclic dependencies — is a complete plan, saved with
+  its structured tasks and dependencies exactly like a plan produced by `/plan`,
+  so `/plan load` and `/plan approve` use one task per point. Several plans in
+  that format, each under its own `Piano N/M: <title>` line, are all saved.
+- A reply with plan headings that the strict parser rejects is saved as a
+  text-only plan when it has both `Specifiche concordate` and
+  `Implementation plan` and its points do not start past 1. Without any earlier
+  version and no approved plan, plan headings are enough. A text-only plan
+  receives one stable implementation task at approval time rather than an
+  invented task breakdown.
+- In a sequence, a reply with only some `Piano N/M` sections replaces those
+  plans and keeps the others, when every section is a complete plan and its
+  numbers match one of the sequence.
+- A plan without headings is rewritten by a reply that keeps at least half of
+  its words.
+- Replies that only change some points, comments, and `Planner questions` are
+  never applied. When such a reply answers a later message of yours, `/plan save`
+  says that its changes are not in the saved copy: ask for the full updated plan
+  and run `/plan save` again.
+- Without any plan and with no active one, the latest non-empty assistant
+  response is saved as a text-only plan.
+
+A complete plan that shares at least half of the words of the shorter text with
+the current version is a **revision**: it keeps the plan ids and the original
+goal and replaces the saved copies, and the copies of the plans it drops are
+removed from the library unless completed. Below that, it is a **different**
+plan: it is saved beside the earlier one, which is left untouched, with the
+request that originated it as its goal. An approved plan is never revised: a
+plan written after it is a new one, which must be whole (so that implementation
+reports do not count), and the approved plan stays the active plan of the
+session until it is completed.
+
+A plan of the conversation whose text is exactly that of a saved copy not yet
+completed is that copy, so its later revisions still update it when no plan is
+active, for instance after `/plan clear` or an agent switch.
 
 In a session for the same working directory with **no active plan**, `/plan load`
 retrieves the first saved plan that is not completed — the oldest save among the

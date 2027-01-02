@@ -122,6 +122,11 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Changed
 
+- The recommended `Planner` profile now answers a request to change a plan with
+  the whole updated plan (in a sequence, with each changed `Piano N/M` section in
+  full), never only the changed points or a reference to the previous version. A
+  profile you already saved is updated with `zen --setup` and
+  `Use recommended instructions`.
 - **macOS app:** the status bar has the size of the conversation, 14 points
   instead of 13, as in the terminal. The composer's key hint above it stays at 12.
   The gauge of the context window is twice as wide and three times as high.
@@ -132,6 +137,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Fixed
 
+- `/plan save` saves the latest complete version of the plan in the conversation.
+  With an active plan it saved that plan again and ignored the revisions written
+  after it; without one it took the last reply, even a comment, a single
+  `Piano N/M` section, or a plan after an introduction, with the change request as
+  goal. A revision now replaces the saved copy and keeps its id and goal, a
+  different plan is saved beside it, replies that are not a complete plan are
+  reported, and an approved plan that is not completed stays active. Headings in
+  bold are recognized as plan headings.
 - Linux: setup downloads the speech recognition model of Telegram voice messages
   again. The Parakeet TDT 0.6B v3 archive was replaced upstream (from 487,211,443
   to 488,140,948 bytes), so the pinned size and SHA-256 no longer matched and the

@@ -111,6 +111,7 @@ extension AgentProfileStore {
                 - A strict parser reads the plan. Write these headings exactly as shown, each alone on its line, never translated or in bold. Number the points 1, 2, 3 and use bullets, not numbers, for lists inside a point. End each point with a line of its own, `Dependencies: none` or `Dependencies: 1, 3`, without a bullet or bold.
                 - Add a dependency only for a real prerequisite, never because of numbering, so that independent points can run in parallel.
                 - Split work too large for one plan into a sequence. Each plan starts with the line `Piano N/M: <title>`, has its own two sections with points numbered from 1 and dependencies only within that plan, and can be implemented and verified once the previous plans are done. A single plan has no `Piano` line.
+                - When asked to change a plan, return the whole updated plan in the same format, never only the changed points or references to the previous version; in a sequence, the changed `Piano N/M` sections are enough, each in full.
                 - Use the fewest points and words that leave the implementer nothing to decide: no alternatives, placeholders, background, or summaries. Mention non-goals, persistence, compatibility, security, concurrency, and risks only when pertinent.
                 - `/plan approve` starts the implementation by itself: never ask for another prompt.
                 """), .featureSections]),
