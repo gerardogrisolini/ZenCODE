@@ -140,9 +140,15 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - Linux: the programs that ZenCODE and its features start no longer inherit
   SIGTERM, SIGINT, SIGHUP, and most other signals as blocked. With SIGTERM
   blocked, a timeout or a cancellation had no effect until the later SIGKILL,
-  and `kill` inside a command could leave its processes running. This covers
-  blocked signals only, not those that a program inherits as ignored. Update
-  your installed features with `zen --setup`.
+  and `kill` inside a command could leave its processes running. Update your
+  installed features with `zen --setup`.
+- Linux: Ctrl+C, SIGTERM, and SIGHUP keep working after the first command or
+  menu. The terminal chat and `zen --setup` then discarded them, and the
+  programs started afterwards inherited them as ignored. The menus of
+  `zen --setup` also keep following the size of the window. A signal already
+  ignored at launch, as SIGHUP under `nohup`, stays ignored.
+- Ending `zen --setup` with Ctrl+C, SIGTERM, or SIGHUP while a menu is open no
+  longer leaves the terminal on the alternate screen.
 - `/plan save` saves the latest complete version of the plan in the conversation.
   With an active plan it saved that plan again and ignored the revisions written
   after it; without one it took the last reply, even a comment, a single

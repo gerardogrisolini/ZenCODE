@@ -255,8 +255,8 @@ final class TerminalSignalRestoration: Sendable {
 
         func uninstall() {
             #if os(Linux)
-            // On Linux libdispatch installs its own `sigaction` handler when it
-            // registers a signal source, asynchronously on its manager thread,
+            // On Linux libdispatch installs its own `sigaction` handler with the
+            // first source of a signal, asynchronously on its manager thread,
             // and never removes it. Restoring the disposition first could
             // therefore be overwritten by a registration that lands later,
             // leaving SIGINT/SIGTERM/SIGHUP swallowed after the TUI exits.
@@ -269,7 +269,15 @@ final class TerminalSignalRestoration: Sendable {
                 cancellations.wait()
             }
             for entry in entries {
-                _ = signal(entry.signal, entry.previous)
+                // What was in place is libdispatch's handler. Without the wait
+                // above it can still be `SIG_IGN`, which is not remembered.
+                let replaced = signal(entry.signal, entry.previous)
+                let replacedValue = dispositionValue(replaced)
+                guard let replaced,
+                      replacedValue != dispositionValue(SIG_IGN),
+                      replacedValue != dispositionValue(SIG_ERR)
+                else { continue }
+                dispatchHandlers.withLock { $0[entry.signal] = replaced }
             }
             #else
             for entry in entries {
@@ -284,6 +292,12 @@ final class TerminalSignalRestoration: Sendable {
         }
     }
 
+    #if os(Linux)
+    /// libdispatch's handler of each signal, read back at uninstall: it does
+    /// not install it again for a later source.
+    private static let dispatchHandlers = Mutex<[Int32: SignalDisposition]>([:])
+    #endif
+
     private static let signalQueueKey = DispatchSpecificKey<Void>()
     private static let signalQueue: DispatchQueue = {
         let queue = DispatchQueue(label: "zencode.terminal.signal-restoration")
@@ -297,19 +311,31 @@ final class TerminalSignalRestoration: Sendable {
 
     /// `signal(sig, SIG_IGN)` + a `DispatchSourceSignal` per signal on a
     /// dedicated queue. Signals already ignored (e.g. SIGHUP under `nohup`)
-    /// are left untouched so ZenCODE never turns an ignored signal fatal.
-    /// On Linux libdispatch later replaces `SIG_IGN` with its own handler
-    /// while a source is registered; delivery still goes only to the source.
+    /// stay ignored so ZenCODE never turns an ignored signal fatal.
+    /// On Linux libdispatch replaces `SIG_IGN` with its own handler only for
+    /// the first source of a signal in the process. A later installation puts
+    /// that handler back itself: `SIG_IGN` would stay and discard the signal.
     static func installDispatchHandlers(
         onSignal: @escaping @Sendable (Int32) -> Void
     ) -> @Sendable () -> Void {
         var entries: [(signal: Int32, previous: SignalDisposition?, source: any DispatchSourceSignal)] = []
         let cancellations = DispatchGroup()
         for signalNumber in terminatingSignals {
-            let previous = signal(signalNumber, SIG_IGN)
+            #if os(Linux)
+            let sourceDisposition = dispatchHandlers.withLock { $0[signalNumber] } ?? SIG_IGN
+            #else
+            let sourceDisposition = SIG_IGN
+            #endif
+            let previous = signal(signalNumber, sourceDisposition)
             let previousValue = dispositionValue(previous)
             if previousValue == dispositionValue(SIG_ERR) { continue }
-            if previousValue == dispositionValue(SIG_IGN) { continue }
+            if previousValue == dispositionValue(SIG_IGN) {
+                #if os(Linux)
+                // A remembered handler may just have replaced it.
+                _ = signal(signalNumber, SIG_IGN)
+                #endif
+                continue
+            }
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: signalQueue)
             source.setEventHandler { onSignal(signalNumber) }
             cancellations.enter()

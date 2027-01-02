@@ -71,7 +71,12 @@ final class TerminalResizeCoordinator: @unchecked Sendable {
             state.observers[id] = observer
             guard state.source == nil else { return }
 
+            // Not on Linux: libdispatch installs its handler only for the first
+            // source of a signal, and `SIG_IGN` would override it at a later
+            // subscription. The default disposition ignores SIGWINCH anyway.
+            #if !os(Linux)
             signal(SIGWINCH, SIG_IGN)
+            #endif
             let source = DispatchSource.makeSignalSource(
                 signal: SIGWINCH,
                 queue: .global(qos: .userInteractive)

@@ -47,6 +47,7 @@ final class TerminalModalSession {
             // Before/after an active chat session there is no owned primary
             // viewport to reconstruct. Keep the existing temporary alternate
             // overlay rather than erasing unknown shell/setup output.
+            TerminalSignalRestoration.shared.setAlternateScreenActive(true, owner: ObjectIdentifier(resolvedScreen))
             TerminalOutputSynchronization.writeOverlay(
                 "\u{1B}[?1049h\u{1B}[r\u{1B}[2J\u{1B}[H\u{1B}[?25l",
                 to: AgentOutput.standardError
@@ -105,6 +106,7 @@ final class TerminalModalSession {
             TerminalOutputSynchronization.writeOverlay(
                 "\u{1B}[?1049l\u{1B}[?25h", to: AgentOutput.standardError
             )
+            TerminalSignalRestoration.shared.setAlternateScreenActive(false, owner: ObjectIdentifier(screen))
         }
     }
 
