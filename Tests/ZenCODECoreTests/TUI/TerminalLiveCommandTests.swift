@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import ZenCODECore
 @testable import ZenCODERuntime
@@ -39,6 +40,18 @@ struct TerminalLiveCommandTests: SubscriptionCredentialFixtures {
             #else
             await Self.expectLiveCommand(false, in: chat)
             #endif
+        }
+    }
+
+    @Test("Outside the panel loop neither /live nor /live on reaches the microphone")
+    func startsOnlyInThePanelLoop() async throws {
+        try await ChatFixture.run { fixture in
+            let chat = try await Self.chat(in: fixture)
+            #expect(await Self.callsCreated(by: ["/live", "/live on"], in: chat) == 0)
+
+            // The same line creates a call in the loop.
+            await Self.enterPanelLoop(chat)
+            #expect(await Self.callsCreated(by: ["/live"], in: chat) == 1)
         }
     }
 
@@ -85,6 +98,26 @@ struct TerminalLiveCommandTests: SubscriptionCredentialFixtures {
             : ChatCommandOutcome(notices: [.unknownCommand(line: "/live on")])))
     }
 
+    /// How many live calls `lines` try to create. None of them opens: what would
+    /// carry it is not available.
+    @ChatSessionActor
+    private static func callsCreated(by lines: [String], in chat: TerminalChat) async -> Int {
+        let count = CallCount()
+        chat.voiceSession.makeLiveCallController = { _, _, _ in
+            count.value.withLock { $0 += 1 }
+            return .unavailable("No call in tests.\n")
+        }
+        for line in lines {
+            await chat.handleVoiceCommand(line)
+        }
+        return count.value.withLock { $0 }
+    }
+
+    @ChatSessionActor
+    private static func enterPanelLoop(_ chat: TerminalChat) {
+        chat.voiceEventQueue = TerminalChatEventQueue()
+    }
+
     /// A terminal chat that never reads the real terminal.
     @ChatSessionActor
     private static func chat(in fixture: ChatFixture) throws -> TerminalChat {
@@ -105,4 +138,8 @@ struct TerminalLiveCommandTests: SubscriptionCredentialFixtures {
             permissionAuthorizer: LocalExecPermissionAuthorizer(inputOwnership: TerminalConsentInputOwnership())
         )
     }
+}
+
+private final class CallCount: Sendable {
+    let value = Mutex(0)
 }
