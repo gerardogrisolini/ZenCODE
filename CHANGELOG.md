@@ -24,6 +24,16 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Security
 
+- Per `local.exec`, un’autorizzazione **Always** per eseguibile non copre più
+  i comandi in cui la shell può rivalutare come espressione aritmetica il
+  valore di una variabile o l’output di un altro comando. In questi casi
+  **Always** vale per il comando esatto, anche per i contatori dei cicli.
+- Se non trova un token nell’archivio o nelle variabili d’ambiente,
+  `github-tools` esegue `git credential fill` dalla radice del filesystem,
+  senza ereditare le variabili `GIT_*` e usando solo directory assolute del
+  `PATH`. Il repository non sceglie più l’helper. Restano disponibili gli
+  helper Git di sistema e dell’utente nelle posizioni standard. Per aggiornare
+  la feature installata, usa `zen --setup` con la versione corretta.
 - The `git.*` tools, which run outside the sandbox and without consent, no
   longer start the programs that the configuration or the files of a repository
   choose: file system monitor, hooks (also those defined in the configuration),

@@ -88,7 +88,7 @@ extension LocalExecCommandParser.Reader {
             throw incomplete("An expansion is not read alike by every shell.")
         case let next? where "?$!#@*-".unicodeScalars.contains(next):
             index += 2
-            markExpansion(from: start, in: &word)
+            markExpansion(from: start, in: &word, isNumber: "?$!#".unicodeScalars.contains(next))
         case let next? where "^=~+".unicodeScalars.contains(next):
             // zsh flags; `~` makes it run the patterns in the value.
             index += 1
@@ -105,10 +105,12 @@ extension LocalExecCommandParser.Reader {
     }
 
     /// Adds to `word` the mark of the expansion that starts at `start`.
-    private func markExpansion(from start: Int, in word: inout Word) {
+    /// `isNumber` tells one that gives a number whatever the command does.
+    private func markExpansion(from start: Int, in word: inout Word, isNumber: Bool = false) {
         word.value.append(LocalExecCommandParser.expansionMark)
         word.origins.append(origins[start])
         word.isStatic = false
+        word.expandsText = word.expandsText || !isNumber
     }
 
     /// Reads the quoted part of `$'…'`. Its escapes are not decoded, and dash
@@ -275,9 +277,24 @@ extension LocalExecCommandParser.Reader {
         }
     }
 
+    /// Whether the cursor is at the offset of a substring, or at its length when
+    /// the offset is empty (`${name::length}`).
+    private var isAtOffset: Bool {
+        switch (current, scalar(at: 1)) {
+        case (":", "-"), (":", "+"), (":", "?"), (":", "="): false
+        case (":", ":"): scalar(at: 2) != "="
+        default: current == ":"
+        }
+    }
+
     /// Reads up to the brace that closes the expansion.
     private mutating func readParameterWord(inQuotes: Bool) throws {
         var word = Word(start: index, end: index)
+        // zsh takes another expansion instead of a name (`${${name}[1]}`).
+        let hasName = current != "$" && current != "`" && current != "\""
+        var isSubscript = current == "["
+        var isOffset = isAtOffset
+        var depth = 0
         while let scalar = current {
             switch scalar {
             case "}":
@@ -286,7 +303,22 @@ extension LocalExecCommandParser.Reader {
                 }
                 index += 1
                 noteKeptValue(word)
+                if isSubscript || isOffset || !hasName && word.value.contains(where: { $0 == "[" || $0 == ":" }) {
+                    noteEvaluated(word)
+                }
                 return
+            case "[", "]":
+                append(to: &word)
+                depth += scalar == "[" ? 1 : -1
+                if isSubscript, depth == 0 {
+                    noteEvaluated(word)
+                    // zsh takes a second subscript.
+                    guard current != "[" else {
+                        throw incomplete("A subscript follows another one.")
+                    }
+                    isSubscript = false
+                    isOffset = isAtOffset
+                }
             case "\\":
                 guard self.scalar(at: 1) != nil else {
                     throw incomplete("An expansion is not closed.")
@@ -299,7 +331,7 @@ extension LocalExecCommandParser.Reader {
                 try readBackticks(inQuotes: inQuotes, into: &word)
             case "'", "\"":
                 if inQuotes {
-                    try readSimpleQuotes()
+                    try readSimpleQuotes(into: &word)
                 } else if scalar == "\"" {
                     index += 1
                     try readQuotedText(closedBy: "\"", into: &word)
@@ -326,10 +358,12 @@ extension LocalExecCommandParser.Reader {
 
     /// Reads quotes inside an expansion that is itself quoted. The shells do not
     /// agree on whether they are special there, so their text must be the same
-    /// either way: no quote, brace, parenthesis, or program in it.
-    private mutating func readSimpleQuotes() throws {
+    /// either way: no quote, brace, parenthesis, or program in it. The text is
+    /// not added to `word`, which then counts as one that is not known.
+    private mutating func readSimpleQuotes(into word: inout Word) throws {
         let quote = text[index]
         index += 1
+        word.expandsText = true
         while let scalar = current, scalar != quote {
             if scalar == "\\", let next = self.scalar(at: 1), LocalExecCommandParser.isNameScalar(next) {
                 index += 1
@@ -384,30 +418,51 @@ extension LocalExecCommandParser.Reader {
                     throw incomplete("A parenthesis opens either a subshell or an arithmetic expression.")
                 }
                 index += 2
+                noteEvaluated(word)
                 return
             case "(":
                 depth += 1
-                index += 1
+                append(to: &word)
             case ")":
                 depth -= 1
-                index += 1
+                append(to: &word)
             case "$":
                 try readExpansion(inQuotes: true, into: &word)
             case "`":
                 try readBackticks(inQuotes: true, into: &word)
             case "'", "\"":
-                try readSimpleQuotes()
+                try readSimpleQuotes(into: &word)
             case "<" where self.scalar(at: 1) == "(", ">" where self.scalar(at: 1) == "(":
                 // bash runs a process substitution in a subscript.
                 throw incomplete("An arithmetic expression is not in the usual form.")
             case ";" where kind == .loop:
-                index += 1
+                append(to: &word)
             case ";", "\\", "{", "}":
                 throw incomplete("An arithmetic expression is not in the usual form.")
             default:
-                index += 1
+                append(to: &word)
             }
         }
         throw incomplete("An arithmetic expression is not closed.")
+    }
+
+    /// Notes that the shells evaluate as arithmetic the value of `word` from
+    /// `start` on. Only numbers, `punctuation`, and expansions that give numbers
+    /// are certain. A name stands for the value of a variable, which is never
+    /// looked up in the command: a branch that does not run, a subshell, `read`,
+    /// or the environment can make it another one.
+    func noteEvaluated(
+        _ word: Word,
+        from start: Int = 0,
+        punctuation: String = "+-*/%<>=!&|^~?:,;()[]#.@ \t\n"
+    ) {
+        typealias Parser = LocalExecCommandParser
+        let expression = word.value[start...]
+        let isFixed = !word.expandsText && expression.allSatisfy {
+            Parser.isNameScalar($0) || $0 == Parser.expansionMark || punctuation.unicodeScalars.contains($0)
+        } && expression.split(whereSeparator: { !Parser.isNameScalar($0) }).allSatisfy(Parser.isNumber)
+        if !isFixed {
+            inventory.evaluatesUnfixedValue = true
+        }
     }
 }
