@@ -77,7 +77,6 @@ extension ZenCODESetupRunner {
             includeDisabled: true
         )
         let optionalFeatures = await runtime.optionalFeatures()
-        let zenPackageRootURL = try? SwiftFeatureRuntime.zenCODESourceCheckoutURL()
         let optionalFeaturesByID = Dictionary(
             uniqueKeysWithValues: optionalFeatures.map { ($0.id, $0) }
         )
@@ -93,16 +92,11 @@ extension ZenCODESetupRunner {
         let installableOptionalFeatures = optionalFeatures
             .filter { !$0.installed && $0.supportedOnCurrentPlatform }
             .sorted(by: optionalFeatureSortOrder)
-        var updatableOptionalFeatures: [SwiftFeatureOptionalFeature] = []
-        if let zenPackageRootURL {
-            for feature in optionalFeatures where (try? await runtime.isOptionalFeatureUpdateAvailable(
-                feature,
-                zenPackageRootURL: zenPackageRootURL
-            )) == true {
-                updatableOptionalFeatures.append(feature)
-            }
-            updatableOptionalFeatures.sort(by: optionalFeatureSortOrder)
-        }
+        let updatableOptionalFeatures = await updatableFeatures(
+            in: optionalFeatures,
+            runtime: runtime
+        )
+        .sorted(by: optionalFeatureSortOrder)
 
         guard !sortedStatuses.isEmpty
                 || !installableOptionalFeatures.isEmpty
@@ -168,14 +162,39 @@ extension ZenCODESetupRunner {
         }
     }
 
-    static func featuresSetupDetail() -> String {
+    /// The installed features whose package differs from the current ZenCODE
+    /// source: the rows of `Update installed`, and the count in the main menu.
+    private static func updatableFeatures(
+        in optionalFeatures: [SwiftFeatureOptionalFeature],
+        runtime: SwiftFeatureRuntime
+    ) async -> [SwiftFeatureOptionalFeature] {
+        guard let zenPackageRootURL = try? SwiftFeatureRuntime.zenCODESourceCheckoutURL() else {
+            return []
+        }
+        var updatable: [SwiftFeatureOptionalFeature] = []
+        for feature in optionalFeatures where (try? await runtime.isOptionalFeatureUpdateAvailable(
+            feature,
+            zenPackageRootURL: zenPackageRootURL
+        )) == true {
+            updatable.append(feature)
+        }
+        return updatable
+    }
+
+    static func featuresSetupDetail() async -> String {
         let statuses = SwiftFeatureRuntime.defaultFeatureStatuses()
         guard !statuses.isEmpty else {
             return "none"
         }
         let enabledCount = statuses.filter(\.enabled).count
         let availableCount = statuses.filter(\.available).count
-        return "\(enabledCount) enabled, \(availableCount) available"
+        let summary = "\(enabledCount) enabled, \(availableCount) available"
+        let runtime = SwiftFeatureRuntime()
+        let updatableCount = await updatableFeatures(
+            in: runtime.optionalFeatures(),
+            runtime: runtime
+        ).count
+        return updatableCount > 0 ? "\(summary), \(updatableCount) to update" : summary
     }
 
     static func featuresAreEnabled() -> Bool {

@@ -1006,7 +1006,8 @@ The **Features** step of `zen --setup` covers the same lifecycle. Its rows are
 grouped as `Bundled`/`Generated` (check to enable, uncheck to disable),
 `Installable` (not installed yet), and, only when source changes are available,
 `Update installed`. That last group is hidden when every installed package
-already matches the current ZenCODE source. Checking an `Update installed` row
+already matches the current ZenCODE source. The **Features** row of the main menu
+counts the same packages as `N to update`. Checking an `Update installed` row
 reinstalls that package and rebuilds it; the reinstall also applies the enabled
 state expressed by that feature's own row.
 

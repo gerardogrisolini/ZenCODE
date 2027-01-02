@@ -12,10 +12,10 @@ extension ZenCODESetupRunner {
     static func promptSetupSection(
         currentManifest manifest: AgentSettingsManifest?,
         stagedAgentProfiles: [AgentProfile]? = nil
-    ) throws -> SetupSection {
+    ) async throws -> SetupSection {
         let modelsConfigured = manifest?.models.isEmpty == false
         while true {
-            let options = setupSectionOptions(
+            let options = await setupSectionOptions(
                 currentManifest: manifest,
                 stagedAgentProfiles: stagedAgentProfiles
             )
@@ -131,7 +131,7 @@ extension ZenCODESetupRunner {
     static func setupSectionOptions(
         currentManifest manifest: AgentSettingsManifest?,
         stagedAgentProfiles: [AgentProfile]? = nil
-    ) -> [SetupSectionOption] {
+    ) async -> [SetupSectionOption] {
         let options: [SetupSectionOption] = [
             SetupSectionOption(
                 section: .providersAndModels,
@@ -151,7 +151,7 @@ extension ZenCODESetupRunner {
             ),
             SetupSectionOption(
                 section: .features,
-                detail: featuresSetupDetail()
+                detail: await featuresSetupDetail()
             ),
             SetupSectionOption(
                 section: .memoryEmbedding,

@@ -127,7 +127,7 @@ public enum ZenCODESetupRunner {
         }
 
         while shouldOpenSetupMenu {
-            let section = try promptSetupSection(
+            let section = try await promptSetupSection(
                 currentManifest: session.manifest,
                 stagedAgentProfiles: session.agentProfiles
             )

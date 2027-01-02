@@ -119,6 +119,10 @@ Release tags follow the strict `vX.Y.Z` contract described in
 - `git.log` takes `file` to list the history of one file or folder. Its `path`
   argument now means that file or folder, no longer the repository directory,
   which is `workingDirectory`.
+- The **Features** row in the main menu of `zen --setup` also counts the
+  installed features that have an update, for example
+  `12 enabled, 13 available, 2 to update`. Before, you saw them only by opening
+  the section.
 
 ### Changed
 
