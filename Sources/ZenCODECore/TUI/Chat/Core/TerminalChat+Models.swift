@@ -66,8 +66,10 @@ struct TerminalChatGenerationSuccess: Sendable {
     /// The turn's answer: the text of its last assistant block, or the
     /// response's text when no content streamed.
     let finalAssistantContent: String
-    /// Whether the terminal already shows `finalAssistantContent`, streamed
-    /// while it was generated: the end of the turn does not write it again.
+    /// Whether the terminal already shows the answer, streamed while it was
+    /// generated or rendered by the catch-up of a turn it adopted (then
+    /// `finalAssistantContent` is empty): the end of the turn does not write it
+    /// again.
     let isFinalAssistantContentPresented: Bool
 }
 

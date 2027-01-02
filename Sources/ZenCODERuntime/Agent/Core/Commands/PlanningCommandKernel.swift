@@ -77,7 +77,8 @@ package enum PlanningCommandKernel {
             DirectAgentResponse(
                 text: text,
                 stopReason: parentResponse.stopReason,
-                modelID: snapshot.modelID?.nilIfBlank ?? parentResponse.modelID
+                modelID: snapshot.modelID?.nilIfBlank ?? parentResponse.modelID,
+                stopDetail: parentResponse.stopDetail
             ),
             snapshot
         )

@@ -65,6 +65,12 @@ Release tags follow the strict `vX.Y.Z` contract described in
   to 488,140,948 bytes), so the pinned size and SHA-256 no longer matched and the
   download was refused. To complete the installation, run `zen --setup` >
   Telegram remote control > Download voice-message files.
+- Claude no longer stops halfway through a task and reports `Done.` after a
+  response with only reasoning: ZenCODE asks it to continue, up to three times.
+  When a turn ends without an answer, the terminal and Telegram now say why:
+  a refusal (also after partial text, whose tool calls are not run), the output
+  limit, a full context window, or a turn the model closed without an answer. A
+  sub-agent whose request is refused now fails with that reason.
 
 ## [13.0.0] - 2027-01-01
 

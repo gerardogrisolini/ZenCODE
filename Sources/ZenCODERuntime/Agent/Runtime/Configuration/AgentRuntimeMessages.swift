@@ -86,7 +86,9 @@ public struct AgentRuntimeMessage: Codable, Equatable, Sendable {
     /// rebuilt from its history or loaded from a saved one. On a tool result
     /// it is the live chat messages that arrived during the call, which are
     /// sent again as a user message after the results of that round
-    /// (``DirectAgentToolResult/liveChatPrompt``). Optional so
+    /// (``DirectAgentToolResult/liveChatPrompt``). Either may end with the
+    /// continuation of an empty Claude round
+    /// (``RemoteGenerationClient/turnAdditionKey``). Optional so
     /// snapshots written before this field was introduced continue to decode
     /// unchanged, and a message without it encodes no key.
     public let turnAddition: String?

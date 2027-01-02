@@ -192,8 +192,11 @@ extension AgentConversationCompactionSupport {
         }
         // What the operator and the agents wrote during the call is not in the
         // result's content: without its own entry a compaction would lose it.
+        // The continuation of an empty round, recorded there too, is nobody's.
         if message.role == .tool,
-           let liveChat = message.turnAddition.map(AgentSharedChat.transcript(inDeliveredPrompt:))?.nilIfBlank {
+           let liveChat = message.turnAddition
+               .map(RemoteGenerationClient.removingEmptyResponseContinuations(from:))
+               .map(AgentSharedChat.transcript(inDeliveredPrompt:))?.nilIfBlank {
             entries.append(
                 SummaryEntry(
                     prefix: "\(historicalLinePrefix)Live chat: ",

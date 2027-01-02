@@ -253,6 +253,7 @@ extension AnthropicSubscriptionGenerationClient {
 
         var accumulatedText = ""
         var stopReason = "end_turn"
+        var stopDetail: String?
         var sawMessageStop = false
         var firstDeltaAt: Date?
         var usage: RemoteGenerationUsage?
@@ -342,6 +343,9 @@ extension AnthropicSubscriptionGenerationClient {
                    let reason = Self.stringValue(delta["stop_reason"])?.nilIfBlank {
                     stopReason = reason
                 }
+                if let detail = RemoteGenerationClient.stopDetail(inMessageDelta: object) {
+                    stopDetail = detail
+                }
                 if let remoteUsage = Self.usage(from: object["usage"], previous: usage) {
                     usage = remoteUsage
                 }
@@ -380,7 +384,11 @@ extension AnthropicSubscriptionGenerationClient {
             await onEvent(.diagnostic(cacheWarning))
         }
 
-        let toolCalls = toolAccumulator.finalize().map(toolCatalog.localToolCall)
+        // A refused response's tool calls are not run: they are dropped, and
+        // the stop reason stays `refusal`.
+        let toolCalls = RemoteGenerationClient.isRefusal(stopReason)
+            ? []
+            : toolAccumulator.finalize().map(toolCatalog.localToolCall)
         let thinkingBlocks = thinkingAccumulator.finalize()
         let thinkingBlocksJSON: String?
         if thinkingBlocks.isEmpty {
@@ -403,7 +411,8 @@ extension AnthropicSubscriptionGenerationClient {
                 finishedAt: Date(),
                 generatedCharacterCount: accumulatedText.count
             ),
-            assistantThinkingBlocksJSON: thinkingBlocksJSON
+            assistantThinkingBlocksJSON: thinkingBlocksJSON,
+            stopDetail: stopDetail
         )
     }
 }

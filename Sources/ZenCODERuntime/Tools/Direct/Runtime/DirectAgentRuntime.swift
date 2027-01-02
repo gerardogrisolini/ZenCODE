@@ -13,15 +13,56 @@ public struct DirectAgentResponse: Sendable {
     public let text: String
     public let stopReason: String
     public let modelID: String
+    /// What the provider said about why the response stopped, when it said
+    /// something (a refusal's category and explanation). It is the provider's
+    /// text, presented like the model's.
+    public let stopDetail: String?
 
     public init(
         text: String,
         stopReason: String,
-        modelID: String
+        modelID: String,
+        stopDetail: String? = nil
     ) {
         self.text = text
         self.stopReason = stopReason
         self.modelID = modelID
+        self.stopDetail = stopDetail
+    }
+}
+
+extension DirectAgentResponse {
+    /// Why the turn ended without an answer, for who reads the turn.
+    package var emptyAnswerNotice: String {
+        switch stopReason.lowercased() {
+        case "refusal", "content_filter", "safety":
+            let notice = "The model refused this request, so the turn ended here."
+            return stopDetail.map { "\(notice) Reason: \($0)" } ?? notice
+        case "max_tokens", "max_output_tokens", "length":
+            return "The model reached its output limit before writing an answer. "
+                + "Send a message to continue."
+        case "model_context_window_exceeded":
+            return "The model's context window is full, so it wrote no answer. "
+                + "Compact the conversation or start a new session."
+        default:
+            return "The model ended the turn without an answer, so the work may be "
+                + "incomplete. Send a message to continue."
+        }
+    }
+
+    /// What a chat channel writes at the end of the turn besides the answer:
+    /// the notice of a refusal, after the answer when there is one, since the
+    /// turn would otherwise look finished; for an empty answer, `Done.` when the
+    /// turn completed the approved plan and ``emptyAnswerNotice`` otherwise;
+    /// `nil` when the answer stands on its own.
+    package func closingText(hasAnswer: Bool, completedPlan: Bool) -> String? {
+        if RemoteGenerationClient.isRefusal(stopReason) {
+            return emptyAnswerNotice
+        }
+        guard !hasAnswer else {
+            return nil
+        }
+        return completedPlan ? "Done." : emptyAnswerNotice
     }
 }
 

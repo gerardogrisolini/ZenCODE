@@ -64,6 +64,7 @@ extension AnthropicSubscriptionGenerationClient {
         var didRetryAfterContextLimit = false
         var didRetryAfterThinkingReplayRejection = false
         var didRetryWithoutScreenFrame = false
+        var emptyResponseContinuations = 0
 
         for round in 0..<configuration.maxToolRounds {
             // An agentic turn can outlive the access token. Reloading is cheap
@@ -208,14 +209,32 @@ extension AnthropicSubscriptionGenerationClient {
                     providerName: AgentRemoteProvider.anthropicSubscriptionDisplayTitle,
                     modelID: modelID, stats: streamResult.stats
                 )
+                // A refused round is discarded, and an empty one that is
+                // continued leaves no message either: the history only gains
+                // the continuation, on its last message.
+                let isRefused = RemoteGenerationClient.isRefusal(streamResult.stopReason)
+                let canContinue = round < configuration.maxToolRounds - 1
+                    && emptyResponseContinuations < RemoteGenerationClient.maximumEmptyResponseContinuations
+                    && RemoteGenerationClient.isContinuableEmptyResponse(streamResult)
+                if canContinue {
+                    try Task.checkCancellation()
+                }
+                var isContinued = false
                 guard mutateSession(for: lease, { session in
-                    appendAssistantMessage(streamResult: streamResult, to: &session.messages)
+                    if canContinue {
+                        isContinued = RemoteGenerationClient.recordEmptyResponseContinuation(
+                            on: &session.messages
+                        )
+                    }
+                    if !isContinued, !isRefused {
+                        appendAssistantMessage(streamResult: streamResult, to: &session.messages)
+                    }
                 }) else {
                     throw RemoteGenerationClientError.missingSession
                 }
                 // The static overhead remains valid, but the cached inflation
                 // was measured for the preceding conversation and is invalid
-                // after every assistant append.
+                // after every append.
                 invalidateRequestOverhead(sessionID: lease.id)
                 if let metrics = RemoteGenerationClient.generationMetrics(generationStats) {
                     await Self.publishAnthropicSubscriptionMetrics(
@@ -226,6 +245,11 @@ extension AnthropicSubscriptionGenerationClient {
                     )
                 }
 
+                if isContinued {
+                    emptyResponseContinuations += 1
+                    break
+                }
+
                 if streamResult.toolCalls.isEmpty {
                     if !configuration.appMode,
                        let summary = RemoteGenerationClient.generationSummary(generationStats) {
@@ -234,10 +258,12 @@ extension AnthropicSubscriptionGenerationClient {
                     return DirectAgentResponse(
                         text: accumulatedText,
                         stopReason: streamResult.stopReason,
-                        modelID: modelID
+                        modelID: modelID,
+                        stopDetail: streamResult.stopDetail
                     )
                 }
 
+                emptyResponseContinuations = 0
                 try await RemoteToolBatchDispatcher.dispatch(
                     streamResult.toolCalls,
                     toolExecutor: toolExecutor,

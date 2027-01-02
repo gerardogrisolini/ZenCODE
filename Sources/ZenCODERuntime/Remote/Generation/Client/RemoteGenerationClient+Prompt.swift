@@ -55,6 +55,7 @@ extension RemoteGenerationClient {
         var didRetryWithoutScreenFrame = false
         var didRetryInvalidToolArguments = false
         var didRetryAfterContextLimit = false
+        var emptyResponseContinuations = 0
         for round in 0..<configuration.maxToolRounds {
             // Re-read shared state at the start of each round so changes applied
             // by concurrent operations between rounds are not lost.
@@ -231,11 +232,26 @@ extension RemoteGenerationClient {
                 await onEvent(.diagnostic(cacheWarning))
             }
             try Task.checkCancellation()
+            // Claude only: a refused round is discarded, and an empty one that
+            // is continued leaves no message either, only the continuation on
+            // the last message of the history.
+            let isAnthropic = provider.protocolProfileID == .anthropicMessages
+            let isRefused = isAnthropic && Self.isRefusal(streamResult.stopReason)
+            let canContinue = isAnthropic
+                && round < configuration.maxToolRounds - 1
+                && emptyResponseContinuations < Self.maximumEmptyResponseContinuations
+                && Self.isContinuableEmptyResponse(streamResult)
+            var isContinued = false
             guard mutateSession(for: lease, { session in
-                appendAssistantMessage(
-                    streamResult: streamResult,
-                    to: &session.messages
-                )
+                if canContinue {
+                    isContinued = Self.recordEmptyResponseContinuation(on: &session.messages)
+                }
+                if !isContinued, !isRefused {
+                    appendAssistantMessage(
+                        streamResult: streamResult,
+                        to: &session.messages
+                    )
+                }
             }) else {
                 throw RemoteGenerationClientError.missingSession
             }
@@ -248,6 +264,11 @@ extension RemoteGenerationClient {
                 )
             }
 
+            if isContinued {
+                emptyResponseContinuations += 1
+                continue
+            }
+
             if streamResult.toolCalls.isEmpty {
                 if !configuration.appMode,
                    let summary = Self.generationSummary(generationStats) {
@@ -256,10 +277,12 @@ extension RemoteGenerationClient {
                 return DirectAgentResponse(
                     text: accumulatedText,
                     stopReason: streamResult.stopReason,
-                    modelID: provider.modelID
+                    modelID: provider.modelID,
+                    stopDetail: streamResult.stopDetail
                 )
             }
 
+            emptyResponseContinuations = 0
             try await RemoteToolBatchDispatcher.dispatch(
                 streamResult.toolCalls,
                 toolExecutor: toolExecutor,

@@ -71,7 +71,7 @@ extension TerminalChatSessionPresenter {
     /// Writes what the turn still holds and closes its stream, as the end of a
     /// turn of the terminal does on success
     /// (``TerminalChat/finishPromptResult(_:)``), but only for what a voice
-    /// turn has: no `Done.` for an empty answer, no model line (the provider
+    /// turn has: no closing text for an empty answer, no model line (the provider
     /// is not a model the terminal loaded), and no task-graph restart. The
     /// plan the turn completed and its file-change summary are written apart
     /// (``presentLiveVoiceCompletedPlan(_:)``, ``presentLiveVoiceFileChangeSummary(_:)``).

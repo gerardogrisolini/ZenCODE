@@ -71,6 +71,13 @@ extension RemoteGenerationClient {
     /// return: inside a result a model takes it for output of the tool and
     /// does not follow it. The session holds no user message for it, so what
     /// looks for the last prompt of the conversation still finds the prompt.
+    ///
+    /// After a Claude round with no visible output, the key of the last message,
+    /// a prompt or a tool result, also gains
+    /// ``emptyResponseContinuationPrompt``, once per continuation, a blank line
+    /// after what it already holds. It is sent the same two ways and is never
+    /// removed; what reads the key as someone's message leaves it out
+    /// (``removingEmptyResponseContinuations(from:)``).
     static let turnAdditionKey = "zencode_turn_addition"
 
     /// The live chat messages recorded on `message`, a tool result; `nil` for
@@ -135,8 +142,9 @@ extension RemoteGenerationClient {
     ///   (``liveChatPrompt(in:)``).
     /// - The last user message gets the current turn's `block` and
     ///   `instruction`, unless that very text is already its recorded
-    ///   addition, which is the case of the turn's own prompt. Any other last
-    ///   user message receives it: when a compaction removed the prompt of the
+    ///   addition, alone or followed by the continuations of empty rounds,
+    ///   which is the case of the turn's own prompt. Any other last user
+    ///   message receives it: when a compaction removed the prompt of the
     ///   running turn, every round still carries the block.
     /// - The input is returned **unchanged** when there is nothing to merge,
     ///   so a conversation without a block or an instruction produces a
@@ -186,8 +194,10 @@ extension RemoteGenerationClient {
               ),
               let lastUserIndex = lastUserMessageIndex(in: messages),
               // The prompt of the running turn already carries this very
-              // text, recorded when it entered the session.
-              (messages[lastUserIndex][turnAdditionKey] as? String) != addition,
+              // text, recorded when it entered the session; continuations may
+              // follow it there.
+              (messages[lastUserIndex][turnAdditionKey] as? String)
+                  .map(removingEmptyResponseContinuations(from:)) != addition,
               let merged = appendingTurnAddition(addition, to: updated[lastUserIndex]) else {
             // Nothing to add, no user message to attach to (a replayed
             // tool-only tail, for example: injecting a synthetic one would

@@ -23,6 +23,9 @@ public struct RemoteStreamResult: Sendable {
     /// must be replayed verbatim on later requests while `store` is disabled,
     /// serialized as a JSON array string to stay `Sendable`.
     public let reasoningItemsJSON: String?
+    /// What the provider said about why the response stopped, when it said
+    /// something (a refusal's category and explanation).
+    public let stopDetail: String?
 
     public init(
         text: String,
@@ -32,7 +35,8 @@ public struct RemoteStreamResult: Sendable {
         stats: RemoteGenerationStats,
         assistantThinkingBlocksJSON: String? = nil,
         anthropicContentBlocksJSON: String? = nil,
-        reasoningItemsJSON: String? = nil
+        reasoningItemsJSON: String? = nil,
+        stopDetail: String? = nil
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -42,6 +46,7 @@ public struct RemoteStreamResult: Sendable {
         self.assistantThinkingBlocksJSON = assistantThinkingBlocksJSON
         self.anthropicContentBlocksJSON = anthropicContentBlocksJSON
         self.reasoningItemsJSON = reasoningItemsJSON
+        self.stopDetail = stopDetail
     }
 }
 

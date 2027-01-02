@@ -175,6 +175,11 @@ extension DirectSubAgentRuntime {
                                     }
                             }
                     }
+                // A refusal is no result: the turn is recorded as failed, so the
+                // coordinator reads why and can try another model.
+                if RemoteGenerationClient.isRefusal(response.stopReason) {
+                    throw RefusedTurnError(errorDescription: response.emptyAnswerNotice)
+                }
                 await recordCompletion(response, agentID: agentID, authorization: authorization)
                 await presentTurnEnded(.completed, agentID: agentID)
                 // The response won the race with a cancellation of its turn.
@@ -414,4 +419,10 @@ extension DirectSubAgentRuntime {
         await releaseTasklessDelegationReservation(cancellation.releasedReservation)
         pruneTerminalAgentRecords()
     }
+}
+
+/// The turn of a sub-agent whose request the model refused: recorded as a
+/// failure, with the notice the turn would show.
+private struct RefusedTurnError: LocalizedError {
+    let errorDescription: String?
 }

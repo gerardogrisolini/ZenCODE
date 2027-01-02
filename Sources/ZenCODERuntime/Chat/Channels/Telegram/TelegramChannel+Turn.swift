@@ -316,7 +316,9 @@ extension TelegramChannel {
     ///
     /// The texts are the terminal's: `*ZenCODE completed*` and the whole
     /// final response (only the text since the last tool boundary once an
-    /// intermediate response was published; `Done.` for an empty response),
+    /// intermediate response was published), followed or, for an empty
+    /// response, replaced by the turn's closing text
+    /// (``DirectAgentResponse/closingText(hasAnswer:completedPlan:)``),
     /// which the reporter sends in as many messages as it needs, `Stopped.`,
     /// `ZenCODE failed: <message>`, and the summary of
     /// ``TurnFileChangeSummaryPresentation/text(_:includesCommandHint:)``.
@@ -344,8 +346,14 @@ extension TelegramChannel {
         switch ending.outcome {
         case let .completed(response):
             let trimmed = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let completionText = trimmed.isEmpty ? "Done." : trimmed
-            let sentText = await finalResponseText(fallback: completionText)
+            let answer = await finalResponseText(fallback: trimmed)
+            let closingText = response.closingText(
+                hasAnswer: !answer.isEmpty,
+                completedPlan: ending.automaticallyCompletedPlan != nil
+            )
+            let sentText = [answer, closingText ?? ""]
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n\n")
             outcomePayload = .agentResponse("*ZenCODE completed*\n\n\(sentText)")
         case let .failed(message):
             outcomePayload = .agentResponse("ZenCODE failed: \(message)")

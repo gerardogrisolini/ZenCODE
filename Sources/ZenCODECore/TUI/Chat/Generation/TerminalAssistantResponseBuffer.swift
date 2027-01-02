@@ -41,8 +41,9 @@ actor TerminalAssistantResponseBuffer {
         /// The text of the last block, or the fallback when no content
         /// streamed in the whole turn.
         let text: String
-        /// Whether the screen already shows `text`: the last block streamed
-        /// text other than whitespace.
+        /// Whether the screen already shows the answer: the last block
+        /// streamed text other than whitespace, or the catch-up of a moved
+        /// turn rendered it.
         let isPresented: Bool
     }
 
@@ -58,6 +59,9 @@ actor TerminalAssistantResponseBuffer {
     /// The trailing whitespace of the streamed block, written only if more
     /// text follows in the block.
     private var withheldWhitespace = ""
+    /// Whether the block in progress is already on screen: the catch-up of a
+    /// turn that moved onto the terminal rendered what it had streamed.
+    private var blockShownByCatchUp = false
 
     init(presentation: Presentation) {
         self.presentation = presentation
@@ -105,11 +109,13 @@ actor TerminalAssistantResponseBuffer {
     /// and the catch-up rendered what it streamed there, the block in
     /// progress included: that block is dropped, what streams from now on
     /// begins a new one, and the turn counts as one that streamed content, so
-    /// its end shows only what streams from now on (`Done.` when nothing
-    /// does) instead of the whole response again.
+    /// its end shows only what streams from now on instead of the whole
+    /// response again. Until a tool boundary, an answer with nothing more to
+    /// stream counts as presented.
     func discardPresentedContent() {
         resetBlock()
         receivedContent = true
+        blockShownByCatchUp = true
     }
 
     /// The answer at the end of the turn: the last block, or `fallback` when
@@ -118,13 +124,14 @@ actor TerminalAssistantResponseBuffer {
         guard receivedContent else {
             return FinalAnswer(text: fallback, isPresented: false)
         }
-        let isPresented = presentation == .streamed && blockWroteText
+        let isPresented = presentation == .streamed && (blockWroteText || blockShownByCatchUp)
         return FinalAnswer(text: closeBlock().text, isPresented: isPresented)
     }
 
     private func resetBlock() {
         pending = ""
         blockWroteText = false
+        blockShownByCatchUp = false
         withheldWhitespace = ""
     }
 }

@@ -61,7 +61,8 @@ extension RemoteGenerationClient {
             toolCalls: result.toolCalls.map(catalog.localToolCall),
             stats: result.stats,
             assistantThinkingBlocksJSON: result.assistantThinkingBlocksJSON,
-            anthropicContentBlocksJSON: result.anthropicContentBlocksJSON
+            anthropicContentBlocksJSON: result.anthropicContentBlocksJSON,
+            stopDetail: result.stopDetail
         )
     }
 

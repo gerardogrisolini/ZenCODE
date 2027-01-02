@@ -20,6 +20,7 @@ struct AnthropicMessagesStreamAccumulator {
     private var text = ""
     private var reasoning = ""
     private var stopReason = "end_turn"
+    private var stopDetail: String?
     private var usage: RemoteGenerationUsage?
     private var firstDeltaAt: Date?
     private var sawMessageStop = false
@@ -107,6 +108,7 @@ struct AnthropicMessagesStreamAccumulator {
         case "message_delta":
             if let delta = object["delta"] as? [String: Any],
                let reason = RemoteGenerationClient.stringValue(delta["stop_reason"])?.nilIfBlank { stopReason = reason }
+            if let detail = RemoteGenerationClient.stopDetail(inMessageDelta: object) { stopDetail = detail }
             updateUsage(object["usage"])
         case "message_stop":
             sawMessageStop = true
@@ -126,10 +128,13 @@ struct AnthropicMessagesStreamAccumulator {
         }
         var ordered: [[String: Any]] = []
         var calls: [DirectAgentToolCall] = []
+        // A refused response's tool calls are not run: they are dropped, complete or not.
+        let isRefused = RemoteGenerationClient.isRefusal(stopReason)
         for index in blocks.keys.sorted() {
             guard var block = materializedBlock(at: index),
                   let type = RemoteGenerationClient.stringValue(block["type"])?.lowercased() else { continue }
             if type == "tool_use" {
+                if isRefused { continue }
                 let fragments = toolJSON[index] ?? ""
                 if !fragments.isEmpty {
                     guard let data = fragments.data(using: .utf8),
@@ -155,7 +160,8 @@ struct AnthropicMessagesStreamAccumulator {
             toolCalls: calls,
             stats: completedStats(requestStartedAt: requestStartedAt),
             assistantThinkingBlocksJSON: AnthropicMessagesWireCodec.jsonString(thinking),
-            anthropicContentBlocksJSON: AnthropicMessagesWireCodec.jsonString(ordered)
+            anthropicContentBlocksJSON: AnthropicMessagesWireCodec.jsonString(ordered),
+            stopDetail: stopDetail
         )
     }
 

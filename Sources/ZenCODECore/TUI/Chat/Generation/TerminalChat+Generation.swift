@@ -93,14 +93,29 @@ extension TerminalChat {
             }
             // The answer streamed while it was generated, and is not written
             // again. It is written here when nothing streamed (a plan turn's
-            // answer, a response that did not stream), and `Done.` stands
-            // for an empty answer, a turn that ended on a tool included.
+            // answer, a response that did not stream). The turn's closing text
+            // follows it, or stands in place of an empty answer
+            // (``DirectAgentResponse/closingText(hasAnswer:completedPlan:)``).
             let responseText = success.finalAssistantContent
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if responseText.isEmpty {
-                await writeAssistantContent("Done.")
-            } else if !success.isFinalAssistantContentPresented {
+            if !responseText.isEmpty, !success.isFinalAssistantContentPresented {
                 await writeAssistantContent(responseText)
+            }
+            // An adopted turn's answer can be on screen with no text here: the
+            // catch-up rendered it.
+            let hasAnswer = !responseText.isEmpty
+                || (success.isFinalAssistantContentPresented
+                    && !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let closingText = response.closingText(
+                hasAnswer: hasAnswer,
+                completedPlan: success.automaticallyCompletedPlan != nil
+            ) {
+                if hasAnswer {
+                    // A block of its own after the answer.
+                    await finishStreamingOutput()
+                    await writeChatOutput("\n")
+                }
+                await writeAssistantContent(closingText)
             }
             await finishStreamingOutput()
             await writeChatOutput("\n")
