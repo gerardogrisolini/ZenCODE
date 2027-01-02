@@ -1544,6 +1544,7 @@ Commands start with `/`:
 **Voice:**
 - `/voice on` / `/voice off` — start or stop voice for this interactive session. Live models listen and speak automatically. With other models, `/voice on` reads intermediate messages and final answers aloud locally without using the microphone (`say` on macOS, `espeak-ng` or `espeak` on Linux/WSL). While the `/subagent` detail of one sub-agent is open, it reads that sub-agent's new answers instead of the main chat's (see [voice.md](voice.md#commands)).
 - `/voice pause` / `/voice resume` — suspend or resume voice; a bare `/voice` toggles between them. `Esc` stops the spoken answer. Available while a prompt runs. See [voice.md](voice.md#commands).
+- `/live [on|off|pause|resume]` — talk with GPT-Live about this session on a ChatGPT subscription, while the session's model keeps working in the chat; macOS only, with the **GPT Live** feature. It turns `/voice` off. Available while a prompt runs. See [live.md](live.md).
 
 **Scheduling:**
 - `/cron` / `/cron list` — show the `MAILTO` recipient and the scheduled prompts, each with its number, schedule, agent, working directory, output kind (`text` or `JSONL`), and prompt. See [Scheduled Prompts (crontab)](#scheduled-prompts-crontab).
@@ -2866,7 +2867,9 @@ Closed tabs and your own work in the other tabs do not start the agent.
 Permissions, folder access, and attachments that the work it sent waits for
 start it only while voice is on and not paused, with `/voice on`, in live voice
 or text-to-speech: it then says aloud what waits and in which session, and that
-turn uses tokens too. While Telegram drives your tab,
+turn uses tokens too. A [`/live`](live.md) call that is on and not paused starts
+that turn as well, but the answer is only written: GPT-Live reads the chat only
+when a call opens. While Telegram drives your tab,
 [the chat](#while-telegram-drives-your-tab) asks for them instead, and one that
 it cannot ask starts a turn that says what waits.
 

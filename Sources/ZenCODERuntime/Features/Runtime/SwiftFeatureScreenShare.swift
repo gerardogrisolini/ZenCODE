@@ -41,7 +41,9 @@ import ToolCore
 /// ``Owner``, the pair of the executor that opened it and the session it runs
 /// for. ``begin(owner:source:awaitingStart:)`` opens it only when no other owner
 /// has one, and only the owner can read its frame (``latestFrame(for:)``) or
-/// close it (``end(owner:matching:)``). The owner of the same pair may call
+/// close it (``end(owner:matching:)``). A live call, which has no executor,
+/// reads the frame by the session (``streamingFrame(sessionID:)``). The owner of
+/// the same pair may call
 /// ``begin(owner:source:awaitingStart:)`` again with the same tool while its
 /// share is open, and that changes nothing: the latest frame and the sequence
 /// stay, since the feature does not restart the capture on a second start. With
@@ -309,6 +311,16 @@ package final class SwiftFeatureScreenShare: Sendable {
         state.withLock { state in
             guard let share = state.share, share.capture.owner == owner, !share.awaitingStart else { return nil }
             return (share.capture, share.latestFrame)
+        }
+    }
+
+    /// The latest frame of the confirmed share of the session `sessionID`,
+    /// whichever executor runs it, for a reader that has no executor.
+    func streamingFrame(sessionID: String) -> Frame? {
+        state.withLock { state in
+            guard let share = state.share, share.capture.owner.sessionID == sessionID,
+                  !share.awaitingStart else { return nil }
+            return share.latestFrame
         }
     }
 

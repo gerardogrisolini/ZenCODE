@@ -4,9 +4,9 @@
 //
 //  Created by Gerardo Grisolini on 12/12/26.
 //
-//  The app's live voice: one `VoiceModeSession` for the whole app (one
-//  microphone), owned by the runtime and pointed at the active window, and
-//  the app's serialized voice context, where everything live voice is handed
+//  The app's voice (`/voice` and `/live`): one `VoiceModeSession` for the whole
+//  app (one microphone), owned by the runtime and pointed at the active window,
+//  and the app's serialized voice context, where everything voice is handed
 //  runs one at a time, in order. Each window is a `VoiceModeSessionHost`
 //  (`ZenWindowVoiceHost`). Transient: nothing of it is persisted.
 //
@@ -53,9 +53,9 @@ enum ZenVoiceRequest: Sendable {
     /// The window closed; `fallbacks` are the active windows left, the most
     /// recent first.
     case windowClosed(ZenWindowVoiceHost, fallbacks: [ZenWindowVoiceHost])
-    /// A `/voice` line the window runs: the window becomes the active one
-    /// first, unless live voice stays on another one and the line does not
-    /// turn it on here.
+    /// A `/voice` or `/live` line the window runs: the window becomes the
+    /// active one first, unless voice stays on another one and the line does
+    /// not turn it on here.
     case command(String, host: ZenWindowVoiceHost)
     /// The runtime shuts down: live voice stops and the context ends.
     case shutdown
@@ -120,12 +120,12 @@ final class ZenVoiceRequestSink: Sendable {
     }
 }
 
-/// The app's live voice, one per runtime: one ``VoiceModeSession`` (one
+/// The app's voice, one per runtime: one ``VoiceModeSession`` (one
 /// microphone) for every window, pointed at the active one, and the
 /// serialized context where everything handed to the session runs, one
 /// request at a time, in the order the requests were posted
 /// (``ZenVoiceRequestSink``): the controller's deliveries, Esc, the switches
-/// of the active window, and the `/voice` lines.
+/// of the active window, and the `/voice` and `/live` lines.
 ///
 /// The model of the active window decides whether live voice runs, as in the
 /// terminal: a window reports a model preload, or that it runs another
@@ -146,10 +146,12 @@ final class ZenVoiceRequestSink: Sendable {
 /// Live voice stays on a session with the `sessions.*` tools while the window
 /// shows the sessions it guides (``isKept(from:)``): it is on, paused or not,
 /// and moves only when it goes off, when that session loses the tools or
-/// closes, or with `/voice on` in another one. The other `/voice` lines act on
-/// it where it is. Once it is kept no more because it went off, it does not move
+/// closes, or with `/voice on`, `/live`, or `/live on` in another one. The
+/// other lines act on it where it is. A `/live` call stays on the session it
+/// was started in in the same way, whatever tools that session has, and ends
+/// when it closes. Once it is kept no more because it went off, it does not move
 /// by itself: the window on screen takes it when it follows a model again, when
-/// another session shows, or with a `/voice` line.
+/// another session shows, or with a `/voice` or `/live` line.
 @ChatSessionActor
 final class ZenAppVoice {
     let session: VoiceModeSession
@@ -250,10 +252,17 @@ final class ZenAppVoice {
                 }
                 return
             }
-            // The line decides on live voice itself: the switch does not
-            // follow the window's model first, which would start a live voice
-            // that `/voice off` stops at once.
-            await activate(host, followingModel: false)
+            // The line decides on voice itself: the switch does not follow the
+            // window's model first, which would start a live voice that
+            // `/voice off` stops at once.
+            var followsModel = false
+            // `/live` does not start on a live model and answers that the model
+            // speaks: moving there follows it, so that it does (unless an
+            // earlier `/voice off` still holds on that model).
+            if VoiceModeCommand(line: line)?.mode == .live, Self.turnsVoiceOn(line) {
+                followsModel = await host.voiceModeUsesRealtimeModel()
+            }
+            await activate(host, followingModel: followsModel)
             await session.handleCommand(line)
         case .shutdown:
             isShutDown = true
@@ -265,20 +274,29 @@ final class ZenAppVoice {
         }
     }
 
-    /// Whether live voice stays on the window it follows, which can guide other
-    /// sessions, when `host` becomes the active one.
+    /// Whether voice stays on the window it follows when `host` becomes the
+    /// active one: a `/live` call does, and live voice on a session that can
+    /// guide other sessions.
     private func isKept(from host: ZenWindowVoiceHost) async -> Bool {
-        guard let activeHost, activeHost !== host,
-              await activeHost.window.value?.keepsLiveVoice == true else { return false }
+        guard let activeHost, activeHost !== host else { return false }
+        let isLiveCall = session.state.isLiveCall
+        guard await activeHost.window.value?.keepsVoice(isLiveCall: isLiveCall) == true else {
+            return false
+        }
         // Read last: it may go off by itself meanwhile.
         return session.state.isOn && !session.state.isTextToSpeech
     }
 
-    /// Whether `line` is `/voice on`.
+    /// Whether `line` turns voice on in the window that runs it, which voice
+    /// then moves to: `/voice on`, `/live on`, and `/live` alone, which never
+    /// pauses the call of another window.
     private static func turnsVoiceOn(_ line: String) -> Bool {
-        ChatCommandRegistry.arguments(from: line, commandPrefix: ZenAppCommands.voice.command)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased() == "on"
+        guard let command = VoiceModeCommand(line: line) else { return false }
+        return switch command.action {
+        case .turnOn: true
+        case .toggle: command.mode == .live
+        case .turnOff, .pause, .resume, .usage: false
+        }
     }
 
     /// Tells the main actor what live voice does now.
@@ -391,23 +409,20 @@ final class ZenWindowVoiceHost: VoiceModeSessionHost {
 
     // MARK: Live voice
 
-    /// Whether this window's current session uses live voice.
-    func voiceModeUsesRealtimeModel() async -> Bool {
-        await window.value?.usesRealtimeVoiceModel() ?? false
-    }
-
-    /// Attaches live voice through this window's current session, once the
-    /// voice of a window that closed ended (one microphone); `nil` when this one
-    /// closes, which ends the link too.
-    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+    /// The chat session this window runs, once the voice of a window that
+    /// closed ended (one microphone); `nil` when this one closes. A `/live`
+    /// call is about it, and the defaults of the host read its model.
+    func voiceModeChatSession() async -> ChatSessionController? {
         await voice?.closingStop?.value
-        let link = try await window.value?.attachRealtimeVoice()
-        return isClosing ? nil : link
+        let chatSession = await window.value?.voiceChatSession()
+        return isClosing ? nil : chatSession
     }
 
-    /// The model of this window's current session.
-    func voiceModeModelIdentifier() async -> String? {
-        await window.value?.voiceModelIdentifier()
+    /// Attaches live voice to this window's current session; `nil` when this
+    /// one closes, which ends the link too.
+    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        let link = try await voiceModeChatSession()?.attachRealtimeVoice()
+        return isClosing ? nil : link
     }
 
     // MARK: From the controller's context

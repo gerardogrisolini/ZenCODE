@@ -86,6 +86,14 @@ Release tags follow the strict `vX.Y.Z` contract described in
 
 ### Added
 
+- **`/live`: talk with GPT-Live about your session.** On a Mac with a ChatGPT
+  subscription, in the terminal and in the app, GPT-Live hears you, answers by
+  voice, and can see the shared screen, while the session's model (of any
+  provider, but not a live one) keeps doing the work in the chat. The
+  microphone, the recent chat, and the shared screen are sent to OpenAI.
+  **Install the `GPT Live` feature** with `zen --setup` > Features. It uses a
+  route that is not a public API, which OpenAI can change or refuse. See
+  [Docs/live.md](Docs/live.md).
 - `git.diff` and `git.show` take `stat` to return only the per-file summary.
 - `git.log` takes `file` to list the history of one file or folder. Its `path`
   argument now means that file or folder, no longer the repository directory,

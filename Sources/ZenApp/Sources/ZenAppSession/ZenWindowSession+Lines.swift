@@ -364,16 +364,17 @@ extension ZenWindowSession {
     /// notice and toggles nothing), `/feature`
     /// (``runFeatureCommand(_:controller:)``), `/cron`
     /// (``runCronCommand(_:controller:)``), `/telegram`
-    /// (``runTelegramCommand(_:)``), and `/voice`, which the app's voice
-    /// session runs once this window became the one it follows
+    /// (``runTelegramCommand(_:)``), and `/voice` and `/live`, which the app's
+    /// voice session runs, on this window or on the one voice stays on
     /// (``ZenAppRuntime/runVoiceCommand(_:from:)``); every other channel
     /// command of the shared layer is not offered by the app, `/tools logs`
     /// (the terminal's panel of the recent tool calls) among them. While Telegram
-    /// drives the slot, `/voice` never gets here: the host refuses it, as
-    /// every line but `/telegram`, `/telegram off`, `/exit`, `/artifacts`, and
-    /// `/memory`, before it runs (``perform(_:stop:)``). The result is what the
-    /// line does next: only `/feature` builds a prompt. `origin`, who sent the
-    /// line, decides what `/exit` asks (``requestExit(from:)``).
+    /// drives the slot, `/voice` and `/live` never get here: the host refuses
+    /// them, as every line but `/telegram`, `/telegram off`, `/exit`,
+    /// `/artifacts`, and `/memory`, before they run (``perform(_:stop:)``).
+    /// The result is what the line does next: only `/feature` builds a prompt.
+    /// `origin`, who sent the line, decides what `/exit` asks
+    /// (``requestExit(from:)``).
     private func runChannelCommand(
         _ line: String,
         origin: ZenLineOrigin,
@@ -395,7 +396,7 @@ extension ZenWindowSession {
             }
         case ZenAppCommands.telegram.command:
             await runTelegramCommand(line)
-        case ZenAppCommands.voice.command:
+        case ZenAppCommands.voice.command, ZenAppCommands.live.command:
             await runtime?.runVoiceCommand(line, from: self)
         default:
             await appendLocal(.local(text: "`\(line)` is not available in the app.", isFailure: true))

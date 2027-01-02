@@ -46,6 +46,8 @@ enum ZenSessionCommand {
     static let voiceOff = "/voice off"
     static let voicePause = "/voice pause"
     static let voiceResume = "/voice resume"
+    static let livePause = "/live pause"
+    static let liveResume = "/live resume"
 }
 
 /// The toolbar items of a window. The labels that show the status read it in

@@ -50,6 +50,7 @@ let genericSkillHeadingTitles: Set<String> = [
 let preferredTitleComponents: [String: String] = [
     "api": "API",
     "cli": "CLI",
+    "gpt": "GPT",
     "ios": "iOS",
     "macos": "macOS",
     "swiftdata": "SwiftData",

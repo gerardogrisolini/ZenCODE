@@ -82,6 +82,11 @@ public protocol ChatSessionManagementRuntime: ChatSessionRuntime {
         configuration: AgentCoreSessionConfiguration
     ) async -> Bool
 
+    /// The latest image of the screen the session shares now, or `nil` (the
+    /// default) when it shares none. Only a share that its feature confirmed
+    /// counts.
+    func sharedScreen(sessionID: String) async -> LiveCallScreen?
+
     // MARK: Task graphs
 
     @discardableResult
@@ -204,6 +209,11 @@ extension ChatSessionManagementRuntime {
         configuration _: AgentCoreSessionConfiguration
     ) async -> Bool {
         false
+    }
+
+    /// A runtime without feature processes shares no screen.
+    public func sharedScreen(sessionID _: String) async -> LiveCallScreen? {
+        nil
     }
 }
 

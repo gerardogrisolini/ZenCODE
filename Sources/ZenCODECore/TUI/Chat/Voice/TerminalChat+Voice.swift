@@ -4,9 +4,9 @@
 //
 //  Created by Gerardo Grisolini on 07/09/26.
 //
-//  The terminal's live voice: `VoiceModeSession` coordinates it as in every
-//  channel, and `TerminalVoiceModeHost` is its host here (the terminal's
-//  texts, the panel's speaking state, the panel loop's FIFO).
+//  The terminal's live voice and live calls: `VoiceModeSession` coordinates
+//  them as in every channel, and `TerminalVoiceModeHost` is its host here (the
+//  terminal's texts, the panel's speaking state, the panel loop's FIFO).
 //
 
 import Foundation
@@ -14,25 +14,31 @@ import Synchronization
 import ZenCODERuntime
 
 extension TerminalChat {
-    static let voiceRequiresInteractiveTerminalMessage = "ZenCODE: /voice is available only in the interactive terminal.\n"
+    /// What `/voice` and `/live` answer outside the interactive panel loop to a
+    /// line that would turn them on.
+    static func voiceRequiresInteractiveTerminalMessage(for mode: VoiceModeCommand.Mode) -> String {
+        "ZenCODE: \(mode.command) is available only in the interactive terminal.\n"
+    }
 
     /// Event queue of the running interactive panel loop; `nil` outside it,
-    /// where live voice cannot run.
+    /// where live voice and live calls cannot run.
     var voiceEventQueue: TerminalChatEventQueue? {
         get { voiceModeHost.eventQueue }
         set { voiceModeHost.eventQueue = newValue }
     }
 
-    /// `/voice [on|off|pause|resume]`. Live voice is independent of the active
-    /// agent, survives agent and session switches, and lasts only for this TUI
-    /// session.
+    /// `/voice [on|off|pause|resume]` and `/live [on|off|pause|resume]`. Both
+    /// are independent of the active agent, survive agent and session switches,
+    /// and last only for this TUI session.
     func handleVoiceCommand(_ command: String) async {
-        // Live voice feeds the panel loop's FIFO: outside the loop
-        // `/voice on` never reaches the microphone.
-        if VoiceModeSession.commandAction(for: command) == .turnOn,
-           voiceEventQueue == nil,
+        // Both feed the panel loop's FIFO: outside the loop `/voice on`,
+        // `/live on`, and the bare `/live`, which turns a call on, never reach
+        // the microphone.
+        if voiceEventQueue == nil,
+           let parsed = VoiceModeCommand(line: command),
+           parsed.action == .turnOn || (parsed.mode == .live && parsed.action == .toggle),
            await voiceSession.activeController() == nil {
-            await writeFailureMessage(Self.voiceRequiresInteractiveTerminalMessage)
+            await writeFailureMessage(Self.voiceRequiresInteractiveTerminalMessage(for: parsed.mode))
             return
         }
         await voiceSession.handleCommand(command)
@@ -51,9 +57,10 @@ extension TerminalChat {
         await voiceSession.followSessionModel(sessionChanged: sessionChanged)
     }
 
-    /// `/subscriptions` is visible only with accounts to switch.
+    /// `/subscriptions` is visible only with accounts to switch, and `/live`
+    /// only with a ChatGPT subscription account.
     func refreshModelCommandFacts() {
-        optionalCommandAvailability.subscriptionAccounts = chatSession.hasSwitchableSubscriptionAccounts()
+        optionalCommandAvailability.accountFacts = chatSession.accountCommandFacts()
     }
 
     func stopVoiceMode() async {
@@ -118,27 +125,15 @@ final class TerminalVoiceModeHost: VoiceModeSessionHost {
         await reader.setPanelSpeaking(false)
     }
 
-    // MARK: Live voice
+    // MARK: Live voice and live calls
 
-    /// Whether the model of this chat's session runs on a live voice provider:
-    /// `/voice on` then starts a live voice controller, and
-    /// ``VoiceModeSession/followSessionModel()`` keeps live voice on that
-    /// model. `false` without a chat.
-    func voiceModeUsesRealtimeModel() async -> Bool {
-        await chat?.chatSession.usesRealtimeVoiceModel() ?? false
-    }
-
-    /// Attaches the live voice of this chat's selected model, or `nil` when it
-    /// has none after all. The session owns the link from here on.
-    func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
-        try await chat?.chatSession.attachRealtimeVoice()
-    }
-
-    /// The model of this chat's session, as its status bar names it: live
-    /// voice that was switched off stays off until another live model is
-    /// selected (see ``VoiceModeSession/followSessionModel(sessionChanged:)``).
-    func voiceModeModelIdentifier() async -> String? {
-        chat?.chatSession.statusModel().modelID
+    /// The session of this chat, `nil` without a chat. A `/live` call is about
+    /// it, and its model answers the three live voice requirements: on a live
+    /// model `/voice on` starts a live voice controller, and
+    /// ``VoiceModeSession/followSessionModel(sessionChanged:)`` keeps live
+    /// voice on that model.
+    func voiceModeChatSession() async -> ChatSessionController? {
+        chat?.chatSession
     }
 
     // MARK: From the controller's context

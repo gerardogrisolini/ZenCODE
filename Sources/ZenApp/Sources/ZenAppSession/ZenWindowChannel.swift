@@ -54,7 +54,8 @@ import ZenCODECore
 ///
 /// The model decides whether live voice runs, as in the terminal: a model preload
 /// and a new or loaded session call ``voiceModelHandler``, and the window's
-/// voice follows it while the window is the active one.
+/// voice follows it while the window is the active one. A `/live` call of the
+/// window moves to the new or loaded session then.
 @ChatSessionActor
 final class ZenWindowHooks: ChatSessionChannelHooks {
     weak var sessionHost: ChatSessionHost?
@@ -380,14 +381,14 @@ struct ZenControllerFacts: Sendable {
             thinking: configuration.thinkingSelection ?? selection.thinkingOverride,
             agentName: selection.agent?.name,
             // Read at every refresh, as the terminal and ACP read it at each
-            // use: `/telegram` shows once the settings enable Telegram, and
+            // use: `/telegram` shows once the settings enable Telegram,
             // `/subscriptions` while it runs on a subscription with several
-            // accounts.
+            // accounts, and `/live` once a ChatGPT subscription can be used.
             commandContext: ZenAppCommands.context(
                 for: selection.agent,
                 telegramConfigured: ZenAppCommands.isTelegramConfigured(),
                 liveVoiceModel: usesLiveVoiceModel,
-                subscriptionAccounts: controller.hasSwitchableSubscriptionAccounts()
+                accountFacts: controller.accountCommandFacts()
             ),
             startupSummary: ZenStartupSummary(
                 agentName: selection.agent?.displayName,

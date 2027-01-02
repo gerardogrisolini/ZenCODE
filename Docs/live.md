@@ -1,0 +1,152 @@
+# GPT-Live conversations
+
+`/live` is a conversation by voice with OpenAI's GPT-Live about your chat
+session, on your ChatGPT subscription, in the interactive terminal and in the
+macOS app. The model of the session can be of any provider, as long as it is not
+a [live model](voice.md#live-voice): it keeps doing the work in the chat, while
+GPT-Live talks with you about it. With a live model, which speaks by itself, use
+[`/voice`](voice.md#commands).
+
+ZenCODE reaches GPT-Live the way the terminal of Codex does. **This is not a
+public API: OpenAI can change it or refuse it.**
+
+## Requirements
+
+- A Mac.
+- At least one ChatGPT subscription account, added in `zen --setup` >
+  **Providers and models**. Without one, `/live` is an unknown command.
+- The **GPT Live** feature, installed from `zen --setup` > **Features** or with
+  `zen --install-features gpt-live-tools`. It adds no tools, so `/tools` does
+  not list it.
+- The **Microphone** permission. macOS asks for it the first time, for the app
+  that runs ZenCODE: your terminal, or `ZenCODE`.
+
+With several ChatGPT accounts, a call uses the one the project uses (see
+[Subscription Accounts](zen.md#subscription-accounts)).
+
+## Commands
+
+| Command or key | Effect |
+| --- | --- |
+| `/live` | Starts a call. While one is on, pauses or resumes it. |
+| `/live on` | Starts a call. |
+| `/live off` | Ends the call. |
+| `/live pause` | Stops the spoken answer and closes the microphone. |
+| `/live resume` | Listens again. |
+| `Esc` | Stops the answer being spoken. While a turn runs, it also stops the turn, as usual. |
+
+The commands also run while a prompt is generating. Telegram, `zen -p`,
+`--jsonl`, and ACP do not have them. A call never starts by itself, and the
+choice is not saved: every new `zen`, or app, starts with it off.
+
+`/live` and `/voice` are never on together: turning one on turns the other off.
+On a live model `/live` does not start. Selecting a live model during a call
+ends the call, and [live voice follows that model](voice.md#starting-and-stopping).
+
+Once the call is open, a notice names the model, when the server tells it, and
+says whether GPT-Live sees the screen and what goes to OpenAI. The terminal's
+input panel shows `live starting`, `live on`, `live speaking`, or
+`live paused`; the status bar has the
+[symbols of live voice](voice.md#what-the-interface-shows).
+
+## Which session the call is about
+
+The call reads one chat session and sees what that session shares. A change of
+model, agent, or tools in it leaves the call on, unless the new model is a live
+one.
+
+**In the terminal** the call follows the session you are in. After
+`/sessions new`, or loading a saved session, a new call opens about that
+session. A paused call stays paused.
+
+**In the macOS app** there is one call for the whole app, and it stays on the
+session where you started it, whatever the window shows. The row of that session
+in the sidebar has the voice symbol, and only in that session `Esc` stops the
+spoken answer.
+
+- `/live` or `/live on` typed in another session moves the call there.
+- `/live off`, `/live pause`, and `/live resume` act on the call wherever it is,
+  and answer where you typed them.
+- `/voice on` in another session ends the call and starts voice there.
+- `/live` or `/live on` typed in a session with a live model moves voice there
+  instead: the call ends and voice follows that model.
+- A new or loaded session in the session of the call takes the call with it.
+  Closing that session ends the call.
+
+## What GPT-Live knows and does
+
+- It hears you, answers by voice, and can see the shared screen. **It starts no
+  work**: it has no tools, and cannot read files or run commands. Write what you
+  want done in the chat; if you ask by voice, it tells you so.
+- What you and GPT-Live say is not written in the chat, and the model of the
+  session does not get it.
+- When the call opens, it gets the latest messages you and ZenCODE wrote in the
+  chat: at most 40 and about 12 KB, long ones shortened, without tool calls and
+  their results. It learns about later messages only when the call opens again,
+  for example after `/live pause` and `/live resume`.
+- A call that you resume, or that reconnects, also gets the last things said in
+  it.
+- It speaks the response language of the setup, else the system one, unless you
+  ask for another.
+
+## Screen
+
+GPT-Live sees the screen only while the session of the call shares it. Ask for it
+in the chat: the model of the session starts `macos.screen`, so it must accept
+images, and the share needs the `macos-tools` feature and the Screen Recording
+permission (see [Screen sharing](voice.md#screen-sharing)). Asking GPT-Live
+starts nothing.
+
+The images of the share go to the call as video, when the server accepts it.
+Otherwise the call has audio only, and the notice at the start says
+`It does not see your screen.`
+
+## Pause, reconnection, and end
+
+- After 5 minutes without speech the call pauses itself, and the microphone is
+  off. Running tools and agents are not interrupted. `/live resume` listens
+  again.
+- A pause closes the call, and resuming opens a new one.
+- When the connection drops, GPT-Live closes the call, or the default microphone
+  or speaker changes, ZenCODE opens it again by itself, up to three times in a
+  row. Then it says `Live: the call ended.` with the reason, and `/live on`
+  starts it again.
+- When Telegram drives the session, the call ends. After `/telegram off`,
+  `/live on` starts it again.
+
+## Model, voice, and usage
+
+- The server chooses the GPT-Live model. The environment variable
+  `ZENCODE_GPT_LIVE_MODEL`, set for `zen` or the app, asks for another one.
+- ZenCODE does not choose the voice: it is the one chosen in ChatGPT.
+- Calls count against the limits of your ChatGPT plan.
+
+## What goes to OpenAI
+
+A call sends to OpenAI, **also when the model of the session is of another
+provider**:
+
+- the audio of your microphone;
+- the recent text of the chat, and the name of the project folder;
+- the shared screen, while GPT-Live sees it.
+
+ZenCODE saves neither the audio nor what is said, in its logs either. The chat
+is saved as usual.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| `ZenCODE: unknown command '/live'.` | Use a Mac, and add a ChatGPT subscription account in `zen --setup`. |
+| `ZenCODE: no installed and enabled feature can make live calls.` | Install or enable **GPT Live** in `zen --setup` > **Features**. |
+| `ZenCODE: /live is available only in the interactive terminal.` | Run `zen` in an interactive terminal, or use the app. |
+| `Microphone access is not granted.` | Allow your terminal app, or ZenCODE, under *System Settings > Privacy & Security > Microphone*, then run `/live` again. |
+| `Live: the selected model is a live model and already speaks by itself, so /live does not start.` | Use `/voice`, or select another model with `/models`. |
+| `The ChatGPT Subscription sign-in has expired.` | Sign in again with `zen --setup`. |
+| `GPT-Live is not available with this ChatGPT plan (HTTP 403)` | Your plan does not give access to GPT-Live. Use another account. |
+| A message about a usage or rate limit | Wait until the limit ends. |
+| `The GPT-Live request failed with HTTP …` | OpenAI refused the request. Try again later; the route is not public and may have changed. |
+| `GPT-Live is not responding.` or `GPT-Live cannot be reached.` | Check the network, then run `/live on`. |
+| `The live call could not connect.` or `The live call did not connect in time.` | Check the network, then run `/live on`. |
+| `Live: GPT-Live reported a problem: …` | The call stays open. If it stops answering, run `/live off`, then `/live on`. |
+| GPT-Live says that it does not see the screen | Ask in the chat to share it. With `It does not see your screen.` at the start, the call has no video. |

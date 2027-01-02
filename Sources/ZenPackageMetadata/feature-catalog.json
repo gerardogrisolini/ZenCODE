@@ -177,6 +177,23 @@
       ]
     },
     {
+      "description" : "WebRTC audio and screen video of a GPT-Live call for the /live command. It adds no tools for the model.",
+      "discoversToolsAtRuntime" : true,
+      "host" : {
+        "services" : [
+          {
+            "kind" : "live.call",
+            "tool" : "gptlive.call"
+          }
+        ]
+      },
+      "id" : "gpt-live-tools",
+      "isInstalledOnLinux" : false,
+      "productName" : "gpt-live-tools",
+      "sourceRelativePath" : "Sources/Features/GPTLiveTools",
+      "supportsPersistentSession" : false
+    },
+    {
       "description" : "Query and manage Jira issues and projects.",
       "discoversToolsAtRuntime" : true,
       "id" : "jira-tools",

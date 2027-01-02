@@ -1,0 +1,39 @@
+{
+  "build" : {
+    "configuration" : "release",
+    "executablePath" : ".build/release/gpt-live-tools",
+    "packagePath" : ".",
+    "product" : "gpt-live-tools",
+    "system" : "swiftpm"
+  },
+  "description" : "WebRTC audio and screen video of a GPT-Live call for the /live command. It adds no tools for the model.",
+  "discoversToolsAtRuntime" : true,
+  "displayName" : "GPT Live",
+  "distributionSchemaVersion" : 1,
+  "executable" : ".build/release/gpt-live-tools",
+  "host" : {
+    "services" : [
+      {
+        "kind" : "live.call",
+        "tool" : "gptlive.call"
+      }
+    ]
+  },
+  "id" : "gpt-live-tools",
+  "isInstalledOnLinux" : false,
+  "origin" : {
+    "by" : "ZenCODE",
+    "createdAt" : "2027-01-02T12:00:00Z",
+    "promotionReady" : true
+  },
+  "platforms" : [
+    "macOS"
+  ],
+  "productName" : "gpt-live-tools",
+  "schemaVersion" : 2,
+  "sourceRelativePath" : "Sources/Features/GPTLiveTools",
+  "supportsPersistentSession" : false,
+  "tools" : [
+
+  ]
+}

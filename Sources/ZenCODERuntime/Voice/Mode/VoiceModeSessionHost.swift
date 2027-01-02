@@ -46,6 +46,12 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
 
     // MARK: Live voice
 
+    /// The chat session this host shows now: a live call (`/live`) is about it,
+    /// and moves to another one when it changes (see
+    /// ``VoiceModeSession/followSessionModel(sessionChanged:)``). It also answers
+    /// the three requirements below for a host that does not implement them.
+    /// `nil`, the default, when there is none: `/live` then cannot start.
+    func voiceModeChatSession() async -> ChatSessionController?
     /// Whether the model of this host's session runs on a live voice provider:
     /// `/voice on` then starts a live voice controller on the link the host
     /// attaches, and ``VoiceModeSession/followSessionModel()`` keeps live
@@ -77,24 +83,39 @@ public protocol VoiceModeSessionHost: AnyObject, Sendable {
 }
 
 extension VoiceModeSessionHost {
-    /// A channel without live voice: no model is a live one.
-    public func voiceModeUsesRealtimeModel() async -> Bool { false }
+    /// A channel without a chat session to offer.
+    public func voiceModeChatSession() async -> ChatSessionController? { nil }
 
-    /// A channel without live voice attaches no link.
-    public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? { nil }
+    /// The model of ``voiceModeChatSession()``. Without one the channel has no
+    /// live voice: no model is a live one.
+    public func voiceModeUsesRealtimeModel() async -> Bool {
+        await voiceModeChatSession()?.usesRealtimeVoiceModel() ?? false
+    }
 
-    /// A channel that cannot name its model: live voice that was switched off
+    /// The live voice of ``voiceModeChatSession()``. Without one the channel has
+    /// no live voice and attaches no link.
+    public func voiceModeAttachRealtimeVoice() async throws -> RealtimeVoiceLink? {
+        try await voiceModeChatSession()?.attachRealtimeVoice()
+    }
+
+    /// The model of ``voiceModeChatSession()``, as a status bar names it. Without
+    /// one the channel cannot name its model: live voice that was switched off
     /// stays off until `/voice on`.
-    public func voiceModeModelIdentifier() async -> String? { nil }
+    public func voiceModeModelIdentifier() async -> String? {
+        await voiceModeChatSession()?.statusModel().modelID
+    }
 }
 
 /// What a ``VoiceModeSession`` is doing, for a status bar and for `Esc`.
 public struct VoiceModeSessionState: Sendable, Equatable {
-    /// A controller runs: `/voice on` started it and it neither stopped nor
-    /// failed.
+    /// A controller runs: `/voice on` or `/live on` started it and it neither
+    /// stopped nor failed.
     public var isOn: Bool
     /// Reads assistant messages only; no microphone is open.
     public internal(set) var isTextToSpeech = false
+    /// A call with GPT-Live about the chat session, which `/live` started: the
+    /// model of the session is not the one that listens and speaks.
+    public internal(set) var isLiveCall = false
     /// Live voice is on but neither listens nor plays answers.
     public var isPaused: Bool
     /// A spoken answer is playing, as the controller reported it through

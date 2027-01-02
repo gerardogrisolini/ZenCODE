@@ -127,9 +127,11 @@ extension ZenWindowSession {
         !isClosed && closeQuestion == nil && !isLineRunningOrWaiting && !isGenerating && !isDrivenFromTelegram
     }
 
-    /// The live voice of this session is in a turn, or speaks its answer.
+    /// The live voice of this session is in a turn, or speaks its answer. A
+    /// `/live` call, which leaves the session model on its text turns, is never
+    /// busy.
     var isLiveVoiceBusy: Bool {
-        hasLiveVoice && (isGenerating || voiceState.isSpeaking)
+        hasLiveVoice && !voiceState.isLiveCall && (isGenerating || voiceState.isSpeaking)
     }
 
     /// Runs `notice` as the line of the session, a turn whose prompt does not

@@ -54,7 +54,9 @@ These models are not supported as live models:
 
 - **OpenAI GPT-Live** uses the separate Live API (`/v1/live/sessions`), not
   the Realtime API, and hands its tools to a second, delegated backend model;
-  its live video arrives only over WebRTC, which ZenCODE does not use.
+  its live video arrives only over WebRTC, which the live models of ZenCODE do
+  not use. [`/live`](live.md) talks with GPT-Live about a session of another
+  model, on a ChatGPT subscription.
 - **Qwen-Omni-Realtime** has a workspace-dependent endpoint that cannot be
   derived from the base URL, and accepts only audio from the user.
 - **GLM-Realtime** is documented only on `open.bigmodel.cn`, while ZenCODE's

@@ -80,6 +80,13 @@ public enum ZenBundledFeatureCatalog {
             declarationJSON: "{\"description\":\"Control GitLab (gitlab.com or self-managed) through the REST API v4 with a per-project login: merge requests, issues, pipelines and job logs, releases, and raw API calls.\",\"discoversToolsAtRuntime\":true,\"id\":\"gitlab-tools\",\"invocationTimeoutSeconds\":660,\"isInstalledOnLinux\":true,\"productName\":\"gitlab-tools\",\"sourceRelativePath\":\"Sources/Features/GitlabTools\",\"toolNamePrefixes\":[\"gitlab.\"]}",
         ),
         ZenBundledFeatureMetadata(
+            id: "gpt-live-tools",
+            productName: "gpt-live-tools",
+            sourceRelativePath: "Sources/Features/GPTLiveTools",
+            isInstalledOnLinux: false,
+            declarationJSON: "{\"description\":\"WebRTC audio and screen video of a GPT-Live call for the /live command. It adds no tools for the model.\",\"discoversToolsAtRuntime\":true,\"host\":{\"services\":[{\"kind\":\"live.call\",\"tool\":\"gptlive.call\"}]},\"id\":\"gpt-live-tools\",\"isInstalledOnLinux\":false,\"productName\":\"gpt-live-tools\",\"sourceRelativePath\":\"Sources/Features/GPTLiveTools\",\"supportsPersistentSession\":false}",
+        ),
+        ZenBundledFeatureMetadata(
             id: "jira-tools",
             productName: "jira-tools-feature",
             sourceRelativePath: "Sources/Features/JiraTools",

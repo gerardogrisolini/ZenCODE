@@ -143,9 +143,11 @@ extension ChatSessionController {
     /// The subscription the session's model runs on and its accounts, when the
     /// project can choose between them: ChatGPT or Claude, at least two
     /// accounts, and no credentials from the environment (which replace every
-    /// account). `nil` otherwise.
+    /// account). `nil` otherwise. The settings are read here when the caller
+    /// did not.
     func switchableSubscription(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        manifest: AgentSettingsManifest? = nil
     ) -> (providerID: String, title: String, accounts: [AgentSubscriptionAccountIdentity])? {
         guard let provider = modelCatalog.model(matching: currentEffectiveModelID())?.provider else {
             return nil
@@ -158,7 +160,8 @@ extension ChatSessionController {
                   providerID: providerID,
                   environment: environment
               ),
-              let accounts = AgentSettingsManifestStore.load()?.subscriptionAccountIdentities(providerID: providerID),
+              let accounts = (manifest ?? AgentSettingsManifestStore.load())?
+                  .subscriptionAccountIdentities(providerID: providerID),
               accounts.count > 1 else {
             return nil
         }
@@ -170,6 +173,27 @@ extension ChatSessionController {
     /// model, agent, or session changes, not at every key.
     public func hasSwitchableSubscriptionAccounts() -> Bool {
         switchableSubscription() != nil
+    }
+
+    /// The facts about the subscription accounts that decide which commands the
+    /// operator sees: ``ChatCommandContext/subscriptionAccounts`` and
+    /// ``ChatCommandContext/chatGPTSubscription``, which is never present
+    /// outside macOS. A channel reads them, as
+    /// ``hasSwitchableSubscriptionAccounts()``, when the model, agent, or
+    /// session changes, not at every key.
+    public func accountCommandFacts() -> ChatCommandContext {
+        let manifest = AgentSettingsManifestStore.load()
+        var facts: ChatCommandContext = []
+        if switchableSubscription(manifest: manifest) != nil {
+            facts.insert(.subscriptionAccounts)
+        }
+        #if os(macOS)
+        let credentials = manifest?.chatGPTSubscriptionAccounts.map(\.credentials) ?? []
+        if AgentDelegationCatalogSnapshot.hasUsableChatGPTCredentials(credentials) {
+            facts.insert(.chatGPTSubscription)
+        }
+        #endif
+        return facts
     }
 
     /// Picks a model when the session starts without one: the only

@@ -141,20 +141,22 @@ extension TerminalInteractiveLineReader {
         return modeText
     }
 
-    /// What voice mode does, in the mode text; `nil` while it is off. Reading
-    /// aloud wins over the pause, as in the app's voice indicator.
+    /// What voice mode or a live call does, in the mode text; `nil` while both
+    /// are off. Reading aloud, or speaking in a call, wins over the pause, as
+    /// in the app's voice indicator.
     static func panelVoiceModeText(_ voiceState: VoiceModeSessionState) -> String? {
         guard voiceState.isOn else { return nil }
+        let name = voiceState.isLiveCall ? "live" : "voice"
         if voiceState.isSpeaking {
-            return "voice reading"
+            return voiceState.isLiveCall ? "live speaking" : "voice reading"
         }
         if voiceState.isPaused {
-            return "voice paused"
+            return "\(name) paused"
         }
         if voiceState.isStarting {
-            return "voice starting"
+            return "\(name) starting"
         }
-        return "voice on"
+        return "\(name) on"
     }
 
     /// Help for the mode the prompt is actually in, so a key it lists is a key
